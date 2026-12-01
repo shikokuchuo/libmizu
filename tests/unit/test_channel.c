@@ -162,10 +162,10 @@ static void held_lock_peer(const char *token, const char *lock_path,
   if (fork() == 0) {
     if (flock(fd, LOCK_EX) != 0) _exit(5);   /* unblocks at the peer's death */
     if (write(signal_fd, "1", 1) != 1) _exit(6);
-    sleep(2);                                /* holds the lock a while */
+    sleep(2);
     _exit(0);
   }
-  _exit(0);                              /* the lock holder dies */
+  _exit(0);
 }
 
 /* Cross-thread waits: one end parked in recv, the other publishing. The
@@ -185,8 +185,8 @@ static rlim_t rlim_for_free(int k) {
   int free_n = 0;
   for (int i = 0; i < 65536; i++) {
     if (fcntl(i, F_GETFD) != -1) continue;
-    if (k == 0) return (rlim_t) i;         /* the first free value */
-    if (free_n + 1 == k) return (rlim_t) i + 1;   /* the k-th, plus one */
+    if (k == 0) return (rlim_t) i;
+    if (free_n + 1 == k) return (rlim_t) i + 1;
     free_n++;
   }
   return (rlim_t) -1;
@@ -253,9 +253,9 @@ int main(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "gonepeer") == 0)
     gone_peer(argv[2], 0);               /* never returns */
   if (argc == 3 && strcmp(argv[1], "gonesender") == 0)
-    gone_peer(argv[2], 1);               /* never returns */
+    gone_peer(argv[2], 1);
   if (argc == 5 && strcmp(argv[1], "peer") == 0)
-    held_lock_peer(argv[2], argv[3], atoi(argv[4]));   /* never returns */
+    held_lock_peer(argv[2], argv[3], atoi(argv[4]));
 #endif
   mizu_binding_bytes(&bytesb);
 
@@ -580,7 +580,6 @@ int main(int argc, char **argv) {
     assert(mizu_channel_attach(&vpeer, token, &bytesb) == MIZU_OK);
     assert(mizu_channel_ready_set(vpeer) == MIZU_OK);
     assert(mizu_channel_ready_wait(vhost, 5000) == MIZU_OK);
-    /* an empty ring on a zero timeout: TIMEOUT, nothing delivered */
     size_t bn = 9;
     void *bgot[2] = { NULL, NULL };
     assert(mizu_channel_recv_batch_fn(vpeer, 4, &bn, array_sink, bgot,
@@ -602,15 +601,15 @@ int main(int argc, char **argv) {
     assert(mizu_channel_ready_set(vpeer) == MIZU_OK);
     assert(mizu_channel_ready_wait(vhost, 5000) == MIZU_OK);
     vec_next = 0;
-    assert(mizu_channel_send(vhost, &b) == MIZU_OK);   /* a good frame */
+    assert(mizu_channel_send(vhost, &b) == MIZU_OK);
     vec_next = 1;
-    assert(mizu_channel_send(vhost, &b) == MIZU_OK);   /* then the view */
+    assert(mizu_channel_send(vhost, &b) == MIZU_OK);
     assert(mizu_channel_recv_batch_fn(vpeer, 4, &bn, array_sink, bgot,
                                      1000) == MIZU_OK);
     assert(bn == 1);
     mizu_bytes_free(bgot[0]);
     vec_next = 0;
-    assert(mizu_channel_recv(vpeer, &obj, 1000) == MIZU_ERR);  /* deferred */
+    assert(mizu_channel_recv(vpeer, &obj, 1000) == MIZU_ERR);
     mizu_channel_destroy(vpeer);
     mizu_channel_destroy(vhost);
   }
@@ -635,7 +634,7 @@ int main(int argc, char **argv) {
     assert(mizu_channel_send(phost, &b) == MIZU_ERR);
     assert(mizu_channel_errcat(phost) == MIZU_ERRCAT_STAGE);
 
-    stage_mode = 2;                  /* retain, then abandon */
+    stage_mode = 2;
     assert(mizu_channel_send(phost, &b) == MIZU_ERR);
     stage_mode = 0;
     send_bytes(phost, "z", 1);       /* rolls the checkout back */
@@ -674,7 +673,7 @@ int main(int argc, char **argv) {
     assert(mizu_channel_errcat(ihost) == MIZU_ERRCAT_INTERRUPTED);
     /* the handle is still consistent: traffic flows */
     send_bytes(ipeer, "q", 1);
-    check_calls = -1000000;          /* re-arm the hook */
+    check_calls = -1000000;          /* silence the hook for this recv */
     recv_bytes(ihost, "q", 1);
     mizu_channel_destroy(ihost);
     mizu_channel_destroy(ipeer);
@@ -722,7 +721,7 @@ int main(int argc, char **argv) {
     assert(db2 == NULL && dn2 == 0);
   }
   assert(mizu_channel_close(host, 0) == MIZU_OK);   /* idempotent */
-  mizu_channel_destroy(host);              /* frees */
+  mizu_channel_destroy(host);
   mizu_channel_destroy(peer);
 
   /* the NULL handle answers the same guards */
@@ -838,7 +837,7 @@ int main(int argc, char **argv) {
     mizu_shm_close(shm, 0);
 
     double t0 = mizu_now();
-    recv_bytes(host, "ping", 4);      /* the caught-up publish unparks */
+    recv_bytes(host, "ping", 4);
     assert(pthread_join(th, NULL) == 0);
     assert(mizu_now() - t0 < 0.95);   /* the 1000 ms bound never ran */
     {
@@ -871,7 +870,7 @@ int main(int argc, char **argv) {
     void *obj = NULL;
     assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_ERR);
     assert(strcmp(mizu_channel_error(peer), "payload region vanished") == 0);
-    recv_bytes(peer, "tail", 4);              /* the ring advances */
+    recv_bytes(peer, "tail", 4);
     assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_CLOSED);
     mizu_channel_destroy(peer);
   }
@@ -1174,7 +1173,7 @@ int main(int argc, char **argv) {
       if (strstr(mizu_last_error_message(), "owner liveness") == NULL)
         _exit(11);
 
-      rl.rlim_cur = rlim_for_free(0);       /* zero free fds */
+      rl.rlim_cur = rlim_for_free(0);
       if (setrlimit(RLIMIT_NOFILE, &rl) != 0) _exit(15);
       if (mizu_channel_create(&fc, &opts, &bytesb) != MIZU_ERR ||
           fc != NULL)

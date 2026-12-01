@@ -20,7 +20,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # A tag must name the version the header declares.
       - name: tag matches MIZU_VERSION
         run: |
           ver=$(awk '/^#define MIZU_VERSION_(MAJOR|MINOR|PATCH)/{printf "%s%s",s,$3; s="."}' include/mizu.h)

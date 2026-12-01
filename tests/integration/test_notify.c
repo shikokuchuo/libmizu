@@ -395,8 +395,6 @@ static void test_pool_owner_death_chain(void) {
   assert(mizu_pool_notify_arm(sub, 1) == MIZU_OK);
   assert(mizu_pool_notify_watch(sub, count_cb, NULL) == MIZU_OK);
 
-  /* the owner dies with every (never-joined) worker: nothing publishes,
-     yet the chained watch fires the drain */
   char go = 'x';
   assert(write(go_pipe[1], &go, 1) == 1);
   close(go_pipe[1]);

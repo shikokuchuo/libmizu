@@ -27,9 +27,9 @@
    - The library soname (above): the API/ABI of this header only.
 
    Conventions:
-   - Handles are opaque typedefs; struct definitions live in
-     src/internal.h. Nothing public passes or returns a struct by value;
-     extensible structs carry a size field for ABI evolution.
+   - Handles are opaque typedefs; struct definitions live in src/
+     (mizu_shm's in mizu_ext.h). Nothing public passes or returns a struct
+     by value; extensible structs carry a size field for ABI evolution.
    - Every public operation is a real exported function (MIZU_API), since
      an FFI cannot reach a macro or a `static inline`. The one exception is
      the three mizu_task_* bit helpers: pure bit math over the documented
@@ -65,7 +65,7 @@
    (parker, liveness lock, death watch, preamble, map support,
    mizu_now, the RNG jump kernel) are binding-author surface in
    mizu_ext.h; the handle struct definitions, spin machinery, and
-   spill/ledger/open-cache internals stay private in src/internal.h. */
+   spill/ledger/open-cache internals stay private in src/. */
 
 #ifndef MIZU_MIZU_H
 #define MIZU_MIZU_H

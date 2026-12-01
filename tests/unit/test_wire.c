@@ -13,7 +13,6 @@
 #include "mizu_ext.h"
 
 int main(void) {
-  /* mizu_timeout_ms: non-finite waits indefinitely, <= 0 polls. */
   assert(mizu_timeout_ms(NAN) == -1);
   assert(mizu_timeout_ms(INFINITY) == -1);
   assert(mizu_timeout_ms(-INFINITY) == -1);
@@ -21,13 +20,12 @@ int main(void) {
   assert(mizu_timeout_ms(-2.5) == 0);
   assert(mizu_timeout_ms(1) == 1000);
   assert(mizu_timeout_ms(0.001) == 1);
-  assert(mizu_timeout_ms(1e-6) == 0.001);   /* sub-ms stays fractional */
+  assert(mizu_timeout_ms(1e-6) == 0.001);
   /* a finite seconds whose ms product overflows reports indefinite (the
      wait is unbounded either way) — no Inf escapes into the verbs */
   assert(mizu_timeout_ms(1e306) == -1);
   assert(mizu_timeout_ms(1e305) == 1e308);
 
-  /* The NA stores and constants. */
   assert(MIZU_NA_INT32 == INT32_MIN);
   uint64_t na64 = MIZU_NA_INT64;
   assert(na64 == (uint64_t) INT64_MIN);
@@ -40,7 +38,6 @@ int main(void) {
   memcpy(&na_real, buf, 8);
   assert(isnan(na_real));
 
-  /* aux pack/unpack identities (mizu.h's kind table). */
   assert(mizu_aux_type(mizu_aux_rawspill_pool(MIZU_TYPE_INT64, 27)) == 32);
   assert(mizu_aux_hi(mizu_aux_rawspill_pool(MIZU_TYPE_INT64, 27)) == 27);
   assert(mizu_aux_rawspill_pool(MIZU_TYPE_REAL, 255) ==
@@ -48,7 +45,6 @@ int main(void) {
   assert(mizu_aux_type(mizu_aux_shm_vec(MIZU_TYPE_STR, 65536 + 64)) == 16);
   assert(mizu_aux_hi(mizu_aux_shm_vec(MIZU_TYPE_STR, 65536 + 64)) == 65600);
 
-  /* MIZH round trip. */
   unsigned char mizh[256];
   memset(mizh, 0xAA, sizeof mizh);
   mizu_mizh_write(mizh, MIZU_TYPE_INT, 42);
@@ -59,7 +55,6 @@ int main(void) {
   for (size_t i = 24; i < MIZU_HEADER_SIZE; i++)
     assert(mizh[i] == 0);   /* the reserved band, zc words included */
 
-  /* Rejections: size, magic, type, extent. */
   assert(mizu_mizh_check(mizh, MIZU_HEADER_SIZE - 1, &type, &n, valid) ==
          -1);
   unsigned char bad[256];
@@ -92,7 +87,7 @@ int main(void) {
   assert(nv == MIZU_NA_INT32);
   memset(nb, 0x5A, sizeof nb);
   mizu_ext_na_store(MIZU_TYPE_STR, nb, 0);
-  assert(nb[0] == 0x5A);   /* untouched */
+  assert(nb[0] == 0x5A);
 
   /* MIZS: a negative string count rejects. */
   unsigned char mizs[128];
@@ -176,20 +171,20 @@ int main(void) {
   memcpy(d2 + 16, &etag2, 4);
   memcpy(d2 + 20, &eattrs2, 4);
   memcpy(d2 + 24, &elen2, 8);
-  assert(mizu_mizl_elem(ml2, sizeof ml2, 0, &ent) == -1);   /* STR */
+  assert(mizu_mizl_elem(ml2, sizeof ml2, 0, &ent) == -1);
   etag2 = MIZU_TYPE_VEC;
   esz2 = 64;
   memcpy(d2 + 8, &esz2, 8);
   memcpy(d2 + 16, &etag2, 4);
-  assert(mizu_mizl_elem(ml2, sizeof ml2, 0, &ent) == -1);   /* VEC */
+  assert(mizu_mizl_elem(ml2, sizeof ml2, 0, &ent) == -1);
   etag2 = 0;
   memcpy(d2 + 16, &etag2, 4);
-  assert(mizu_mizl_elem(ml2, sizeof ml2, 0, &ent) == -1);   /* serialized */
+  assert(mizu_mizl_elem(ml2, sizeof ml2, 0, &ent) == -1);
   etag2 = MIZU_TYPE_REAL;
   esz2 = 8;
   memcpy(d2 + 8, &esz2, 8);
   memcpy(d2 + 16, &etag2, 4);
-  assert(mizu_mizl_elem(ml2, sizeof ml2, 0, &ent) == 0);    /* atomic passes */
+  assert(mizu_mizl_elem(ml2, sizeof ml2, 0, &ent) == 0);
 
   /* mizu_mizl_check: the leaf-length sum bounding the header validity
      count saturates instead of wrapping — a crafted region whose
@@ -274,7 +269,7 @@ int main(void) {
   memcpy(views + 8, &nbi, 4);
   assert(mizu_arrow_str_at(&aa, 0, 3, &sp, &sl) == 1);
   assert(sp == vsizes && sl == 23);
-  /* the no-sizes layout proper: [NULL, views, data] — previously declined */
+  /* the no-sizes layout proper: [NULL, views, data] */
   const void *nbuf3[3] = { NULL, views, vdata };
   nbi = 0;
   memcpy(views + 8, &nbi, 4);

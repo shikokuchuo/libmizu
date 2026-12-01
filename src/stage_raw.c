@@ -1,40 +1,11 @@
 /* stage_raw.c — the raw-tier staging reservation: the RAWVEC / arena
    RAWSPILL / region RAWSPILL / flat-SHM_VEC decision tree, single-sourced
-   for the bindings (mizu's stage_r.c + payload.c and pymizu's _pymizu.c staged
-   this cascade by hand, kept in sync by comments). Valid only during a
-   stage_fn call, like the mizu_stage_* services it composes.
-
-   The policy (both bindings' current cascade, one documented delta):
-   n <= inline_max claims inline as RAWVEC (the header inline's fast path —
-   this TU sees only past-inline frames). Past inline:
-   - channel: the arena copy when n <= MIZU_ZC_FLOOR_RAW or under churn (the
-     arena has no region machinery to amortize, and is churn-immune); else
-     flat SHM_VEC when n >= max(inline_max, MIZU_ZC_FLOOR) and no churn (reap
-     before the checkout, so it sees the freshest consumer-done surrenders);
-     an arena retry on SHM_VEC region failure before falling back (mizu's
-     binding previously degraded straight to its serialized tiers there);
-     else NULL.
-   - pool (no arena): flat SHM_VEC on the same zc gate; else a RAWSPILL
-     region (aux packs type | name_len << 8; n <= UINT32_MAX); else NULL.
-   The churn read is one extern call, gated behind the zc size gate (pymizu's
-   single-read discipline; mizu's cascade read it twice on the churn
-   fallback). n > UINT32_MAX skips the arena: hdr->len is 32-bit.
-
-   NULL hands the object to the binding's serialized tiers — a reservation
-   failure is a degradation, never an error (the serialize fallback spills
-   through the same region machinery and reports its own failure). Bare
-   bytes carry no identifier, so nothing is pinned; the SHM_VEC retain
-   stores the producer loan (mizu_mizh_write zeroed the refcount word). The
-   memcpy into the returned destination is the caller's. */
+   for the bindings. n > UINT32_MAX skips the arena: hdr->len is 32-bit. */
 
 #include <string.h>
 
 #include "mizu_ext.h"
 
-/* The flat MIZH-layout SHM_VEC reserve: header into a spill region
-   (free-list pop or fresh create), the name as the payload, aux the wire
-   type | exact used bytes << 8; the data area is the returned destination.
-   NULL on region failure (the caller's next tier is a copy tier). */
 static uint8_t *raw_reserve_shm_vec(mizu_handle *h, uint64_t n, int wire_type,
                                     mizu_slot_hdr *hdr, uint8_t *payload) {
   uint64_t total = (uint64_t) MIZU_HEADER_SIZE + n;

@@ -13,7 +13,7 @@
 
 #include "internal.h"
 
-/* A handle on the stack: the spill services need only the base members. */
+/* The spill services need only the base members. */
 static mizu_handle h;
 static int drops;
 static void *last_drop;
@@ -47,21 +47,16 @@ int main(void) {
   assert(!mizu_keeperless(MIZU_KIND_SHM_VEC, MIZU_AUX_F_KEEPERLESS));
   assert(!mizu_keeperless(MIZU_KIND_RAWSPILL, MIZU_AUX_F_KEEPERLESS));
 
-  /* checkout: fresh create at the pow2 size class, recorded in staging */
   mizu_shm *a = mizu_spill_region_get(&h.fl, 100);
   assert(a != NULL && a->size == MIZU_SPILL_FL_FLOOR);
   assert(h.fl.staging == a && !h.fl.last_reused);
 
-  /* rollback returns an uncommitted checkout to the free list */
   mizu_stage_rollback(&h);
   assert(h.fl.staging == NULL && h.fl.n == 1);
 
-  /* the next checkout pops it (smallest fitting) */
   mizu_shm *b = mizu_spill_region_get(&h.fl, 100);
   assert(b == a && h.fl.last_reused && h.fl.hits == 1 && h.fl.n == 0);
 
-  /* commit a SPILL retain into slot 3, then release at consumer-done:
-     the region surrenders to the free list */
   mizu_keeper tab[8];
   memset(tab, 0, sizeof(tab));
   mizu_stage_retain(&h, b);
@@ -72,7 +67,6 @@ int main(void) {
   mizu_keeper_release(&h, tab, 3);
   assert(tab[3].kind == MIZU_KEEP_FREE && h.fl.n == 1);
 
-  /* a pin rides the entry and drops through the hook at release */
   int token = 42;
   mizu_shm *c = mizu_spill_region_get(&h.fl, 100);
   mizu_stage_retain(&h, c);
@@ -90,7 +84,6 @@ int main(void) {
   mizu_keeper_release(&h, tab, 5);
   assert(drops == 2);
 
-  /* rollback drops a registered pin */
   mizu_stage_pin(&h, &token);
   mizu_stage_rollback(&h);
   assert(drops == 3 && h.fl.staging_pin == NULL);
@@ -102,8 +95,6 @@ int main(void) {
   mizu_keeper_discard(&h);
   assert(drops == 4 && h.fl.n == 1 && h.fl.staging == NULL);
 
-  /* ZC: the producer-loan store, release to the ledger while a view is
-     outstanding, sweep back to the free list once it releases */
   mizu_shm *z = mizu_spill_region_get(&h.fl, 100);
   mizu_stage_retain_zc(&h, z);
   assert(mizu_zc_refcount(z) == 1 && mizu_zc_flags(z) == 0);
@@ -112,12 +103,12 @@ int main(void) {
   assert(mizu_zc_refcount(z) == 2);
   mizu_keeper_release(&h, tab, 6);      /* consumer-done: loan drops */
   assert(h.fl.led_n == 1 && h.fl.n == 0);   /* views outstanding: lent */
-  assert(h.fl.lent_bytes == z->size);       /* counted on the ledger */
+  assert(h.fl.lent_bytes == z->size);
   mizu_ledger_sweep(&h.fl, MIZU_LEDGER_MAX);
   assert(h.fl.led_n == 1);             /* count still 1: stays */
   mizu_zc_unref(z);                     /* the view releases */
   mizu_ledger_sweep(&h.fl, MIZU_LEDGER_MAX);
-  assert(h.fl.led_n == 0 && h.fl.n == 1);   /* back to the free list */
+  assert(h.fl.led_n == 0 && h.fl.n == 1);
   assert(h.fl.lent_bytes == 0);
 
   /* ZC with no view outstanding: straight to the free list (z was
@@ -234,7 +225,6 @@ int main(void) {
   mizu_ledger_sweep(&h.fl, 2);              /* wraps to r[2], r[3] */
   assert(h.fl.led_n == 2 && h.fl.n == n0 + 2);
 
-  /* free-list caps: a region past the byte cap rides the one large slot */
   mizu_shm *big = NULL;
   assert(mizu_shm_create_heap(&big, MIZU_SPILL_FL_BYTES + 4096) ==
          MIZU_ERRCAT_NONE);
@@ -245,8 +235,7 @@ int main(void) {
   mizu_spill_fl_teardown(&h, &h.fl);
   assert(h.fl.large == NULL && h.fl.n == 0);
 
-  /* open cache: store, hit, LRU eviction at capacity, teardown. The
-     cache owns its mappings (evict/teardown closes them), so store
+  /* The cache owns its mappings (evict/teardown closes them), so store
      consumer-opened mappings and keep the creator handles apart. */
   mizu_open_cache oc;
   memset(&oc, 0, sizeof(oc));
@@ -272,7 +261,6 @@ int main(void) {
   for (int i = 0; i <= MIZU_OPEN_CACHE_MAX; i++)
     mizu_shm_close(keep[i], 1);
 
-  /* mizu_read_region: a hit through the cache, and the gone verdict */
   mizu_spill_fl_teardown(&h, &h.fl);        /* retire the regions held so far */
   handle_reset();
   mizu_shm *target = NULL;
@@ -311,7 +299,6 @@ int main(void) {
   mizu_shm_close(target, 1);
   mizu_oc_teardown(&h.oc);
 
-  /* handle teardown: everything closes, every pin drops */
   handle_reset();
   mizu_shm *t1 = mizu_spill_region_get(&h.fl, 100);
   mizu_stage_retain(&h, t1);
@@ -338,7 +325,7 @@ int main(void) {
   mizu_shm *q3 = NULL;
   assert(mizu_shm_create_heap(&q3, 4096) == MIZU_ERRCAT_NONE);
   mizu_spill_fl_insert(&h.fl, q3);
-  assert(h.fl.n == 16);              /* class full: destroyed */
+  assert(h.fl.n == 16);
   mizu_spill_fl_teardown(&h, &h.fl);
 
   /* the byte cap evicts largest-oldest until the insert fits */
@@ -375,7 +362,7 @@ int main(void) {
   mizu_shm *o17 = NULL;
   assert(mizu_shm_create_heap(&o17, 1 << 20) == MIZU_ERRCAT_NONE);
   mizu_spill_fl_insert(&h.fl, o17);
-  assert(h.fl.n == MIZU_SPILL_FL_MAX);   /* no room: destroyed */
+  assert(h.fl.n == MIZU_SPILL_FL_MAX);
   mizu_spill_fl_teardown(&h, &h.fl);
 
 #ifdef __linux__
@@ -397,7 +384,7 @@ int main(void) {
     assert(g->collapsed == born_huge);
     mizu_shm *g2 = mizu_spill_region_get(&h.fl, MIZU_HUGE_EXTENT);
     assert(g2 == g && g2->collapsed == born_huge);
-    mizu_stage_rollback(&h);   /* the checkout rejoins the free list */
+    mizu_stage_rollback(&h);
     int found = 0;
     for (int i = 0; i < MIZU_SPILL_FL_MAX; i++)
       if (h.fl.regions[i] == g) found = 1;
@@ -415,9 +402,9 @@ int main(void) {
   mizu_zc_ref(lz);
   mizu_keeper_release(&h, tab, 0);    /* lent: rc 1 on the ledger */
   assert(h.fl.led_n == 1 && h.fl.n == 0);
-  mizu_zc_unref(lz);                  /* the view releases */
+  mizu_zc_unref(lz);
   mizu_shm *lz2 = mizu_spill_region_get(&h.fl, 100);
-  assert(lz2 == lz && h.fl.last_reused);   /* swept + popped */
+  assert(lz2 == lz && h.fl.last_reused);
   assert(h.fl.led_n == 0 && h.fl.n == 0);
   mizu_spill_fl_teardown(&h, &h.fl);
 
@@ -433,18 +420,16 @@ int main(void) {
   mizu_stage_retain_zc(&h, bz);
   mizu_keeper_commit(&h, tab, 0);
   mizu_zc_ref(bz);
-  mizu_keeper_release(&h, tab, 0);         /* lent: rc 1 on the ledger */
+  mizu_keeper_release(&h, tab, 0);
   assert(h.fl.led_n == 1 && h.fl.lent_bytes == bz->size);
-  /* under the budget the same miss creates fresh: no churn */
   mizu_shm *bz2 = mizu_spill_region_get(&h.fl, 100);
   assert(bz2 != NULL && !h.fl.last_reused && h.fl.churn == 0);
   mizu_stage_rollback(&h);
   assert(h.fl.n == 1);
   mizu_shm *bz2r = mizu_spill_region_get(&h.fl, 100);
-  assert(bz2r == bz2);                     /* the free-list gain pops it */
+  assert(bz2r == bz2);
   mizu_stage_retain(&h, bz2);
   mizu_keeper_commit(&h, tab, 1);      /* checked out: the list is empty */
-  /* past the budget the miss engages the fallback */
   h.fl.lent_bytes = MIZU_ZC_LENT_BUDGET + bz->size;
   mizu_shm *bz3 = mizu_spill_region_get(&h.fl, 100);
   assert(bz3 != NULL && !h.fl.last_reused && h.fl.churn == 1);
@@ -453,7 +438,6 @@ int main(void) {
   /* a sweep that reclaims nothing keeps it (the volume is unmoved) */
   mizu_ledger_sweep(&h.fl, MIZU_LEDGER_MAX);
   assert(h.fl.churn == 1 && h.fl.led_n == 1);
-  /* a reclaim that brings the total back under clears it */
   mizu_zc_unref(bz);
   mizu_ledger_sweep(&h.fl, MIZU_LEDGER_MAX);
   assert(h.fl.led_n == 0 && h.fl.lent_bytes == MIZU_ZC_LENT_BUDGET);
@@ -479,12 +463,12 @@ int main(void) {
   mizu_keeper_commit(&h, tab, 0);
   mizu_zc_ref(g64);
   mizu_keeper_release(&h, tab, 0);
-  assert(h.fl.led_n == MIZU_LEDGER_MAX);   /* overflowed, not ledgered */
+  assert(h.fl.led_n == MIZU_LEDGER_MAX);
   assert(h.fl.dropped_n == 1 && h.fl.dropped[0] == g64);
   /* the drop keeps its bytes counted (the file persists until
-     teardown): the 64 ledger entries plus the dropped one */
+     teardown) */
   assert(h.fl.lent_bytes == (MIZU_LEDGER_MAX + 1) * MIZU_SPILL_FL_FLOOR);
-  mizu_spill_fl_teardown(&h, &h.fl);           /* the deferred name dies here */
+  mizu_spill_fl_teardown(&h, &h.fl);
   assert(h.fl.dropped_n == 0 && h.fl.dropped == NULL);
 
   /* the large slot: retained for a same-class relay re-stage; smaller
@@ -498,7 +482,7 @@ int main(void) {
 
   mizu_shm *sm = mizu_spill_region_get(&h.fl, 100);
   assert(sm != NULL && sm != L && sm->size == MIZU_SPILL_FL_FLOOR);
-  assert(h.fl.large == L);                     /* not stolen by the small pop */
+  assert(h.fl.large == L);
   mizu_stage_rollback(&h);
   assert(h.fl.n == 1 && h.fl.large == L);
 

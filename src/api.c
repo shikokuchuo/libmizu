@@ -15,8 +15,6 @@ void mizu_binding_init(mizu_binding *b) {
   b->size = (uint32_t) sizeof(*b);
 }
 
-/* The opts defaults; max_workers has none (0 = the caller must set
-   it). */
 void mizu_channel_opts_init(mizu_channel_opts *opts) {
   memset(opts, 0, sizeof(*opts));
   opts->size = (uint32_t) sizeof(*opts);
@@ -25,6 +23,8 @@ void mizu_channel_opts_init(mizu_channel_opts *opts) {
   opts->arena_size = 4u << 20;
 }
 
+/* The opts defaults; max_workers has none (0 = the caller must set
+   it). */
 void mizu_pool_opts_init(mizu_pool_opts *opts) {
   memset(opts, 0, sizeof(*opts));
   opts->size = (uint32_t) sizeof(*opts);

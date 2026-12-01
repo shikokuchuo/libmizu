@@ -46,9 +46,8 @@ int main(void) {
   assert(mizu_shm_open_view(&v2, mizu_shm_name(shm)) == MIZU_OK);
   assert(mizu_zc_refcount(shm) == 2);
 
-  /* unbalanced flags reject nothing (0 is the default); a vanished name
-     fails with the thread-local slot set, either form. PID-keyed: no
-     stray region from another run ever matches. */
+  /* a vanished name fails the flags form with the thread-local slot set.
+     PID-keyed: no stray region from another run ever matches. */
   char gname[64];
   int gn = snprintf(gname, sizeof(gname), "/mizu_0_%ld", mizu_self_pid());
   assert(gn > 0 && (size_t) gn < sizeof(gname));
@@ -76,7 +75,7 @@ int main(void) {
   assert(mizu_shm_create(&big, 2 << 20) == MIZU_OK);
   unsigned char *baddr = mizu_shm_addr(big);
   mizu_mizh_write(baddr, MIZU_TYPE_RAW, 0);
-  atomic_store(mizu_zc_rc(baddr), 1);        /* the write zeroed it */
+  atomic_store(mizu_zc_rc(baddr), 1);
   const size_t bsize = mizu_shm_size(big);
   baddr[bsize / 2] = 0x5A;
   baddr[bsize - 1] = 0xA5;

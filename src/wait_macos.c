@@ -220,8 +220,6 @@ mizu_notify_watch *mizu_notify_watch_start(intptr_t ep_handle,
 
 void mizu_notify_watch_stop(mizu_notify_watch *w) {
   dispatch_source_cancel(w->source);
-  /* the death watch's stop sync: once this returns, any in-flight
-     handler has completed and a cancelled source submits no more */
   dispatch_sync_f(w->queue, NULL, mizu_dw_noop);
   dispatch_release(w->source);
   dispatch_release(w->queue);

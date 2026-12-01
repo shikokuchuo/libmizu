@@ -39,9 +39,7 @@ int main(void) {
 static char token[64];
 static mizu_channel *host;   /* the handle the misuser inherits */
 
-/* The forked misuser: every verb on the inherited handle fails MIZU_ERR
-   and the probes answer empty — and, the point, none of it may touch the
-   shared region. Distinct exit codes pinpoint the first violation. */
+/* Distinct exit codes pinpoint the first violation. */
 static void run_misuser(void) {
   char buf[64];
   if (mizu_channel_token(host, buf, sizeof buf) != MIZU_ERR) _exit(3);
@@ -70,7 +68,6 @@ static void run_misuser(void) {
   _exit(0);   /* deliberately no destroy: teardown is the parent's */
 }
 
-/* The real peer: attach by token, echo until CLOSED. */
 static void run_peer(void) {
   mizu_binding b;
   mizu_binding_bytes(&b);
@@ -121,7 +118,6 @@ static void test_fork_guard(void) {
   if (m == 0) run_misuser();
   assert(wait_exit(m) == 0);
 
-  /* nothing the misuser did may leak into the live channel */
   pid_t p = fork();
   assert(p >= 0);
   if (p == 0) run_peer();
@@ -138,10 +134,6 @@ static void test_fork_guard(void) {
   mizu_channel_destroy(host);
   puts("ok fork_guard");
 }
-
-/* (fork + abandon + the parent's echo on is covered in-process by the
-   unit tier; the fresh-process attach after a forked misuser is
-   test_fork_guard above) */
 
 /* The fire-and-exit producer: attach, one spill-region payload, immediate
    destroy — destroy's drain rendezvous holds the teardown (and its
@@ -247,8 +239,6 @@ static void test_drain_wait_wake(void) {
   assert(mizu_channel_ready_wait(host, 5000) == MIZU_OK);
   mizu_bytes tb = { (void *) "ping", 4 };
   assert(mizu_channel_send(host, &tb) == MIZU_OK);
-  /* the peer reads 200 ms out; the drain wait must wake on its head
-     publish (destroy bound is 1000 ms — the pre-fix outcome) */
   double t0 = now_s();
   mizu_channel_destroy(host);
   /* the publish wake beats the 1000 ms bound (its own floor: nothing

@@ -160,12 +160,10 @@ static void test_channel_arm_reports(void) {
   assert(avail == 1);
   recv_one(peer);
 
-  /* the watch installed now must not fire for the stale signal */
   assert(mizu_channel_notify_watch(peer, count_cb, NULL) == MIZU_OK);
   settle(150);
   assert(fires == 0);
 
-  /* fresh data fires exactly once */
   assert(mizu_channel_send(host, &b) == MIZU_OK);
   assert(wait_fires(1, 5000));
   settle(50);
@@ -198,11 +196,9 @@ static void test_channel_rearm_keeps_signal(void) {
   int avail = -1;
   assert(mizu_channel_notify_arm(peer, 1, &avail) == MIZU_OK);
   assert(avail == 0);
-  /* the publish clears the word and queues one datagram */
   mizu_bytes b = { (void *) "r", 1 };
   assert(mizu_channel_send(host, &b) == MIZU_OK);
   assert(chan_sends(host) == 1);
-  /* the re-arm while armed: reports the data, leaves the datagram */
   assert(mizu_channel_notify_arm(peer, 1, &avail) == MIZU_OK);
   assert(avail == 1);
   recv_one(peer);
@@ -210,7 +206,6 @@ static void test_channel_rearm_keeps_signal(void) {
   assert(wait_fires(1, 5000));
   settle(50);
   assert(fires == 1);
-  /* the announce stands again: the next publish signals */
   assert(mizu_channel_send(host, &b) == MIZU_OK);
   assert(chan_sends(host) == 2);
   assert(wait_fires(2, 5000));
@@ -236,7 +231,6 @@ static void test_channel_arm_reports_terminal(void) {
   assert(mizu_channel_notify_arm(peer, 0, NULL) == MIZU_OK);
   chan_end(host, peer);
 
-  /* data, then the close: the drain reads the message first */
   chan_pair(&host, &peer, 0);
   mizu_bytes b = { (void *) "c", 1 };
   assert(mizu_channel_send(host, &b) == MIZU_OK);
@@ -260,7 +254,6 @@ static void test_channel_spin(void) {
   assert(mizu_channel_notify_arm(peer, 1, NULL) == MIZU_ERR);
   assert(mizu_channel_notify_watch(host, count_cb, NULL) == MIZU_ERR);
   assert(mizu_channel_notify_watch(peer, count_cb, NULL) == MIZU_ERR);
-  /* the error is recorded on the handle */
   assert(mizu_channel_errcat(peer) == MIZU_ERRCAT_OTHER);
   chan_end(host, peer);
   puts("ok channel_spin");
@@ -294,7 +287,7 @@ static void test_channel_destroy_watched(void) {
   assert(mizu_channel_send(host, &b) == MIZU_OK);
   assert(wait_fires(1, 5000));
   recv_one(peer);
-  chan_end(host, peer);   /* destroy runs the notify teardown */
+  chan_end(host, peer);
   puts("ok channel_destroy_watched");
 }
 
@@ -386,7 +379,6 @@ static void test_pool_burst(void) {
   assert(mizu_pool_dump_get(wk, &dump) == MIZU_OK);
   assert(dump.notify_sends == 1);
 
-  /* every task already terminal: the synchronous scan collects */
   for (int i = 0; i < K; i++) {
     void *obj = NULL;
     assert(mizu_pool_collect(ctrl, &tasks[i], &obj, 1000) == MIZU_OK);
@@ -422,7 +414,6 @@ static void test_pool_rearm_keeps_signal(void) {
   mizu_pool_dump dump = { .size = sizeof(mizu_pool_dump) };
   assert(mizu_pool_dump_get(wk, &dump) == MIZU_OK);
   assert(dump.notify_sends == 1);
-  /* the second enrollment's re-arm: the datagram stays queued */
   assert(mizu_pool_submit(ctrl, &b, &t2, 1000) == MIZU_OK);
   assert(mizu_pool_task_notify(ctrl, &t2, 1, 1) == MIZU_OK);
   assert(mizu_pool_notify_arm(ctrl, 1) == MIZU_OK);
@@ -433,7 +424,6 @@ static void test_pool_rearm_keeps_signal(void) {
   void *obj = NULL;
   assert(mizu_pool_collect(ctrl, &t, &obj, 1000) == MIZU_OK);
   mizu_bytes_free(obj);
-  /* the announce stands again: the second publish signals */
   assert(mizu_pool_step(wk, 1000) == MIZU_STEP_TASK);
   assert(wait_fires(2, 5000));
   assert(mizu_pool_dump_get(wk, &dump) == MIZU_OK);
@@ -542,7 +532,7 @@ static void test_pool_owner_death_watch(void) {
        death closes the stay pipe (no sleep(30) process outlives an
        assert abort) */
     char c;
-    ssize_t n = read(stay[0], &c, 1);   /* blocks to EOF or error */
+    ssize_t n = read(stay[0], &c, 1);
     (void) n;
     _exit(0);
   }
@@ -577,8 +567,6 @@ static void test_pool_owner_death_watch(void) {
   assert(waitpid(g, &gst, 0) == g);
   assert(WIFEXITED(gst) && WEXITSTATUS(gst) == 0);
 
-  /* the owner's death fires the chained watch: the callback runs and
-     the drain reads the verdict */
   kill(pid, SIGKILL);
   int wst;
   assert(waitpid(pid, &wst, 0) == pid);
@@ -665,9 +653,8 @@ static void test_pool_owner_watch_fail(void) {
     if (mizu_pool_token(dp, dtok, sizeof(dtok)) != MIZU_OK) _exit(3);
     size_t want = strlen(dtok) + 1;
     if (write(pipefd[1], dtok, want) != (ssize_t) want) _exit(4);
-    /* the foreign owner, alive until killed or orphaned */
     char c;
-    ssize_t n = read(stay[0], &c, 1);   /* blocks to EOF or error */
+    ssize_t n = read(stay[0], &c, 1);
     (void) n;
     _exit(0);
   }
@@ -699,7 +686,6 @@ static void test_pool_owner_watch_fail(void) {
   rl.rlim_cur = saved;
   assert(setrlimit(RLIMIT_NOFILE, &rl) == 0);
 
-  /* the rollback left nothing half-armed: a fresh watch succeeds */
   assert(mizu_pool_notify_watch(sub2, count_cb, NULL) == MIZU_OK);
   assert(mizu_pool_notify_unwatch(sub2) == MIZU_OK);
 
@@ -709,7 +695,6 @@ static void test_pool_owner_watch_fail(void) {
   close(stay[1]);
   mizu_pool_destroy(sub2);
 
-  /* the orphan's names, as in the other foreign-owner scenario */
   char name[64];
   int nl = snprintf(name, sizeof(name), MIZU_PREFIX_LITERAL "%s", dtok);
   assert(nl > 0 && (size_t) nl < sizeof(name));
@@ -762,7 +747,6 @@ static void test_endpoint_paths(void) {
   mizu_notify_ep *ep2 = mizu_notify_ep_open(livedir, region, "host", &err);
   assert(ep2 != NULL);
 
-  /* a send reaches the endpoint and the drain empties it */
   mizu_notify_tx *tx = mizu_notify_tx_open(livedir, region, "host");
   assert(tx != NULL);
   mizu_notify_tx_send(tx);
@@ -827,7 +811,6 @@ static void test_reap_grammar(void) {
   }
   free(names);
   assert(!found);
-  /* and the file itself survives (never unlinked as an orphan) */
   assert(access(path, F_OK) == 0);
   assert(unlink(path) == 0);
   puts("ok reap_grammar");

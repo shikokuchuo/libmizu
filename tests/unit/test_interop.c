@@ -1,8 +1,7 @@
 /* Unit tier: the interop cursor and emit helpers — the golden corpus
    (tests/interop/, spec-authored fixtures) driven through the cursor and
    re-emitted byte-for-byte, plus hand-built checks for the pieces the
-   corpus has no rows for yet (the err and task items join the corpus
-   with Phases 2 and 4). The corpus rows assert: every rt/dec/enc stream
+   corpus has no rows for yet. The corpus rows assert: every rt/dec/enc stream
    parses to completion and re-emits to the same bytes; a "cursor:"
    read-err fails at the cursor; a "builder:" read-err parses clean (the
    rejection is each binding builder's assertion). Assert-based; run via
@@ -210,7 +209,6 @@ static void corpus_tests(void) {
       n_wd++;
       continue;
     }
-    /* find the corpus row */
     size_t r;
     for (r = 0; r < nrows; r++)
       if (strcmp(rows[r].id, fields[0]) == 0) break;
@@ -221,11 +219,11 @@ static void corpus_tests(void) {
       reemit(rows[r].bytes, rows[r].len, out, &fail);
       if (strncmp(note, "cursor:", 7) == 0) {
         if (!fail) fprintf(stderr, "cursor row accepted: %s\n", fields[0]);
-        assert(fail);                    /* the cursor rejects */
+        assert(fail);
         n_cursor_err++;
       } else {
         assert(strncmp(note, "builder:", 8) == 0);
-        assert(!fail);                   /* the cursor parses clean */
+        assert(!fail);
         n_builder_err++;
       }
     } else {
@@ -297,7 +295,6 @@ static void err_task_tests(void) {
   assert(mizu_ix_next(&cur, &it) == MIZU_OK && it.kind == MIZU_IX_NIL);
   assert(mizu_ix_end(&cur) == MIZU_OK);
 
-  /* the kind-2 (runner) header */
   off = mizu_ix_put_header(buf);
   off += mizu_ix_put_task(buf + off, MIZU_LANG_R, 2, 0);
   off += mizu_ix_put_str(buf + off, "region", 6);
@@ -311,7 +308,6 @@ static void err_task_tests(void) {
   assert(mizu_ix_next(&cur, &it) == MIZU_OK && it.kind == MIZU_IX_NIL);
   assert(mizu_ix_end(&cur) == MIZU_OK);
 
-  /* an unknown task kind declines with the newer-format text */
   unsigned char unk[] = { 'I', 0x01, 0x12, 0x02, 0x09, 0x00, 0x00,
                           0, 0, 0, 0, 0, 0, 0, 0 };
   assert(mizu_ix_open(&cur, unk, sizeof unk) == MIZU_OK);
@@ -342,8 +338,6 @@ static void ref_tests(void) {
   assert(mizu_ix_put_ref(buf, id, 256) == 0);
   assert(mizu_ix_put_ref(NULL, id, 256) == 0);
 
-  /* the cursor rejects an empty identifier and a truncated span (the
-     corpus pins both) */
   unsigned char empty[] = { 'I', 0x01, 0x13, 0x00 };
   assert(mizu_ix_open(&cur, empty, sizeof empty) == MIZU_OK);
   assert(mizu_ix_next(&cur, &it) == MIZU_ERR);
@@ -575,7 +569,6 @@ static void roundtrip_tests(void) {
    the exact TLS texts, and the full tag table. */
 
 static void utf8_tests(void) {
-  /* the empty span and ASCII */
   assert(mizu_ix_utf8_valid("", 0) == 1);
   assert(mizu_ix_utf8_valid("abc", 3) == 1);
   assert(mizu_ix_utf8_valid("\0\0", 2) == 1);        /* NUL is valid */
@@ -701,7 +694,6 @@ static void shim_tests(void) {
   mizu_ix cur;
   mizu_ix_item it;
 
-  /* the accept row: the header, then code / positional / named fields */
   size_t off = mizu_ix_put_header(buf);
   off += mizu_ix_put_task(buf + off, MIZU_LANG_PYTHON, 0,
                           MIZU_IDENT(MIZU_LANG_R, 0));
@@ -736,7 +728,6 @@ static void shim_tests(void) {
   assert(mizu_ixt_open(&cur, unk, sizeof unk, &it, 2) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "unknown task kind 0x09") != NULL);
 
-  /* a non-task first item */
   off = mizu_ix_put_header(buf);
   off += mizu_ix_put_nil(buf + off);
   assert(mizu_ixt_open(&cur, buf, off, &it, 1) == MIZU_ERR);
@@ -839,7 +830,6 @@ static void attr_reserved_tests(void) {
                                strlen(MIZU_IX_ATTR_U64)) == 1);
   assert(mizu_ix_attr_reserved(MIZU_IX_ATTR_TSP,
                                strlen(MIZU_IX_ATTR_TSP)) == 1);
-  /* near-misses: a short span, a long one, case, the empty key */
   assert(mizu_ix_attr_reserved("clas", 4) == 0);
   assert(mizu_ix_attr_reserved("classy", 6) == 0);
   assert(mizu_ix_attr_reserved("Class", 5) == 0);
@@ -875,7 +865,6 @@ static void skip_tests(void) {
   const unsigned char *start;
   size_t len;
   assert(mizu_ix_open(&cur, buf, off) == MIZU_OK);
-  /* the root begin, then each skip covers one element exactly */
   assert(mizu_ix_next(&cur, &it) == MIZU_OK && it.kind == MIZU_IX_LIST);
   assert(mizu_ix_skip(&cur, &start, &len) == MIZU_OK);
   assert(start == exp1 && len == n1);
@@ -891,7 +880,6 @@ static void skip_tests(void) {
   assert(start == buf + hdr && len == off - hdr);
   assert(mizu_ix_end(&cur) == MIZU_OK);
 
-  /* a truncated value fails the skip and latches the cursor */
   unsigned char bad[16];
   size_t bl = mizu_ix_put_header(bad);
   bl += mizu_ix_put_list_begin(bad + bl, 1);

@@ -1,13 +1,6 @@
 /* Producer-side region lifetime: the spill free list, the lent-region
    ledger, the zc producer-loan release, the SHM_RAW consumer mapping
-   cache, and the per-slot retain table. Regions are mizu_shm pointers
-   owned by the handle: created or popped at stage, surrendered at the
-   consumer-done release points, closed + unlinked at eviction and
-   teardown. A staged object that must outlive consumer-done rides the
-   entry's pin — an opaque token the binding registers with
-   mizu_stage_pin and the core hands to the binding's drop hook at every
-   release point (a binding pins the staged object, whose serialized
-   stream may carry hook-emitted identifiers). */
+   cache, and the per-slot retain table. */
 
 /* _GNU_SOURCE: glibc hides MADV_COLLAPSE behind __USE_MISC under strict
    -std=c11; define before any system header. */
@@ -45,8 +38,7 @@ void mizu_region_unlink(mizu_shm *shm) {
 
 // Handle queries (mizu_ext.h) ---------------------------------------------------
 
-/* Field reads over the private handle struct, so bindings never open it.
-   mizu_handle_churn is deliberately a plain extern call: bindings gate it
+/* mizu_handle_churn is deliberately a plain extern call: bindings gate it
    behind their payload size check, so it runs only for payloads already
    proven large (where the layout write dominates the call). */
 int mizu_handle_kind(const mizu_handle *h) {
@@ -71,7 +63,6 @@ static size_t spill_round(size_t n) {
   return c;
 }
 
-/* The Linux create/insert collapse applied to one retained region. */
 static void spill_collapse(mizu_shm *shm) {
 #if defined(__linux__)
   /* Collapse a proved-reusable region to huge pages (Linux >= 6.1): on
@@ -94,11 +85,6 @@ static void spill_collapse(mizu_shm *shm) {
 #endif
 }
 
-/* The free-list insert under the size-class and total-byte caps (evicting
-   largest-oldest), shared by keeper releases and the ledger sweep. An
-   over-cap region rides the one large slot (newest wins) for a
-   same-class relay re-stage; anything else that doesn't fit is closed +
-   unlinked in place. */
 void mizu_spill_fl_insert(mizu_spill_fl *fl, mizu_shm *shm) {
   size_t size = shm->size;
   if (size > MIZU_SPILL_FL_BYTES) {
@@ -194,10 +180,7 @@ static mizu_shm *spill_fl_pop(mizu_spill_fl *fl, size_t n) {
 
 /* Pop-or-create a spill region: the pow2 size class when a free list is
    in play so nearby payload sizes hit it later, exact bytes for one-shot
-   regions. The checkout is recorded in fl->staging — committed to the
-   retain table (mizu_keeper_commit), discarded (mizu_keeper_discard), or
-   abandoned to mizu_stage_rollback. NULL + the thread-local error slot on
-   create failure. */
+   regions. */
 mizu_shm *mizu_spill_region_get(mizu_spill_fl *fl, size_t n) {
   mizu_shm *shm = NULL;
   if (fl != NULL) {
@@ -227,7 +210,7 @@ mizu_shm *mizu_spill_region_get(mizu_spill_fl *fl, size_t n) {
   return shm;
 }
 
-// Staging services (mizu.h) -----------------------------------------------------
+// Staging services (mizu_ext.h) -------------------------------------------------
 
 mizu_status mizu_stage_spill_get(mizu_handle *h, size_t n, mizu_shm **out) {
   mizu_shm *shm = mizu_spill_region_get(&h->fl, n);
@@ -240,10 +223,8 @@ mizu_status mizu_stage_spill_get(mizu_handle *h, size_t n, mizu_shm **out) {
   return MIZU_OK;
 }
 
-/* The retain commits the checkout's kind; `region` must be the current
-   checkout. A mismatch is a binding bug: ignored, so the region stays
-   uncommitted and rolls back at the next verb instead of corrupting a
-   table slot. */
+/* A mismatch is a binding bug: ignored, so the region stays uncommitted
+   and rolls back at the next verb instead of corrupting a table slot. */
 void mizu_stage_retain(mizu_handle *h, mizu_shm *region) {
   if (region != h->fl.staging) return;
   h->fl.staging_kind = MIZU_KEEP_SPILL;
@@ -266,7 +247,6 @@ void mizu_stage_pin(mizu_handle *h, void *pin) {
 
 // Retain table -----------------------------------------------------------------
 
-/* Drop a registered pin through the binding's hook (NULL-safe). */
 static void spill_pin_drop(mizu_handle *h, void *pin) {
   if (pin != NULL && h->binding.drop != NULL)
     h->binding.drop(h->binding.ctx, pin);
@@ -279,8 +259,6 @@ static void spill_staging_clear(mizu_spill_fl *fl) {
   fl->staging_kind = MIZU_KEEP_FREE;
 }
 
-/* Surrender a released region per its kind: ZC through the refcount
-   protocol, SPILL to the free list. */
 static void spill_surrender(mizu_spill_fl *fl, mizu_shm *shm, uint8_t kind,
                            int32_t key, int64_t pid) {
   if (shm == NULL) return;
@@ -288,11 +266,6 @@ static void spill_surrender(mizu_spill_fl *fl, mizu_shm *shm, uint8_t kind,
   else mizu_spill_fl_insert(fl, shm);
 }
 
-/* Roll back an abandoned checkout (a stage that raised or failed before
-   commit): the region rejoins the free list intact and a registered pin
-   drops through the binding's hook. Runs at the top of every staging
-   verb and at handle teardown, so a handle that stages-then-abandons
-   never leaks. */
 void mizu_stage_rollback(mizu_handle *h) {
   mizu_spill_fl *fl = &h->fl;
   mizu_shm *shm = fl->staging;
@@ -302,8 +275,6 @@ void mizu_stage_rollback(mizu_handle *h) {
   if (shm != NULL) mizu_spill_fl_insert(fl, shm);
 }
 
-/* Commit the current staging checkout into the (FREE) slot. Called by
-   the transport after stage_fn returns 0 and the frame publishes. */
 void mizu_keeper_commit(mizu_handle *h, mizu_keeper *tab, uint32_t at) {
   mizu_spill_fl *fl = &h->fl;
   tab[at].region = fl->staging;
@@ -314,9 +285,6 @@ void mizu_keeper_commit(mizu_handle *h, mizu_keeper *tab, uint32_t at) {
   spill_staging_clear(fl);
 }
 
-/* The consumer-done release: drop the pin through the binding's hook,
-   surrender the region per its kind (SPILL to the free list, ZC through
-   the refcount protocol), mark the slot FREE. */
 void mizu_keeper_release(mizu_handle *h, mizu_keeper *tab, uint32_t at) {
   mizu_keeper *k = &tab[at];
   uint8_t kind = k->kind;
@@ -334,8 +302,6 @@ void mizu_keeper_release(mizu_handle *h, mizu_keeper *tab, uint32_t at) {
   spill_surrender(&h->fl, shm, kind, key, pid);
 }
 
-/* The never-published discard (a cancelled pool publish): surrender the
-   staged region per its kind, drop the pin, clear the checkout. */
 void mizu_keeper_discard(mizu_handle *h) {
   mizu_spill_fl *fl = &h->fl;
   uint8_t kind = fl->staging_kind;
@@ -346,8 +312,7 @@ void mizu_keeper_discard(mizu_handle *h) {
   spill_surrender(fl, shm, kind, -1, 0);
 }
 
-/* Handle teardown: close + unlink every retained region, drop every pin.
-   No free-list surrender and no refcount sub — the handle is dying. */
+/* No free-list surrender and no refcount sub — the handle is dying. */
 void mizu_keepers_teardown(mizu_handle *h, mizu_keeper *tab, uint32_t n) {
   if (tab == NULL) return;
   for (uint32_t i = 0; i < n; i++) {
@@ -399,9 +364,6 @@ void mizu_spill_fl_teardown(mizu_handle *h, mizu_spill_fl *fl) {
 
 // Consumer mapping cache ---------------------------------------------------------
 
-/* The name-keyed lookup: the mapping on a hit (stamp bumped), NULL on a
-   miss (the caller re-opens and re-stores). Owned mappings never
-   finalize, so a hit is always live. */
 mizu_shm *mizu_oc_lookup(mizu_open_cache *oc, const unsigned char *name,
                        uint32_t len) {
   for (int i = 0; i < MIZU_OPEN_CACHE_MAX; i++)
@@ -443,8 +405,6 @@ void mizu_oc_teardown(mizu_open_cache *oc) {
   }
 }
 
-/* The read-side service (mizu.h): a borrowed consumer mapping for a
-   SHM_RAW-class payload name, from the handle's open cache. */
 mizu_shm *mizu_read_region(mizu_read_ctx *ctx, const uint8_t *name,
                          uint32_t len) {
   mizu_handle *h = ctx->handle;
@@ -503,10 +463,7 @@ static void mizu_overflow_drop(mizu_spill_fl *fl, mizu_shm *shm) {
   fl->dropped[fl->dropped_n++] = shm;
 }
 
-/* The producer-loan drop at a consumer-done release point: refcount sub,
-   then the free list on 0 (no live views) or the lent-region ledger
-   otherwise. A full ledger drops the region to mizu_overflow_drop. A
-   count already at 0 means a consumer over-released (a stale or buggy
+/* A count already at 0 means a consumer over-released (a stale or buggy
    binding): its holder set is unknowable, so the region leaks + unlinks
    as a REFHELD one does — never back to the free list under a view that
    may still map it. */

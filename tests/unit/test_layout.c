@@ -56,7 +56,6 @@ static void mizh_tests(void) {
   assert(type == MIZU_TYPE_REAL && n == 3);
   assert(valid[0] == 0 && valid[1] == 0);
 
-  /* truncated */
   assert(mizu_mizh_check(r, MIZU_HEADER_SIZE - 1, &type, &n, valid) != 0);
   /* an unknown set bit in the flags word rejects; S4 (bit 0) passes */
   flags_word(r, 2u);
@@ -65,7 +64,6 @@ static void mizh_tests(void) {
   assert(mizu_mizh_check(r, sizeof r, &type, &n, valid) == 0);
   flags_word(r, 0u);
 
-  /* the validity pair's three states */
   mizu_mizh_validity_set(r, 0, -1);
   assert(mizu_mizh_check(r, sizeof r, &type, &n, valid) == 0 &&
          valid[0] == 0 && valid[1] == -1);
@@ -85,7 +83,6 @@ static void mizh_tests(void) {
 }
 
 static void mizs_tests(void) {
-  /* geometry: section offsets for n strings */
   mizu_mizs_geom g0 = mizu_mizs_geometry(0);
   assert(g0.validity == 0 && g0.offsets == 0 && g0.encoding == 64 &&
          g0.data == 64);
@@ -140,7 +137,6 @@ static void mizl_tests(void) {
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) != 0);
   put64(r, 64, 128);
 
-  /* an unknown flags-word bit rejects */
   flags_word(r, 0x80000000u);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
   flags_word(r, 0u);
@@ -316,7 +312,6 @@ static void na_tests(void) {
   assert(mizu_na_build(MIZU_TYPE_RAW, bm, vraw, 3, 0) == 0);
   assert(bm[0] == 0x07);
 
-  /* build/apply round trip reproduces the sentinel positions */
   int32_t src[5] = { INT32_MIN, 2, INT32_MIN, 4, 5 };
   int32_t dst[5] = { 0, 0, 0, 0, 0 };
   memset(bm, 0, sizeof bm);

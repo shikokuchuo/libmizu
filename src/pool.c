@@ -1,17 +1,6 @@
 /* Work-stealing task pool: per-submitter SPSC injection rings, per-worker
    Chase-Lev deques, and result slots, over one pool region mapped
-   read-write by every participant. External submissions are
-   SPSC-published into the submitting slot's own ring; workers consume
-   them — and steal from each other's deques — with the same copy-then-CAS
-   claim: both sides crash-atomic, with no claim state a mid-operation
-   death can wedge. A worker looks for work in tier order (fairness tick,
-   own deque bottom, random-victim steal, injection scan) and parks
-   through the announce-then-rescan handshake, which is the sole guarantee
-   against lost wakeups — there is no watchdog behind it. Results publish
-   through a CAS'd status word per slot; payload lifetime is bridged by
-   keepers on both sides of every queue (submitter task keepers released
-   at collect or slot reuse; worker result keepers released when the slot
-   leaves OK/ERR). The region layout is the wire-format section of mizu.h.
+   read-write by every participant.
 
    The worker loop is the transport: claim/steal mechanics, the parker
    protocol, and the result-slot CAS/wake live here. The task frame
@@ -90,9 +79,7 @@ struct mizu_pool_s {
   /* Payload lifetime: the retain tables. keepers is the submitter's task
      table (rs_count entries) or the worker's result table (result_slots);
      sub_keepers the worker's nested-submit task table (rs_count,
-     allocated on first nested submit). The producer spill free list +
-     lent-region ledger and the consumer mapping cache ride the handle
-     base (spill.c). */
+     allocated on first nested submit). */
   mizu_keeper *keepers;
   uint32_t keepers_n;
   mizu_keeper *sub_keepers;
@@ -401,14 +388,6 @@ static int pool_watch_owner(mizu_pool *p, mizu_parker *own_pk);
 
 // Release ----------------------------------------------------------------------------
 
-/* Orderly submitter-slot release at handle teardown (destroy, leave, a
-   failed attach walk-back — the slot's lock is still held, so no reaper
-   or claimant can contest). With nothing PENDING outstanding the slot
-   needs no death reaper: free its published-but-uncollected results
-   (releasing the producing workers' keepers) exactly as the reaper
-   would, leave CANCEL slots to free at pop, and mark it FREE ahead of
-   the lock close so the next claim needs no probe. PENDING work means
-   the slot keeps LIVE: the released lock lets a later probe reap it. */
 /* The state word's one CAS (mizu.h): seq_cst, as the claim, publish and
    reap edges are the fences the parker protocol pairs with. On failure
    *expected holds the observed word (written through the
@@ -441,6 +420,14 @@ static inline void rs_stamp_pid(mizu_rs_hdr *rs, int64_t seen,
                                                  memory_order_relaxed);
 }
 
+/* Orderly submitter-slot release at handle teardown (destroy, leave, a
+   failed attach walk-back — the slot's lock is still held, so no reaper
+   or claimant can contest). With nothing PENDING outstanding the slot
+   needs no death reaper: free its published-but-uncollected results
+   (releasing the producing workers' keepers) exactly as the reaper
+   would, leave CANCEL slots to free at pop, and mark it FREE ahead of
+   the lock close so the next claim needs no probe. PENDING work means
+   the slot keeps LIVE: the released lock lets a later probe reap it. */
 static void pool_release_sub(mizu_pool *p) {
   if (p->sub_slot < 0 || p->base == NULL) return;
   mizu_sub_slot *s = &p->sub[p->sub_slot];
@@ -561,10 +548,7 @@ static void pool_release(mizu_pool *p) {
   p->reap_owner = NULL;
 }
 
-/* The controller half of teardown, shared by mizu_pool_stop, the create
-   walk-back, and destroy: broadcast shutdown, wake everyone, cancel every
-   pending result, unlink the names. Waiting for workers is the caller's
-   business (destroy cannot wait). */
+/* Waiting for workers is the caller's business (destroy cannot wait). */
 static void pool_shutdown_broadcast(mizu_pool *p) {
   /* a create that failed before wiring the region (an allocation failure)
      has no shutdown word and nobody to tell: the names still unlink */
@@ -630,10 +614,6 @@ static mizu_status pool_intr(mizu_pool *p) {
   return mizu_handle_intr(&p->h);
 }
 
-/* An error raised by the hook is an infrastructure failure at its site:
-   at submit the task stays committed (the dropped handle's cancel covers
-   it); in the worker loop it takes the worker down — its stranded
-   in-flight task fails through the ordinary death path. */
 static void pool_trace_emit(mizu_pool *p, mizu_trace_event event,
                             uint64_t id) {
   if (p->trace != NULL) p->trace(event, id, p->trace_ctx);
@@ -854,8 +834,6 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
   return MIZU_OK;
 }
 
-/* The join token is the region name past the namespace prefix:
-   "<pid hex>_<counter hex>". */
 mizu_status mizu_pool_token(const mizu_pool *p, char *buf, size_t cap) {
   if (p == NULL || p->released) {
     mizu_err_record_const(p != NULL ? &p->h : NULL, MIZU_ERRCAT_OTHER,
@@ -865,9 +843,6 @@ mizu_status mizu_pool_token(const mizu_pool *p, char *buf, size_t cap) {
   return mizu_token_from_name(p->shm.name, buf, cap);
 }
 
-/* Startup / elastic-spawn rendezvous: park on the creator's submitter-0
-   parker, re-checking each target slot for LIVE on each wake; workers
-   unpark the creator on reaching LIVE. MIZU_TIMEOUT on expiry. */
 mizu_status mizu_pool_ready_wait(mizu_pool *p, const uint32_t *slots,
                                size_t n, double timeout_ms) {
   if (pool_get(p) == NULL) return MIZU_ERR;
@@ -914,10 +889,6 @@ mizu_status mizu_pool_ready_wait(mizu_pool *p, const uint32_t *slots,
   return timed_out ? MIZU_TIMEOUT : MIZU_OK;
 }
 
-/* Clean-exit request: the worker observes the word between tasks and takes
-   its LEAVING path — non-blocking here, and never preemptive. Its deque is
-   consumed in place (REAPING) and the process may linger as a lifetime
-   anchor for uncollected results. */
 mizu_status mizu_pool_retire(mizu_pool *p, uint32_t slot) {
   if (pool_get(p) == NULL) return MIZU_ERR;
   if (p->role != MIZU_ROLE_CONTROLLER) {
@@ -962,10 +933,8 @@ void mizu_pool_destroy(mizu_pool *p) {
   free(p);
 }
 
-/* The forked-child teardown (mizu.h): as the channel's — only the
-   child's own copies (the mapping, the heap), no cross-process word. The
-   pool release's shared half (submitter-slot FREE, the liveness closes,
-   the parker detaches) never runs; the death-watch abandon is the
+/* The pool release's shared half (submitter-slot FREE, the liveness
+   closes, the parker detaches) never runs; the death-watch abandon is the
    platform-local release. */
 void mizu_pool_abandon(mizu_pool *p) {
   if (p == NULL) return;
@@ -1028,11 +997,9 @@ void mizu_pool_abandon(mizu_pool *p) {
 
 // Attach helpers ----------------------------------------------------------------------
 
-/* Shared open: validate the token and the region header, allocate the
-   handle and its retain table, wire the layout. keeper_len_is_rs selects
-   the worker's result table (result_slots) over the submitter's task
-   table (result_slots / max_submitters). NULL + the thread-local error
-   slot on failure. */
+/* keeper_len_is_rs selects the worker's result table (result_slots) over
+   the submitter's task table (result_slots / max_submitters). NULL + the
+   thread-local error slot on failure. */
 static mizu_pool *pool_open_common(const char *token, const mizu_binding *b,
                                   int keeper_len_is_rs) {
   char name[MIZU_NAME_MAX];
@@ -1116,9 +1083,9 @@ static mizu_pool *pool_open_common(const char *token, const mizu_binding *b,
   return p;
 }
 
-/* Open the owner liveness file and keep the fd. A successful non-blocking
-   acquire means the previous holder is dead — the probe simply refuses the
-   join (closing the handle releases the momentarily-held lock). */
+/* A successful non-blocking acquire means the previous holder is dead —
+   the probe simply refuses the join (closing the handle releases the
+   momentarily-held lock). */
 static mizu_status pool_owner_check(mizu_pool *p) {
   char path[MIZU_PATH_BUF];
   if (pool_live_path(p, path, sizeof(path), "owner", 0) != 0) {
@@ -1141,8 +1108,7 @@ static mizu_status pool_owner_check(mizu_pool *p) {
 /* Lock-first claim of a FREE submitter slot, mirroring the worker join: a
    dead submitter is recognisable by its free liveness lock regardless of
    which side of the CAS it died on. Fills the slot's identity fields, sets
-   p->sub_slot, and returns the held lock through *lock_out. Shared by
-   mizu_pool_attach and a worker's first nested submit. */
+   p->sub_slot, and returns the held lock through *lock_out. */
 static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
   char path[MIZU_PATH_BUF];
   uint32_t per = p->hdr.result_slots / p->hdr.max_submitters;
@@ -1156,8 +1122,7 @@ static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
         MIZU_SUB_FREE) {
       /* a stale LIVE/REAPING slot (a killed submitter, or a destroyed
          handle that left PENDING work): probe the recorded holder's
-         lock — an acquire means it is gone. Identity-check the file:
-         ENOENT or a mismatch is indeterminate, never a verdict. */
+         lock — an acquire means it is gone. */
       mizu_sub_slot *s = &p->sub[j];
       if (!pool_probe_dead(path, s->live_dev, s->live_ino, &h)) continue;
       int64_t dead_pid = s->pid;   /* the occupant, read ahead of the reap */
@@ -1379,17 +1344,11 @@ join_failed:
   return MIZU_ERR;
 }
 
-/* Clean worker exit. The announced in-flight claim and every slot still
-   stamped with this worker fail as DIED first: those tasks can never
-   complete once this worker is gone (the reach here is an exec_fn
-   escape — an infrastructure failure ends run without a publish), and
-   an orderly leave runs no death reaper to deliver the verdict. A
-   nonempty deque is never drained anywhere: it
-   becomes an ordinary steal target while the slot reads REAPING, and the
-   observer of the drained deque returns the slot to FREE. Kept results are
-   abandoned only when the handle releases here — the retiree's lame-duck
-   loop drives that from the binding while results anchor region
-   lifetimes. */
+/* A nonempty deque is never drained anywhere: it becomes an ordinary
+   steal target while the slot reads REAPING, and the observer of the
+   drained deque returns the slot to FREE. Kept results are abandoned only
+   when the handle releases here — the retiree's lame-duck loop drives
+   that from the binding while results anchor region lifetimes. */
 mizu_status mizu_pool_leave(mizu_pool *p) {
   if (p == NULL || p->released) return MIZU_OK;
   if (p->self_pid != mizu_self_pid()) {
@@ -1466,11 +1425,6 @@ mizu_status mizu_pool_leave(mizu_pool *p) {
   return MIZU_OK;
 }
 
-/* One lame-duck beat for a retired worker anchoring uncollected results:
-   reap the keeper table and report whether the anchor may drop. Plain
-   bounded sleeps drive this from the binding — the slot's parker may
-   already be reclaimed by a respawn, so no unpark can reach this process —
-   and shutdown or owner death ends the linger. */
 int mizu_pool_lame_duck(mizu_pool *p) {
   if (p == NULL || p->released) return 1;
   /* Worker-only beat: probing another role answers done without touching
@@ -1492,8 +1446,6 @@ int mizu_pool_lame_duck(mizu_pool *p) {
 
 // Submitter join ------------------------------------------------------------------------
 
-/* The workers' identity word, read through the mapping: 0 until the
-   first join, never reset afterwards. */
 uint64_t mizu_pool_worker_ident(const mizu_pool *p) {
   if (p == NULL || p->released) return 0;
   const _Atomic uint64_t *w = (const _Atomic uint64_t *)
@@ -1538,14 +1490,15 @@ mizu_status mizu_pool_attach(mizu_pool **out, const char *token,
 
 /* Directed-unpark half of the pusher wake: find up to `want` parked (or
    announcing) workers, scanning from `start`, and unpark each once.
-   Returns 0 only when the mask read empty — every worker busy. Deque pushes (nested submit, help re-home, orphan drains)
-   use this half alone: help beats scan injection rings only, so a
-   doorbell rung for deque work buys nothing but one wasted no-op beat at
-   some runner's next transition — idle workers reach deque work through
-   their steal tiers, and the pre-park rescan (pool_any_work) guarantees
-   nobody parks past it. The explicit-start variants exist for the reap
-   paths, which run on the death listener's callback thread and must not
-   touch the handle's process-local scan rotation. */
+   Returns 0 only when the mask read empty — every worker busy. Deque
+   pushes (nested submit, help re-home, orphan drains) use this half
+   alone: help beats scan injection rings only, so a doorbell rung for
+   deque work buys nothing but one wasted no-op beat at some runner's
+   next transition — idle workers reach deque work through their steal
+   tiers, and the pre-park rescan (pool_any_work) guarantees nobody parks
+   past it. The explicit-start variants exist for the reap paths, which
+   run on the death listener's callback thread and must not touch the
+   handle's process-local scan rotation. */
 static int pool_unpark_workers_from(mizu_pool *p, uint32_t start,
                                     uint32_t want, uint64_t *woke) {
   /* pusher protocol: push, fence, then the mask load — either the parking
@@ -1592,7 +1545,7 @@ static int pool_unpark_workers_from(mizu_pool *p, uint32_t start,
     }
     /* RUNNING: the worker transitioned away; try the next set bit */
   }
-  return 1;   /* someone was mid-transition: no doorbell, as ever */
+  return 1;   /* someone was mid-transition: no doorbell */
 }
 
 static int pool_unpark_worker_from(mizu_pool *p, uint32_t start) {
@@ -1631,13 +1584,10 @@ static void pool_wake_workers_from(mizu_pool *p, uint32_t start, size_t want,
     atomic_store_explicit(p->help_wanted, 1u, memory_order_seq_cst);
 }
 
-/* Block until the submitter's own ring has space (announce-then-rescan on
-   full_waiters, parked on the submitter's own parker, woken directly by the
-   worker whose pop freed a slot) or the deadline passes. Space is checked
-   against the producer-local cached head first — workers CAS the shared
-   head once per claim, so a fresh load would miss once per submit; a stale
-   cache only under-reports space and apparent-full refreshes it, as with
-   the channel's cached_head. MIZU_FULL at the deadline. */
+/* Space is checked against the producer-local cached head first — workers
+   CAS the shared head once per claim, so a fresh load would miss once per
+   submit; a stale cache only under-reports space and apparent-full
+   refreshes it, as with the channel's cached_head. */
 static mizu_status pool_ring_space_wait(mizu_pool *p, _Atomic int64_t *head,
                                        double timeout_ms) {
   if (p->inj_ltail - p->inj_cached_head < (int64_t) p->hdr.inj_cap)
@@ -1991,15 +1941,15 @@ static void pool_commit_rs(mizu_pool *p, mizu_keeper *keepers, uint32_t local,
                         memory_order_release);
 }
 
-/* Fill runs after pool_commit_rs, so the slot's sequence is already the
-   new incarnation's: stamping it binds the entry to that incarnation
-   (the zombie guard at pool_execute). */
 /* The id the next fill mints: the submit trace reads it ahead of the
    commit. */
 static uint64_t pool_next_task_id(const mizu_pool *p) {
   return ((uint64_t) p->sub_slot << 48) | (p->task_counter + 1);
 }
 
+/* Fill runs after pool_commit_rs, so the slot's sequence is already the
+   new incarnation's: stamping it binds the entry to that incarnation
+   (the zombie guard at pool_execute). */
 static void pool_fill_entry(mizu_pool *p, mizu_entry_hdr *eh,
                             uint32_t rs_index, uint16_t flags) {
   eh->task_id = pool_next_task_id(p);
@@ -2010,12 +1960,9 @@ static void pool_fill_entry(mizu_pool *p, mizu_entry_hdr *eh,
   eh->flags = flags;   /* assign, never OR: ring and deque slots are reused */
 }
 
-/* Worker-side nested submit: the local-deque push. The worker becomes a
-   submitter on first use — same keeper-table discipline, keyed by its own
-   subrange, claimed lazily so pools that never nest spend no submitter
-   slots on workers. The entry is staged directly into the worker's own
-   deque slot and published by the bottom store; a full deque executes the
-   task inline instead (work-first), so nested submit never blocks. */
+/* The entry is staged directly into the worker's own deque slot and
+   published by the bottom store; a full deque executes the task inline
+   instead (work-first), so nested submit never blocks. */
 static mizu_status pool_submit_nested(mizu_pool *p, void *task_obj,
                                      uint16_t flags, mizu_task *out) {
   if (p->wk_slot < 0) {
@@ -2073,7 +2020,7 @@ static mizu_status pool_submit_nested(mizu_pool *p, void *task_obj,
 /* Per-task core of the submitter path: result slot, staging, handle,
    commit, entry fill — everything except the space wait, the tail
    publish, and the wake, which the batch entry amortizes across a
-   burst. The submit trace emits after the stage, ahead of the commit. */
+   burst. */
 static mizu_status pool_submit1(mizu_pool *p, mizu_keeper *keepers,
                                unsigned char *ring, void *task_obj,
                                uint16_t flags, mizu_task *out) {
@@ -2154,27 +2101,8 @@ mizu_status mizu_pool_submit(mizu_pool *p, void *task_obj, mizu_task *out,
   return mizu_pool_submit_flags(p, task_obj, 0, out, timeout_ms);
 }
 
-/* One crossing per burst. The tail store and ready bit publish per
-   element, so workers drain as the burst stages and a burst larger than
-   the ring cannot deadlock. Wakes keep the pusher half of the parker
-   handshake: a cadence of every 64 publishes (never wider than the ring,
-   so a parked worker is roused long before the ring can fill and the
-   space wait always has a popper to unpark it), then one sweep after the
-   last publish, each sweep waking at most a worker per task — a worker can still lose the park race
-   mid-burst (its pre-park re-check read a stale tail), and only a wake
-   paired with the final publish contains that race. Ring-full past the
-   deadline mid-burst ends the batch early (MIZU_OK, *n_out < n); fatal
-   outcomes raise, with the tasks already submitted staying valid and
-   collectible. */
-
-/* The burst's protocol wake: pair its last publish with one parked-mask
-   sweep, a worker per accepted task, as the single submit pairs every
-   publish — the tasks published before an early end are collectible, and
-   only this wake contains the mid-burst park race. The batch entry runs
-   its own on every return; a binding that abandons mid-burst (a longjmp
-   out of the supply, stage_fn or trace hook) and keeps the accepted
-   handles owes it. Total: a NULL, released or non-submitter handle is a
-   no-op (a worker's nested push pairs its own unpark). */
+/* Total: a NULL, released or non-submitter handle is a no-op (a worker's
+   nested push pairs its own unpark). */
 void mizu_pool_submit_wake(mizu_pool *p, size_t done) {
   if (p == NULL || p->released || p->role == MIZU_ROLE_WORKER ||
       p->sub_slot < 0)
@@ -2185,6 +2113,16 @@ void mizu_pool_submit_wake(mizu_pool *p, size_t done) {
   pool_wake_workers_from(p, start, done, NULL);
 }
 
+/* One crossing per burst. The tail store and ready bit publish per
+   element, so workers drain as the burst stages and a burst larger than
+   the ring cannot deadlock. Wakes keep the pusher half of the parker
+   handshake: a cadence of every 64 publishes (never wider than the ring,
+   so a parked worker is roused long before the ring can fill and the
+   space wait always has a popper to unpark it), then one sweep after the
+   last publish, each sweep waking at most a worker per task — a worker
+   can still lose the park race mid-burst (its pre-park re-check read a
+   stale tail), and only a wake paired with the final publish contains
+   that race. */
 mizu_status mizu_pool_submit_batch_fn(mizu_pool *p, mizu_obj_supply supply,
                                     void *ctx, size_t n,
                                     mizu_task *out, size_t *n_out,
@@ -2316,9 +2254,7 @@ static void pool_reap_result_keepers(mizu_pool *p) {
   mizu_ledger_sweep(&p->h.fl, MIZU_LEDGER_MAX);
 }
 
-/* The idle-path sweep proper: the full keeper reap plus the binding's
-   sweep hook (its idle cache drop). An idle or departing worker holds
-   nothing it cannot re-stage. */
+/* An idle or departing worker holds nothing it cannot re-stage. */
 static void pool_idle_sweep(mizu_pool *p) {
   pool_reap_result_keepers(p);
   if (p->h.binding.sweep != NULL) p->h.binding.sweep(p->h.binding.ctx);
@@ -2336,7 +2272,6 @@ static void pool_reap_quota(mizu_pool *p) {
     if (p->rk_cursor >= p->rk_n) p->rk_cursor = 0;
     p->rk_cursor += (uint32_t) pool_rk_visit(p, p->rk_cursor);
   }
-  /* the busy-path ledger sweep, quota'd like the reap itself */
   pool_deferred_drain(p);
   mizu_ledger_sweep(&p->h.fl, MIZU_REAP_QUOTA);
 }
@@ -3117,9 +3052,7 @@ static void pool_probe_submitter(mizu_pool *p, uint32_t j) {
 
 /* The controller's per-worker death callback: OS notification -> lock
    verdict -> reap, entirely off the handle's own thread. A pid-reuse race
-   is absorbed by the lock (the impostor holds nothing here). Everything
-   reached from here is pure SHM/CAS/flock/unpark code — see the reaping
-   section's header note. */
+   is absorbed by the lock (the impostor holds nothing here). */
 static void pool_wk_death_cb(void *arg) {
   struct mizu_reap_ctx_s *c = arg;
   mizu_pool *p = c->pool;
@@ -3192,8 +3125,7 @@ static int pool_watch_workers(mizu_pool *p, const uint32_t *slots, size_t n) {
    the owner's exit into owner_dead plus an unpark of the joiner's own
    parker (the worker slot's for a worker, its submitter slot's for a
    submitter), so a parked step/collect loop wakes into its owner-gone
-   path. Detection is a wake trigger only — the liveness lock stays the
-   verdict. */
+   path. */
 static int pool_watch_owner(mizu_pool *p, mizu_parker *own_pk) {
   if ((long) p->hdr.owner_pid == p->self_pid) return 0;   /* in-process join */
   p->watch = mizu_death_watch_start((long) p->hdr.owner_pid, &p->owner_dead,
@@ -3206,12 +3138,6 @@ static int pool_watch_owner(mizu_pool *p, mizu_parker *own_pk) {
   return 0;
 }
 
-/* Owner-death cleanup: acquiring the owner lock (the kept fd from join)
-   grants exclusive teardown; a caller finding it held knows teardown is in
-   progress elsewhere and simply fails locally. The broadcast is exactly
-   the stop broadcast; the tail is janitorial best-effort — liveness files
-   by path, the region via the dead-PID reaper (its name embeds the dead
-   creator's pid). */
 static void pool_remove_live_files(mizu_pool *p) {
   char path[MIZU_PATH_BUF];
   for (uint32_t i = 0; i < p->hdr.max_workers; i++)
@@ -3230,6 +3156,12 @@ static void pool_remove_live_files(mizu_pool *p) {
     (void) remove(path);
 }
 
+/* Owner-death cleanup: acquiring the owner lock (the kept fd from join)
+   grants exclusive teardown; a caller finding it held knows teardown is in
+   progress elsewhere and simply fails locally. The broadcast is exactly
+   the stop broadcast; the tail is janitorial best-effort — liveness files
+   by path, the region via the dead-PID reaper (its name embeds the dead
+   creator's pid). */
 static void pool_orphan_teardown_try(mizu_pool *p) {
   if (p->live_owner == 0 ||
       mizu_live_try(p->live_owner) != MIZU_LIVE_ACQUIRED)
@@ -3244,10 +3176,6 @@ static void pool_orphan_teardown_try(mizu_pool *p) {
 
 // The result sink and the publish verbs --------------------------------------------------
 
-/* The sink the worker loop hands to the binding's exec: the core fills
-   it from the claimed entry (and the unwind path from the saved cur_*
-   identity), the binding passes it back to one of the publish verbs
-   below. */
 static mizu_result_sink pool_make_sink(mizu_pool *p, uint32_t rs_index,
                                       uint16_t sub_slot, uint64_t seq,
                                       uint64_t task_id) {
@@ -3265,14 +3193,9 @@ static mizu_result_sink pool_make_sink(mizu_pool *p, uint32_t rs_index,
   return sink;
 }
 
-/* The publish tail shared by the sink verbs: count the spill, CAS the
-   status OK/ERR, swap the slot's keeper record, wake the waiter — or
-   consume a concurrent CANCEL and probe the (possibly dead) submitter.
-   Retires the in-flight announce and emits the task's terminal trace
-   event. Payload writes are plain stores into a slot no allocator can
-   touch (status stays RUNNING/CANCEL until the FREE transition); the
-   publish CAS is the release barrier a collector's acquire load pairs
-   with. */
+/* Payload writes are plain stores into a slot no allocator can touch
+   (status stays RUNNING/CANCEL until the FREE transition); the publish
+   CAS is the release barrier a collector's acquire load pairs with. */
 static int pool_publish_tail(mizu_result_sink *sink, int ok) {
   mizu_pool *p = sink->p;
   mizu_rs_hdr *rs = sink->rs;
@@ -3347,10 +3270,7 @@ static int pool_publish_stale(mizu_result_sink *sink) {
 /* The sink verbs, invoked by the binding's exec (and the unwind path's
    err publish). Each rolls back any uncommitted spill checkout, drops a
    claim whose slot moved on, and reserves the keeper-drop table ahead of
-   staging, so nothing past the CAS can fail. Return 1 when the publish
-   CAS won, 0 when a cancel beat it (or the slot moved on), -1 on
-   infrastructure failure (recorded on the handle — the worker cannot
-   continue). */
+   staging, so nothing past the CAS can fail. */
 int mizu_result_publish(mizu_result_sink *sink, void *value) {
   mizu_pool *p = sink->p;
   mizu_stage_rollback(&p->h);
@@ -3400,8 +3320,7 @@ int mizu_result_publish_err(mizu_result_sink *sink, void *flattened,
    the task can never run anywhere. It fails as LOST, not DIED — the
    claiming thief is alive (it is publishing), so the verdict carries no
    worker death: the claim performs no force-reclaim of this worker's
-   lent regions and builds no claimant record. The drain continues in
-   this thief. */
+   lent regions and builds no claimant record. */
 void mizu_result_publish_lost(mizu_result_sink *sink) {
   mizu_pool *p = sink->p;
   mizu_rs_hdr *rs = sink->rs;
@@ -3422,11 +3341,9 @@ void mizu_result_publish_lost(mizu_result_sink *sink) {
    result slot. Reentrant: help-mode and nested-submit execution recurse
    through here from inside the binding's eval, and every claim path
    reuses scratch — so everything needed from the entry and the announce
-   is copied out before the exec. The claim bookkeeping and the cancel
-   skip are the transport's; the frame decode, the eval, and the error
-   flattening are the binding's (binding.exec), publishing through the
-   sink. Returns 0 on success; a nonzero exec_fn return is infrastructure
-   failure — recorded here, and the worker cannot continue. */
+   is copied out before the exec. Returns 0 on success; a nonzero exec_fn
+   return is infrastructure failure — recorded here, and the worker cannot
+   continue. */
 static int pool_execute(mizu_pool *p, int catching) {
   if (p->h.binding.exec == NULL) {
     mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
@@ -4053,13 +3970,6 @@ again:
   return MIZU_OK;
 }
 
-/* The event-driven drain's batch collect: mizu_pool_collect's claim half
-   over a task set, never parking. A live slot is skipped (a take-back to
-   RUNNING included); a terminal one is claimed as a zero-timeout collect
-   claims it. The first per-item failure ends the batch at that index,
-   the prefix consumed (the channel batch's discipline); a failure the
-   read hook did not consume leaves the slot terminal for a later
-   collect. */
 mizu_status mizu_pool_collect_terminal(mizu_pool *p, const mizu_task *tasks,
                                        size_t n, void **values_out,
                                        size_t *count_out, size_t *fail_out) {
@@ -4200,11 +4110,9 @@ static inline mizu_status pool_wait_set(mizu_pool *p, mizu_rs_hdr **rss,
   (all ? pool_all_terminal(rss, n) : pool_any_terminal(rss, n, found, st))
   for (;;) {
     if (atomic_load_explicit(&p->owner_dead, memory_order_acquire) != 0)
-      pool_orphan_teardown_try(p);   /* its cancel sweep ends this wait */
+      pool_orphan_teardown_try(p);
     if (POOL_SET_DONE()) break;
 
-    /* Help mode, as in collect: a worker blocked on its own subtree must
-       make progress on runnable work, not park. */
     if (p->role == MIZU_ROLE_WORKER && p->wk_slot >= 0 &&
         p->h.binding.exec != NULL) {
       int helped = pool_help_beat(p);
@@ -4221,18 +4129,13 @@ static inline mizu_status pool_wait_set(mizu_pool *p, mizu_rs_hdr **rss,
       return MIZU_TIMEOUT;
     }
 
-    /* hoisted above the spin so the first episode's `until` is clamped
-       too — a finite timeout's clock covers the whole wait. One read
-       serves the deadline compute and the bound. */
     double now = mizu_now();
     if (*t_wait < 0) *t_wait = now;
     if (*deadline < 0 && timeout_ms > 0)
       *deadline = now + timeout_ms / 1000;
 
-    /* time-boxed spin before the park announce, as in collect: a fast
-       result caught here costs neither side a syscall, waiter_slot
-       staying unannounced through the spin. The predicate is O(n), so
-       the light stride applies only to the common small-n case */
+    /* The predicate is O(n), so the light stride applies only to the
+       common small-n case */
     uint64_t budget = p->collect_budget_ns;
     double until = now + (double) budget / 1e9;
     if (*deadline >= 0 && *deadline < until) until = *deadline;
@@ -4278,14 +4181,12 @@ static inline mizu_status pool_wait_set(mizu_pool *p, mizu_rs_hdr **rss,
       pool_collect_learn(p, *t_wait, budget);
       break;
     }
-    /* backstop for a missed death notification, piggybacked on a wake
-       that happened regardless — never a wakeup of its own */
     for (size_t i = 0; i < n; i++) {
       int32_t claimant = mizu_rs_wk(rs_load(rss[i]));
       if (claimant >= 0 && (uint32_t) claimant < p->hdr.max_workers &&
           pool_probe_worker(p, (uint32_t) claimant) &&
           !pool_split_waiter(p))
-        pool_force_drain(p);   /* the verdict's force, same thread */
+        pool_force_drain(p);
     }
     if (*deadline >= 0 && mizu_now() >= *deadline &&
         !POOL_SET_DONE()) {
@@ -4298,12 +4199,6 @@ static inline mizu_status pool_wait_set(mizu_pool *p, mizu_rs_hdr **rss,
   return MIZU_OK;
 }
 
-/* Wait on any of a submitter's outstanding tasks, on the existing slot
-   mechanics: the wait predicate is the whole slot set — announce on every
-   slot, park once on the submitter's one parker (every publish's directed
-   unpark lands on it), scan on wake. Announcements are withdrawn at each
-   exit so a later publish pays no stray unpark. O(n) per scan; no
-   protocol change. */
 mizu_status mizu_pool_collect_any(mizu_pool *p, const mizu_task *tasks,
                                 size_t n, size_t *index_out,
                                 void **value_out, double timeout_ms) {
@@ -4341,16 +4236,11 @@ again:
   return MIZU_OK;
 }
 
-/* Wait on all of a submitter's outstanding tasks, on the collect_any
-   mechanics with an all-terminal predicate: announce on every pending
-   slot, park once on the submitter's one parker, scan on wake. While
-   parked the waiter is announced on every pending slot, so each
+/* While parked the waiter is announced on every pending slot, so each
    publishing worker unparks it — K slow completions cost K wakes x O(n)
    scans, still well under the per-collect loop the verb replaces. One
    overall deadline; a timeout claims nothing, so no completed result is
-   silently discarded. On success the claim runs in input order and stops
-   at the first non-OK outcome by position inclusive: slots before it are
-   claimed, slots after it stay collectible. */
+   silently discarded. */
 static mizu_status pool_collect_all_impl(mizu_pool *p, const mizu_task *tasks,
                                         size_t n, mizu_obj_sink sink,
                                         void *ctx, size_t *err_index_out,
@@ -4563,12 +4453,8 @@ mizu_status mizu_pool_notify_unwatch(mizu_pool *p) {
   return MIZU_OK;
 }
 
-/* Advisory and discard-only, never preemptive: a task already executing
-   runs to completion and its result is dropped by the worker's failed
-   publish CAS. Total — cancel runs from binding unwind paths, so a stale
-   handle, a closed pool, or a forked child answers 0 instead of raising.
-   A completed slot is left collectible; releasing a handle that will
-   never be collected is mizu_pool_task_release. */
+/* Total — cancel runs from binding unwind paths, so a stale handle, a
+   closed pool, or a forked child answers 0 instead of raising. */
 int mizu_pool_cancel(mizu_pool *p, const mizu_task *t) {
   if (p == NULL || p->released || t == NULL || p->base == NULL ||
       p->self_pid != mizu_self_pid())
@@ -4586,11 +4472,8 @@ int mizu_pool_cancel(mizu_pool *p, const mizu_task *t) {
   return 0;
 }
 
-/* The finalizer release for a handle that was never collected: a pending
-   task is cancelled as mizu_pool_cancel does; a terminal OK/ERR/DIED slot
-   is freed, so the producing worker's keeper sweep drops what the result
-   retained and the slot never lingers until reuse. Same totality as
-   cancel — a binding's GC finalizer runs it without a live error path. */
+/* Same totality as cancel — a binding's GC finalizer runs it without a
+   live error path. */
 int mizu_pool_task_release(mizu_pool *p, const mizu_task *t) {
   if (p == NULL || p->released || t == NULL || p->base == NULL ||
       p->self_pid != mizu_self_pid())
@@ -4626,10 +4509,9 @@ int mizu_pool_task_release(mizu_pool *p, const mizu_task *t) {
   }
 }
 
-/* Non-consuming state probe: two single reads, racy against slot reuse
-   exactly as the dump is. Collect leaves the handle intact and moves the
-   slot on, so FREE (or an advanced sequence) reads as collected; a
-   released pool means the task can never be collected. */
+/* Collect leaves the handle intact and moves the slot on, so FREE (or an
+   advanced sequence) reads as collected; a released pool means the task
+   can never be collected. */
 int mizu_pool_task_state(mizu_pool *p, const mizu_task *t) {
   if (p == NULL || p->released || t == NULL || p->base == NULL ||
       p->self_pid != mizu_self_pid())
@@ -4642,9 +4524,7 @@ int mizu_pool_task_state(mizu_pool *p, const mizu_task *t) {
 
 // Map support --------------------------------------------------------------------
 
-/* The pool-signal trio a map runner threads through its batch loop: three
-   opaque word addresses, loaded relaxed once per batch transition. The
-   returned copy is malloc'd; the caller frees. The words it points at
+/* The returned copy is malloc'd; the caller frees. The words it points at
    live with the pool region / the handle, which the runner holds. */
 mizu_pool_sig *mizu_pool_signals(mizu_pool *p) {
   if (pool_get(p) == NULL) return NULL;
@@ -4663,10 +4543,9 @@ mizu_pool_sig *mizu_pool_signals(mizu_pool *p) {
    result slots in its own subrange (not rs_count — the subrange is shared
    with whatever tasks are already outstanding, and pool_alloc_rs would
    otherwise error mid-submit), the injection cap, and the entry inline
-   budget. Only this process allocates from its own subrange, so the FREE
-   count can only grow under it. A worker's first nested map claims its
-   submitter slot here — before the count, which would otherwise read an
-   unclaimed subrange — exactly as nested submit does. */
+   budget. A worker's first nested map claims its submitter slot here —
+   before the count, which would otherwise read an unclaimed subrange —
+   exactly as nested submit does. */
 int mizu_pool_map_caps(mizu_pool *p, uint32_t *free_rs, uint32_t *inj_cap,
                       uint32_t *inline_entry) {
   if (pool_get(p) == NULL) return -1;
@@ -4723,7 +4602,7 @@ mizu_status mizu_pool_submit_flags(mizu_pool *p, void *task_obj, uint16_t flags,
    this worker's own deque instead, where an idle peer is woken (bell-less:
    deque work is help-unreachable) or steals it at its next scan, and the
    owner's own pop after its current runner bounds the worst case at
-   today's serialization. The flag is read only after the winning head CAS
+   that serialization. The flag is read only after the winning head CAS
    (a loser may copy a torn header; a winner's is coherent by the rs_index
    argument), and the announce is cleared *before* the deque push: the
    reverse order would leave the entry both announced and deque-published,
@@ -4732,9 +4611,7 @@ mizu_status mizu_pool_submit_flags(mizu_pool *p, void *task_obj, uint16_t flags,
    window to a lost entry, which is benign for runners only — the lane
    never claims the cursor, so the map's abandon path trims it — which is
    why the flag stays runner-only. A full deque (reachable at deque_cap =
-   2) falls back to the inline execute, announce intact. Returns 1 when it
-   claimed, 0 when not, -1 on an exec_fn infrastructure failure (recorded
-   on the handle). */
+   2) falls back to the inline execute, announce intact. */
 int mizu_pool_help_once(mizu_pool *p) {
   if (pool_get(p) == NULL) return -1;
   if (!pool_worker_live(p)) return -1;
@@ -4877,9 +4754,6 @@ mizu_status mizu_pool_stop(mizu_pool *p, double timeout_ms) {
 }
 
 // Introspection --------------------------------------------------------------------
-
-/* Snapshots over the wire state (dump adds the handle-local counters):
-   cold-path, single loads, states can move mid-fill. */
 
 static void pool_info_fill(const mizu_pool *p, mizu_pool_info *out) {
   memset(out, 0, sizeof(*out));

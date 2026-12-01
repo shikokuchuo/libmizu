@@ -1,24 +1,10 @@
 /* interop.c — the validating pull cursor for the interchange stream (the
    'I' wire format; DESIGN.md's Interchange codec section is the byte
-   authority). The morsel.c / stage_raw.c precedent: the protocol half
-   every binding would otherwise duplicate lives in the core. This is a
-   library module bindings call, not a transport path — the transport
-   still never interprets a slot payload on its own.
-
-   The cursor owns: the magic/version checks (an unknown version declines
-   as "the peer uses a newer format"), bounds, the depth cap, UTF-8
-   validity, the container arity accounting (a task is one element of
-   kind-determined arity, so list[task, x] has count 2), the attr-frame
-   position rules (no attr wrapping an attr; the attributes are one 0x0d
-   dict item), the top-level-only err rule, the reserved-flag rejections
-   (format words reject what they do not know), and the informative
-   unknown-tag / unknown-kind declines. Errors record in the thread-local
-   slot (mizu_last_error_message) and latch: every later call fails.
+   authority).
 
    What it never does: allocate (a dict's key uniqueness and every shape
    check stay with the builder), interpret item values, or hold a key
-   set. The emit half is the mizu_ix_put_* dual-form helpers in
-   mizu_ext.h. */
+   set. */
 
 #include <string.h>
 
@@ -38,10 +24,6 @@ static int ix_has(const mizu_ix *cur, size_t n) {
     }                                                         \
     return MIZU_ERR;                                          \
   } while (0)
-
-/* The UTF-8 rule is the registry's: mizu_ext.h's mizu_ix_utf8_valid
-   (dual-form there), so the stream's check and the bindings' string rules
-   have one implementation. */
 
 /* One item completed at the innermost level: the innermost frame's count
    drops, and a frame that empties pops — which itself completes one item
@@ -152,7 +134,6 @@ mizu_status mizu_ix_next(mizu_ix *cur, mizu_ix_item *it) {
       IX_FAIL(cur,
               "malformed interop stream: the attr attributes are not a dict");
   }
-  /* the err tag is a value, legal at a stream's top level only */
   if (tag == MIZU_IX_TAG_ERR && cur->depth != 0)
     IX_FAIL(cur, "malformed interop stream: a nested err tag");
 
@@ -408,15 +389,6 @@ mizu_status mizu_ix_skip(mizu_ix *cur, const unsigned char **start,
 }
 
 // The task-stream decode shim -------------------------------------------------------
-
-/* The per-field shape checks every task-stream decode shares (DESIGN.md's
-   byte-shape helper registry): the field tags are the builder's check,
-   not the cursor's, and the shim is that check once — exported only, as
-   it wraps the cursor and records through the TLS slot, so the texts are
-   byte-identical across bindings by construction. The item pull itself
-   stays mizu_ix_next; the binding-side pieces (the target-byte misroute
-   guard, name resolution, the key set, the per-kind call construction)
-   never come here. */
 
 mizu_status mizu_ixt_open(mizu_ix *cur, const void *buf, size_t len,
                           mizu_ix_item *item, int max_kind) {

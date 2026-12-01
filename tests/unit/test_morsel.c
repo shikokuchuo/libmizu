@@ -50,7 +50,6 @@ static void layout_tests(void) {
   assert(size == 192 + MIZU_MORSEL_CLAIM_OFF + MIZU_MAX_WORKERS * 4);
   assert(h.n_morsels == 3);
 
-  /* rejections */
   assert(mizu_morsel_layout(&h, 0, 1, 1, 0, 0, 0, 0, 64) == 0);
   assert(mizu_morsel_layout(&h, 10, 0, 1, 0, 0, 0, 0, 64) == 0);
   assert(mizu_morsel_layout(&h, 10, 11, 1, 0, 0, 0, 0, 64) == 0);
@@ -95,7 +94,7 @@ static void check_tests(void) {
   assert(mizu_morsel_hdr_check(shm->addr, 127, NULL) != NULL);
 
   mizu_morsel_hdr bad = h;
-  bad.magic += 1;   /* wrong magic */
+  bad.magic += 1;
   memcpy(shm->addr, &bad, sizeof bad);
   assert(mizu_morsel_hdr_check(shm->addr, shm->size, NULL) != NULL);
   bad = h;
@@ -160,7 +159,7 @@ static void check_tests(void) {
   bad.out_type = 0;   /* no output area: its fields must all be zero */
   memcpy(shm->addr, &bad, sizeof bad);
   assert(mizu_morsel_hdr_check(shm->addr, shm->size, NULL) != NULL);
-  memcpy(shm->addr, &h, sizeof h);   /* restore */
+  memcpy(shm->addr, &h, sizeof h);
   mizu_shm_close(shm, 1);
 }
 
@@ -214,13 +213,11 @@ static void claim_tests(void) {
                          &help) == 1);
   assert(k == 7);
 
-  /* cancel stops peers */
   mizu_morsel_cancel_set(base, &h);
   assert(mizu_morsel_cancel_get(base, &h) == 1);
   assert(mizu_morsel_next(base, &h, &s1, 1, 0, NULL, 0, now, &m, &k,
                          &help) == 0);
 
-  /* reset re-arms: generation 1, cursor zeroed, cancel cleared */
   assert(mizu_morsel_reset(base, &h) == 1);
   assert(mizu_morsel_generation(base, &h) == 1);
   assert(mizu_morsel_cursor(base, &h) == 0);
@@ -247,7 +244,6 @@ static void exhaust_and_abandon_tests(void) {
   uint64_t m, k;
   int help;
 
-  /* pin k = 3: 3, 3, 3, then the final partial grant of 1, then stop */
   assert(mizu_morsel_next(base, &h, &sz, 0, 0, NULL, 3, 1.0, &m, &k,
                          &help) == 1 && m == 0 && k == 3);
   assert(mizu_morsel_next(base, &h, &sz, 0, 0, NULL, 3, 1.0, &m, &k,
@@ -306,7 +302,6 @@ static void signal_tests(void) {
                          &help) == 1 && help == 0);
   assert(sz.skip == 0 && sz.cost == cost);
 
-  /* shutdown / owner death stop the runner */
   shutdown = 1;
   assert(mizu_morsel_next(base, &h, &sz, 0, 0, &sig, 0, 3.0, &m, &k,
                          &help) == 0);
@@ -328,7 +323,6 @@ static void lost_tests(void) {
   assert(out[1].lo == 20 && out[1].hi == 40);
   assert(out[2].lo == 50 && out[2].hi == 60);
 
-  /* nothing collected: the whole issued range is lost */
   g = mizu_morsel_lost(spans, 0, 30, out);
   assert(g == 1 && out[0].lo == 0 && out[0].hi == 30);
 

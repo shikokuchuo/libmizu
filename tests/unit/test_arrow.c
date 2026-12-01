@@ -57,7 +57,6 @@ static uint8_t *frame_write(const ArrowSchema *schema,
   return buf;
 }
 
-/* The parsed frame header. */
 static int64_t frame_check(const uint8_t *buf, size_t total, int64_t *aoff,
                            int64_t *asz, int64_t *valid) {
   int64_t n = 0;
@@ -116,7 +115,6 @@ static const void *find_span(const void *hay, size_t hay_n, const void *ndl,
 
 // The hand-stamped regions ----------------------------------------------------------
 
-/* Frame A: "x" int32 {1, -2, NA}, "s" utf8 {"a", NA, "bc"} — 672 bytes. */
 static void expect_frame_a(uint8_t *e) {
   p32(e, 0, (int32_t) MIZU_MAGIC_LIST);
   p32(e, 4, 2);
@@ -192,7 +190,6 @@ static void test_frame_a(void) {
   expect_frame_a(exp);
   assert(memcmp(buf, exp, total) == 0);
 
-  /* the parsers read it back */
   int64_t aoff, asz, valid[2];
   assert(frame_check(buf, total, &aoff, &asz, valid) == 2);
   assert(aoff == 448 && asz == 93 && valid[0] == 640 && valid[1] == 1);
@@ -276,8 +273,6 @@ static void test_cvt_types(void) {
     if (i == 4) assert(e.valid[0] == 0 && e.valid[1] == -1);
     else assert(e.valid[1] == 1);
   }
-  /* spot values: bool {1, NA, 1}, u16 widened, u64 past INT64_MAX -> the
-     int64 NA sentinel, a past-2^53 lane exact */
   assert(mizu_mizl_elem(buf, total, 0, &e) == 0);
   const int32_t *lgl = (const int32_t *) (buf + e.data_offset);
   assert(lgl[0] == 1 && lgl[1] == MIZU_NA_INT32 && lgl[2] == 1);
@@ -293,7 +288,6 @@ static void test_cvt_types(void) {
   assert(mizu_mizl_elem(buf, total, 9, &e) == 0);
   const double *dh = (const double *) (buf + e.data_offset);
   assert(dh[0] == 1.0 && dh[2] == -2.0);
-  /* the tail bitmaps: each NA-ful leaf 0x05 */
   for (int i = 0; i < 11; i++) {
     if (i == 4) continue;
     assert(mizu_mizl_elem(buf, total, i, &e) == 0);
@@ -362,7 +356,7 @@ static void test_intmin_unmasked(void) {
 static void test_masked_unaligned(void) {
   /* the masked convert's full-word branch scans the written lanes by
      memcpy: the inline 'I' column body lands at an unaligned stream
-     offset (C-15) — 70 rows with the one null at row 66, so lanes
+     offset — 70 rows with the one null at row 66, so lanes
      0..63 are an all-valid word */
   ArrowSchema ci, root;
   ArrowSchema *kids[1] = { &ci };
@@ -607,9 +601,8 @@ static void test_chunked_and_offsets(void) {
          x[4] == 50);
   assert(e.valid[1] == 1 && buf[e.valid[0]] == 0xF7);   /* rebuilt: all
      bits set bar element 3 (the multi-batch arm memsets present first) */
-  /* s: {"aa", "c", NA, "dd"} wait — batch 1 sliced to offset 1: rows
-     {"c"... } hmm no: batch 1 has 2 rows; the string column's batch 1
-     offset 1 takes elements 1..2 of {aa, NA, bbb} = {NA, "bbb"} */
+  /* s: the string column's batch 1 offset 1 takes elements 1..2 of
+     {aa, NA, bbb} = {NA, "bbb"} */
   assert(mizu_mizl_elem(buf, total, 1, &e) == 0);
   const uint8_t *blk = buf + e.data_offset;
   mizu_mizs_geom g = mizu_mizs_geometry(5);
@@ -888,13 +881,13 @@ static void test_nan_vs_na(void) {
 }
 
 static void test_string_forms(void) {
-  /* large_utf8 (i64 offsets) and string_view (16-byte views), chunked */
+  /* large_utf8 (i64 offsets) and string_view (16-byte views) */
   ArrowSchema cu, cv, root;
   ArrowSchema *kids[2] = { &cu, &cv };
   mk_schema(&cu, "U", "u", NULL, 0, NULL, 0);
   mk_schema(&cv, "vu", "v", NULL, 0, NULL, 0);
   mk_schema(&root, "+s", NULL, kids, 2, NULL, 0);
-  const uint8_t bm = 0x07;   /* no nulls in batch 1; batch 2 below */
+  const uint8_t bm = 0x07;
   const int64_t uo[3] = { 0, 3, 7 };   /* "foo", "bar!" */
   const char ub[7] = { 'f', 'o', 'o', 'b', 'a', 'r', '!' };
   /* string_view: "hi" inline; a 20-byte string via one data buffer */
@@ -1028,7 +1021,7 @@ static void test_strview_buffer_bound(void) {
 
 static void test_str_offsets_malformed(void) {
   /* the null-free span vets every intermediate offset, not just the
-     endpoints (C-13): a non-monotonic interior would size one way and
+     endpoints: a non-monotonic interior would size one way and
      gather another */
   ArrowSchema cs, root;
   ArrowSchema *kids[1] = { &cs };
@@ -1101,7 +1094,7 @@ static void test_str_offsets_malformed(void) {
 // Dictionaries ------------------------------------------------------------------------
 
 /* A dictionary column "d": levels {"low", "high"}, codes {0, 1, 0, NA} as
-   int8, chunked 2 + 2; an int32 index width on the second batch. */
+   int8, chunked 2 + 2. */
 static void test_dicts(void) {
   ArrowSchema lv, cd, root;
   ArrowSchema *kids[1] = { &cd };
@@ -1153,7 +1146,6 @@ static void test_dict_declines(void) {
   mk_schema(&root, "+s", NULL, kids, 1, NULL, 0);
   mizu_arrow *a = NULL;
 
-  /* a null level declines, the column named */
   const uint8_t lbm = 0x01;   /* level 1 null */
   const char levbytes[7] = { 'l', 'o', 'w', 'h', 'i', 'g', 'h' };
   const int32_t levoffs[3] = { 0, 3, 7 };
@@ -1172,7 +1164,6 @@ static void test_dict_declines(void) {
   assert(strstr(mizu_last_error_message(), "'d'") != NULL);
   assert(strstr(mizu_last_error_message(), "null level") != NULL);
 
-  /* levels differing across batches decline */
   const int32_t levoffs2[3] = { 0, 3, 8 };
   const char levbytes2[8] = { 'l', 'o', 'w', 'h', 'i', 'g', 'h', '!' };
   ArrowArray dict1, dict2, b1, b2, c1, c2;
@@ -1200,7 +1191,6 @@ static void test_dict_declines(void) {
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "ordered factor capability") !=
          NULL);
-  /* a clean ordered frame writes the two-element class */
   ArrowArray cdict, ca, cb2;
   ArrowArray *ck[1] = { &ca };
   const void *cdb[3] = { NULL, levoffs, levbytes };
@@ -1224,7 +1214,6 @@ static void test_dict_declines(void) {
   mizu_arrow_close(a);
   mk_schema(&cd, "c", "d", NULL, 0, &lv, 0);
 
-  /* an out-of-range index declines */
   const int8_t bad[2] = { 0, 5 };
   const void *cbb[2] = { NULL, bad };
   ArrowArray c3, b3;
@@ -1236,7 +1225,6 @@ static void test_dict_declines(void) {
   assert(mizu_arrow_open(&a, &root, badbatch, 1, 0) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "outside the levels") != NULL);
 
-  /* a non-string dictionary value declines */
   mk_schema(&lv, "i", NULL, NULL, 0, NULL, 0);
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "non-string") != NULL);
@@ -1257,7 +1245,7 @@ static void test_dict_declines(void) {
 }
 
 static void test_dict_batch_shape(void) {
-  /* every batch's dictionary gets the buffer-shape vet (C-14): a later
+  /* every batch's dictionary gets the buffer-shape vet: a later
      batch's malformed dictionary would otherwise be read unvetted by
      the level match */
   ArrowSchema lv, cd, root;
@@ -1382,7 +1370,7 @@ static void test_temporal(void) {
   assert(mizu_mizl_elem(buf, total, 2, &e) == 0);
   const uint8_t *nblob = buf + e.data_offset + e.data_size - e.attrs_size;
   assert(find_span(nblob, (size_t) e.attrs_size, "UTC", 3) != NULL);
-  /* duration[us]: 90 us -> 9e-5 s, 86400 us -> 864 s */
+  /* duration[us]: 90 us -> 9e-5 s */
   assert(mizu_mizl_elem(buf, total, 3, &e) == 0);
   const double *uv = (const double *) (buf + e.data_offset);
   assert(uv[0] == 90.0 * 1e-6 && uv[3] == 86400.0 * 1e-6);
@@ -1493,7 +1481,6 @@ static void test_temporal_ns(void) {
   mizu_arrow *a;
   mizu_mizl_entry e;
 
-  /* the capable word: verbatim INT64 leaves, the tscale pair present */
   size_t total;
   uint8_t *buf = frame_write(&root, batches, 1, MIZU_CAP_MIZL_TSN, &total,
                              &warn, &a);
@@ -1525,7 +1512,6 @@ static void test_temporal_ns(void) {
   free(buf);
   mizu_arrow_close(a);
 
-  /* a peer word short of the bit: the REAL fallback, the pair absent */
   buf = frame_write(&root, batches, 1, 0, &total, &warn, &a);
   const uint64_t na_r = 0x7FF00000000007A2ULL;
   for (int i = 0; i < 2; i++) {
@@ -1548,8 +1534,7 @@ static void test_temporal_ns(void) {
 
 static void test_uint64_verbatim(void) {
   /* 'L': the verbatim INT64 leaf + the u64 blob attr with a capable peer
-     word, the REAL conversion without; the n_int64 count and its
-     exclusions */
+     word; the n_int64 count and its exclusions */
   ArrowSchema cl, ci, root;
   ArrowSchema *kids[2] = { &cl, &ci };
   mk_schema(&cl, "L", "u", NULL, 0, NULL, 0);
@@ -1575,8 +1560,7 @@ static void test_uint64_verbatim(void) {
   mizu_arrow *a;
   mizu_mizl_entry e;
 
-  /* the capable word: the verbatim INT64 leaf, the u64 pair present; the
-     u64 column's INT64_MIN-pattern lane does not count */
+  /* the u64 column's INT64_MIN-pattern lane does not count */
   uint8_t *buf = frame_write(&root, batches, 1, MIZU_CAP_MIZL_U64V, &total,
                              &warn, &a);
   assert(warn.n_int64 == 1 && warn.n_range == 0 && warn.n_intmin == 0);
@@ -1650,24 +1634,20 @@ static void test_declines(void) {
   batch.n_children = 2;
   const ArrowArray *batches[1] = { &batch };
 
-  /* zero-column */
   mk_schema(&root, "+s", NULL, NULL, 0, NULL, 0);
   assert(mizu_arrow_open(&a, &root, NULL, 0, 0) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "zero-column") != NULL);
 
-  /* unnamed */
   mk_schema(&cx, "i", NULL, NULL, 0, NULL, 0);
   mk_schema(&cs, "u", "s", NULL, 0, NULL, 0);
   mk_schema(&root, "+s", NULL, kids, 2, NULL, 0);
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "unnamed") != NULL);
 
-  /* duplicate */
   mk_schema(&cx, "i", "s", NULL, 0, NULL, 0);
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "duplicate") != NULL);
 
-  /* an unsupported type names the column and format */
   mk_schema(&cx, "+l", "x", NULL, 1, NULL, 0);
   mk_schema(&cs, "u", "s", NULL, 0, NULL, 0);
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_ERR);
@@ -1684,7 +1664,6 @@ static void test_declines(void) {
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "uint8") != NULL);
 
-  /* a batch whose column count differs from the schema */
   ArrowArray shy;
   mk_array(&shy, 1, 0, 0, 1, NULL, NULL, NULL);
   shy.n_children = 1;
@@ -1692,7 +1671,6 @@ static void test_declines(void) {
   assert(mizu_arrow_open(&a, &root, bb, 1, 0) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "column count") != NULL);
 
-  /* a batch whose columns differ in length */
   mk_schema(&cx, "i", "x", NULL, 0, NULL, 0);
   mk_array(&ax, 2, 0, 0, 2, xb, NULL, NULL);
   batch.n_children = 2;
@@ -1701,8 +1679,7 @@ static void test_declines(void) {
 }
 
 static void test_short_formats(void) {
-  /* short format strings decline without a read past the NUL (C-16);
-     the well-formed temporal forms are test_temporal's */
+  /* short format strings decline without a read past the NUL */
   ArrowSchema cx, root;
   ArrowSchema *kids[1] = { &cx };
   mk_schema(&root, "+s", NULL, kids, 1, NULL, 0);
@@ -1725,7 +1702,7 @@ static void test_short_formats(void) {
 }
 
 static void test_struct_batch_shape(void) {
-  /* a batch's own offset or struct-null bitmap declines (C-19): the
+  /* a batch's own offset or struct-null bitmap declines: the
      writer stages the children's slot values as rows, so a batch
      carrying either would mis-frame */
   ArrowSchema cx, root;
@@ -1740,13 +1717,11 @@ static void test_struct_batch_shape(void) {
   const ArrowArray *batches[1] = { &batch };
   mizu_arrow *a = NULL;
 
-  /* a struct offset */
   mk_array(&batch, 3, 0, 1, 1, NULL, bk, NULL);
   batch.n_children = 1;
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "struct offset") != NULL);
 
-  /* struct nulls with a bitmap */
   const uint8_t sbm = 0x05;
   const void *sbufs[1] = { &sbm };
   mk_array(&batch, 3, 1, 0, 1, sbufs, bk, NULL);
@@ -1987,7 +1962,6 @@ static void test_open_declines2(void) {
   ArrowSchema *kids[1] = { &cx };
   mizu_arrow *a = NULL;
 
-  /* the root schema is not a struct */
   mk_schema(&root, "i", NULL, kids, 1, NULL, 0);
   assert(mizu_arrow_open(&a, &root, NULL, 0, 0) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "not a struct") != NULL);
@@ -2002,12 +1976,10 @@ static void test_open_declines2(void) {
   batch.n_children = 1;
   const ArrowArray *batches[1] = { &batch };
 
-  /* a column with no format */
   mk_schema(&cx, NULL, "x", NULL, 0, NULL, 0);
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "no format") != NULL);
 
-  /* a dictionary with a non-integer index */
   mk_schema(&cx, "f", "d", NULL, 0, &lv, 0);
   mk_schema(&lv, "u", NULL, NULL, 0, NULL, 0);
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_ERR);
@@ -2348,7 +2320,6 @@ static void test_dict_edge_shapes(void) {
   mk_schema(&root, "+s", NULL, kids, 1, NULL, 0);
   mizu_arrow_warn warn;
 
-  /* zero batches: the canonical levels are empty, the codes body empty */
   size_t total;
   mizu_arrow *a;
   uint8_t *buf = frame_write(&root, NULL, 0, 0, &total, &warn, &a);
@@ -2362,7 +2333,6 @@ static void test_dict_edge_shapes(void) {
   free(buf);
   mizu_arrow_close(a);
 
-  /* one level: the blob's levels value is a bare str, not a strv */
   const char levbytes[3] = { 'l', 'o', 'w' };
   const int32_t levoffs[2] = { 0, 3 };
   ArrowArray dict;
@@ -2478,7 +2448,7 @@ static void test_remote_decline(void) {
   mizu_arrow_write(a, buf, &warn);
   mizu_mizl_entry e;
   assert(mizu_mizl_elem(buf, total, 0, &e) == 0);
-  assert(e.sexptype == MIZU_TYPE_INT);   /* still the local leaf */
+  assert(e.sexptype == MIZU_TYPE_INT);
   free(buf);
   free(ref);
   mizu_arrow_close(a);
@@ -2486,8 +2456,6 @@ static void test_remote_decline(void) {
 
 // The remote leaf --------------------------------------------------------------------
 
-/* A referenced one-column int32 frame of the given length; nulls per the
-   argument. */
 static uint8_t *ref_region(int with_nulls, int64_t rows, size_t *total_out) {
   ArrowSchema cx, root;
   ArrowSchema *kids[1] = { &cx };
@@ -2647,7 +2615,6 @@ static void test_lazy_open(void) {
   mizu_arrow_close(e);
   mizu_arrow_close(a);
 
-  /* malformed: the lazy open passes, the validate declines */
   sbv[1] = bad;
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_ERR);
   assert(mizu_arrow_open_lazy(&a, &root, batches, 1, 0) == MIZU_OK);
@@ -2696,7 +2663,6 @@ static void test_root_blob_override(void) {
   batch.n_children = 1;
   const ArrowArray *batches[1] = { &batch };
 
-  /* a caller-built blob: dict {names = "x", class = "tbl"} */
   uint8_t blob[128];
   size_t n = 0;
   n += mizu_ix_put_header(blob + n);
@@ -2930,8 +2896,7 @@ static void test_stage(void) {
   assert(mizu_handle_keep_out((mizu_handle *) host) == 0);
   mizu_arrow_close(stage_arrow);
 
-  /* the full conjunction: staged SHM_VEC, one zc keeper, the bytes equal
-     the raw write */
+  /* the full conjunction: staged SHM_VEC, the bytes equal the raw write */
   const uint32_t caps = MIZU_CAP_MIZL | MIZU_CAP_ATTRS | MIZU_CAP_MIZS;
   assert(mizu_arrow_open(&stage_arrow, &root, batches, 1, caps) ==
          MIZU_OK);
@@ -2958,7 +2923,7 @@ static void test_stage(void) {
   const uint8_t *rc = (const uint8_t *) mizu_shm_addr(got) + 24;
   uint32_t rcword;
   memcpy(&rcword, rc, 4);
-  assert(rcword == 2);   /* the producer loan + this view's */
+  assert(rcword == 2);
   mizu_shm_close(got, 0);
   free(exp);
 
@@ -3042,7 +3007,6 @@ static void test_col_writers(void) {
   uint8_t *frame = calloc(1, total);
   mizu_arrow_write(a, frame, &warn);
 
-  /* the dict column: the 1-based codes and the factor dict */
   mizu_mizl_entry e;
   assert(mizu_mizl_elem(frame, total, 0, &e) == 0);
   size_t bn = mizu_arrow_col_body(a, 0, NULL, &warn);
@@ -3056,7 +3020,6 @@ static void test_col_writers(void) {
   assert(memcmp(buf, frame + e.data_offset + bn +
                 mizu_ix_put_header(NULL), dn) == 0);
 
-  /* the timestamp column: the epoch-second doubles and the POSIXct dict */
   assert(mizu_mizl_elem(frame, total, 1, &e) == 0);
   bn = mizu_arrow_col_body(a, 1, NULL, &warn);
   assert(bn == (size_t) e.data_size - (size_t) e.attrs_size);
@@ -3092,7 +3055,6 @@ static void test_col_writers(void) {
   assert(mizu_arrow_open(&a, &r2, batches2, 1,
                          MIZU_CAP_MIZL_TSN | MIZU_CAP_MIZL_U64V) == MIZU_OK);
   buf = calloc(1, 256);
-  /* the ns column: 8 bytes of double seconds, the blob without tscale */
   assert(mizu_arrow_col_body(a, 0, buf, &warn) == 8);
   double sec;
   memcpy(&sec, buf, 8);
@@ -3201,8 +3163,6 @@ static void test_col_concat(void) {
     assert(form == 0 ? n > 0 : n == 0);
     assert(mizu_arrow_col_validity(a, 2, got) == 0);
 
-    /* the string column: the sizing call, then offsets and bytes against
-       the per-element accessor */
     const int64_t total = mizu_arrow_col_utf8(a, 1, NULL, NULL);
     assert(total >= 0);
     int32_t *o32 = malloc(((size_t) rows + 1) * 4);
@@ -3276,7 +3236,7 @@ static void test_col_concat(void) {
 
 /* Frame A ("x" int32 {1, NA, 999}, "s" utf8 {"a", NA, "bc"}) as the
    complete 'I' stream — 148 bytes, the pin for byte identity with the
-   bindings' historical inline emitters. */
+   bindings' inline emitters. */
 static void expect_stream_a(uint8_t *e) {
   size_t o = 0;
   e[o] = 0x49; e[o + 1] = 0x01; o += 2;                 /* 'I' header */
@@ -3341,7 +3301,6 @@ static void test_write_ix(void) {
   assert(exp != NULL);
   expect_stream_a(exp);
   assert(memcmp(buf, exp, n) == 0);
-  /* the stream parses end to end */
   blob_check(buf, n);
   /* the per-column writer: the slices match the frame stream (the root
      dict's 91 bytes follow them) */
@@ -3357,7 +3316,7 @@ static void test_write_ix(void) {
     off += cn;
   }
   assert(off == n - 91);
-  assert(mizu_arrow_write_ix_col(a, 2, NULL, &warn) == 0);   /* in range */
+  assert(mizu_arrow_write_ix_col(a, 2, NULL, &warn) == 0);
   free(exp);
   free(buf);
   mizu_arrow_close(a);
@@ -3432,7 +3391,6 @@ static void test_write_ix_kinds(void) {
   assert(warn.n_range == 1 && warn.n_intmin == 0 && warn.n_int64 == 0);
   blob_check(buf, n);
 
-  /* walk the column slices */
   size_t off = 2 + 1 + 9;
   size_t csz[7];
   for (int64_t i = 0; i < 7; i++) {

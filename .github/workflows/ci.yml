@@ -132,8 +132,7 @@ jobs:
       - run: tools\build-win.bat test
 
   # The R package builds the vendored core with Rtools (MinGW-w64 gcc,
-  # UCRT) — this leg guards that toolchain. `make test` links only the
-  # static lib, so no Makefile MINGW case is needed.
+  # UCRT) — this leg guards that toolchain.
   windows-mingw:
     runs-on: windows-latest
     defaults:

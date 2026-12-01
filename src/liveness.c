@@ -1,8 +1,6 @@
-/* Liveness lock: the death verdict (listeners are wake triggers only).
-   Each process holds an exclusive lock on a per-channel file for its whole
-   lifetime; the kernel releases it on any exit path. Probes use the fd
-   kept from open, never a fresh open of the path, so an unlinked path
-   changes nothing — both fds still reference the same inode. */
+/* Probes use the fd kept from open, never a fresh open of the path, so an
+   unlinked path changes nothing — both fds still reference the same
+   inode. */
 
 /* _GNU_SOURCE: glibc hides O_CLOEXEC, MAP_POPULATE, pidfd_open, ...
    under strict -std=c11; define before any system header. */

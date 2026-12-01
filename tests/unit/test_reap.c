@@ -3,14 +3,10 @@
    child creates a region and exits without teardown, leaving the region
    — and on macOS its registry log — behind. The parent's mizu_shm_reap
    must report the name, unlink the region, and drop the dead process's
-   log. The race test: the controller's kept-fd probe and its off-thread
-   death-callback reap must never run concurrently on one slot. The
-   owner-death test: an attached submitter's watch must fire on the
-   owner's exit, and the first verb past the verdict must run the orphan
-   teardown (files removed, dead creator's regions reaped). Exercises
-   the Linux /dev/shm scan and the macOS log scan; other platforms have
-   no enumerable namespace. Worker children exec this binary (argv mode
-   "child") so a threaded parent never forks. Run via `make test`. */
+   log. Exercises the Linux /dev/shm scan and the macOS log scan; other
+   platforms have no enumerable namespace. Worker children exec this
+   binary (argv mode "child") so a threaded parent never forks. Run via
+   `make test`. */
 
 /* _GNU_SOURCE: glibc hides O_CLOEXEC, MAP_POPULATE, pidfd_open, ...
    under strict -std=c11; define before any system header. */
@@ -73,7 +69,6 @@ static void test_orphan_region(void) {
   assert(waitpid(pid, &st, 0) == pid);     /* no zombie: the pid reads dead */
 
 #ifdef __APPLE__
-  /* The child's log exists and names the orphan. */
   char logpath[PATH_MAX];
   int ln = snprintf(logpath, sizeof(logpath), "%s/mizu/mizu_%x",
                     scratch, (unsigned) pid);
@@ -91,12 +86,10 @@ static void test_orphan_region(void) {
   free(reaped);
   assert(found);
 
-  /* The region is gone. */
   mizu_shm *gone = NULL;
   assert(mizu_shm_open(&gone, name) == MIZU_ERR);
 
 #ifdef __APPLE__
-  /* The dead process's log is gone too, and the registry dir pruned. */
   errno = 0;
   assert(access(logpath, F_OK) != 0 && errno == ENOENT);
   char regdir[PATH_MAX];
@@ -213,7 +206,6 @@ static void test_reap_probe_cb_race(const char *self) {
                   "worker died while executing this task") == 0);
     await_slot_free(ctrl);
 
-    /* respawn: the fresh incarnation's work survives any straggler */
     pid = spawn_child(self, token, 0);
     assert(mizu_pool_ready_wait(ctrl, &s0, 1, 5000) == MIZU_OK);
     assert(mizu_pool_submit(ctrl, &t1, &t, 5000) == MIZU_OK);
@@ -278,7 +270,7 @@ static void test_reap_skips_lock_files(void) {
     char path[192];
     int pn = snprintf(path, sizeof(path), "%s%s", base, suffixes[i]);
     assert(pn > 0 && (size_t) pn < sizeof(path));
-    assert(access(path, F_OK) == 0);           /* still there */
+    assert(access(path, F_OK) == 0);
     assert(remove(path) == 0);
   }
   puts("ok reap_skips_lock_files");
@@ -351,7 +343,6 @@ static void test_owner_death(void) {
   int st;
   assert(waitpid(pid, &st, 0) == pid);
 
-  /* the death listener translates the owner's exit into owner_dead */
   mizu_pool_sig *sig = mizu_pool_signals(sub);
   assert(sig != NULL);
   int saw_dead = 0;
@@ -360,14 +351,11 @@ static void test_owner_death(void) {
   assert(saw_dead);
   free(sig);
 
-  /* the first verb past the verdict runs the orphan teardown */
   mizu_bytes t1 = { (void *) "x", 1 };
   mizu_task t;
   assert(mizu_pool_submit(sub, &t1, &t, 0) == MIZU_ERR);
   assert(strcmp(mizu_pool_error(sub), "pool stopped or owner dead") == 0);
 
-  /* ... which removed the liveness files and reaped the dead creator's
-     region */
   char opath[PATH_MAX];
   int on = snprintf(opath, sizeof(opath), "%s/mizu_%s.owner",
                     mizu_live_dir(), token);

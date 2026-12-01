@@ -52,7 +52,6 @@
 
 // Common -------------------------------------------------------------------------
 
-/* Power-of-two test for the create/validate option gates. */
 static inline MIZU_MAYBE_UNUSED int mizu_pow2_u64(uint64_t v) {
   return v != 0 && (v & (v - 1)) == 0;
 }
@@ -241,10 +240,6 @@ static inline MIZU_MAYBE_UNUSED uint64_t mizu_spin_learn(double gap_ns, uint64_t
 
 // Parker internals -----------------------------------------------------------------
 
-/* The parker struct, the park/unpark verbs, and the mizu_parker_snapshot
-   fast path are binding-author surface (mizu_ext.h); the handshake
-   contract is documented there. What stays here: the platform bounds. */
-
 /* POSIX parks are always timed: an untimed wait is silently restarted
    under SA_RESTART and would swallow Ctrl-C until the next genuine wake,
    so "indefinite" (timeout_ms < 0) uses this nominal bound and relies on
@@ -280,10 +275,6 @@ static inline MIZU_MAYBE_UNUSED long mizu_wait_ms(double deadline) {
 
 // Death listener internals ---------------------------------------------------------
 
-/* The mizu_death_watch type, mizu_death_watch_start/stop, and the
-   listener teardown are binding-author surface (mizu_ext.h). start2
-   stays private: the callback-capable form is the pool's worker reap. */
-
 /* The mizu_death_watch_start2 prologue shared by the three platform
    waiters: the callback/binding fields (their structs all carry these
    member names). */
@@ -315,8 +306,7 @@ void mizu_death_watch_abandon(mizu_death_watch *w);
 
 // Notify endpoints (notify.c; the watches ride wait_*.c) -------------------------
 
-/* The contract is the ext-tier comment block on mizu_channel_notify_arm.
-   The endpoint/tx are heap records owned by one handle; the watch is the
+/* The endpoint/tx are heap records owned by one handle; the watch is the
    listener machinery's persistent registration. Path/address derivation
    takes the region name (the suffix discipline: both sides derive from
    the recorded livedir + region, never resolve independently). */
@@ -378,10 +368,6 @@ void mizu_notify_watch_abandon(mizu_notify_watch *w);
 #define MIZU_LIVEDIR_MAX 900
 #define MIZU_PATH_BUF    1024
 
-/* The liveness contract, mizu_live_dir/open/try/close, and the
-   mizu_live_probe enum are binding-author surface (mizu_ext.h). What
-   stays here: the prober's kept-fd forms. */
-
 /* Open without creating: ENOENT reads as "indeterminate, treat as
    alive", never a verdict — the probe-by-path discipline. */
 int mizu_live_open_existing(const char *path, intptr_t *out);
@@ -394,9 +380,6 @@ void mizu_live_unlock(intptr_t h);
 int mizu_live_ident(intptr_t h, uint64_t *dev, uint64_t *ino);
 
 // Preamble internals (preamble.c) --------------------------------------------------
-
-/* mizu_preamble_write/validate are binding-author surface (mizu_ext.h).
-   What stays here: the attach-path checks. */
 
 /* The join-token charset check shared by the channel and pool attach
    paths ("<pid hex>_<counter hex>"; NULL and empty are malformed). */
@@ -529,7 +512,6 @@ typedef struct mizu_keeper_s {
 void mizu_keeper_commit(mizu_handle *h, mizu_keeper *tab, uint32_t at);
 void mizu_keeper_release(mizu_handle *h, mizu_keeper *tab, uint32_t at);
 void mizu_keeper_discard(mizu_handle *h);
-/* mizu_stage_rollback is the ext tier's (mizu_ext.h) */
 void mizu_keepers_teardown(mizu_handle *h, mizu_keeper *tab, uint32_t n);
 void mizu_spill_fl_teardown(mizu_handle *h, mizu_spill_fl *fl);
 
@@ -594,7 +576,7 @@ void mizu_oc_teardown(mizu_open_cache *oc);
 
 /* Every handle embeds this header as its first member, so an
    mizu_channel or mizu_pool pointer converts to mizu_handle for the
-   callback seam. The full struct definitions live with their TUs.
+   callback seam.
    htype (MIZU_HTYPE_*, mizu_ext.h) dispatches the handle-kind-specific
    staging services (mizu_stage_arena_alloc / mizu_stage_reap are
    channel-only). */
@@ -608,8 +590,8 @@ struct mizu_handle_s {
                                    reallocated at a dead one's address
                                    never inherits a thread's stale record */
   uint8_t htype;                /* MIZU_HTYPE_*; 0 = unset */
-  mizu_spill_fl fl;              /* producer free list + lent-region ledger */
-  mizu_open_cache oc;            /* consumer SHM_RAW mapping cache */
+  mizu_spill_fl fl;
+  mizu_open_cache oc;
   mizu_read_ctx read_tmpl;       /* per-read ctx template: size/handle/
                                    binding_ctx set once at create/attach;
                                    each read copies it and fills only the
@@ -673,9 +655,6 @@ static inline MIZU_MAYBE_UNUSED void mizu_park_bracket(const mizu_binding *b, in
   if (b->park != NULL) b->park(b->ctx, entering);
 }
 
-/* The create/attach/join binding gate: stage/read callbacks and a
-   language-tagged identity word are mandatory. `what` names the handle
-   kind for the error record ("channel" / "pool"). */
 /* The result-slot state word (mizu.h's mizu_rs_hdr): state, claimant and
    incarnation in one CAS-able word. wk is the worker slot, -1 for none. */
 static inline MIZU_MAYBE_UNUSED int32_t mizu_rs_st(uint64_t w) {
@@ -707,6 +686,9 @@ static inline MIZU_MAYBE_UNUSED int mizu_rs_collectible(int32_t st) {
     st == MIZU_RS_LOST;
 }
 
+/* The create/attach/join binding gate: stage/read callbacks and a
+   language-tagged identity word are mandatory. `what` names the handle
+   kind for the error record ("channel" / "pool"). */
 static inline MIZU_MAYBE_UNUSED int mizu_binding_check(const mizu_binding *b,
                                                       const char *what) {
   if (b == NULL || b->stage == NULL || b->read == NULL) {
@@ -738,8 +720,8 @@ static inline MIZU_MAYBE_UNUSED int mizu_binding_check(const mizu_binding *b,
 
 /* The raw layout write into caller memory (base sized mizu_arrow_size) and
    the frame's total row count: the unit tier's byte-compare surface.
-   Bindings stage through mizu_arrow_stage; only tests/unit/test_arrow.c
-   calls these. The write runs the memoized size pass first when
+   Bindings stage through mizu_arrow_stage; only the in-tree tests and
+   bench call these. The write runs the memoized size pass first when
    mizu_arrow_size didn't. */
 void mizu_arrow_write(mizu_arrow *, void *base, mizu_arrow_warn *);
 int64_t mizu_arrow_rows(const mizu_arrow *);

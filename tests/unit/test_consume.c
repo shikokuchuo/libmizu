@@ -61,7 +61,6 @@ static void channel_tests(void) {
   assert(mizu_channel_ready_set(peer) == MIZU_OK);
   assert(mizu_channel_ready_wait(host, 5000) == MIZU_OK);
 
-  /* no flag: a failed read consumes nothing — the same slot is retried */
   send_bytes(host, "a", 1);
   send_bytes(host, "b", 1);
   void *obj = NULL;
@@ -70,7 +69,7 @@ static void channel_tests(void) {
   assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_ERR);
   assert(mizu_channel_errcat(peer) == MIZU_ERRCAT_OTHER);
   assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_ERR);
-  assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_OK);   /* "a" again */
+  assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_OK);
   assert(((mizu_bytes *) obj)->len == 1 &&
          memcmp(((mizu_bytes *) obj)->data, "a", 1) == 0);
   mizu_bytes_free(obj);
@@ -79,11 +78,10 @@ static void channel_tests(void) {
   mizu_channel_destroy(host);
   mizu_channel_destroy(peer);
 
-  /* the flag: the failed slot is consumed, the verb still errors, and a
-     retried read sees the NEXT slot. The first payload rides a spill
-     region (past the arena): its producer keeper must release after the
-     consumed head publishes. A fresh pair: the error-slot assertion
-     below needs a handle with no prior record. */
+  /* The first payload rides a spill region (past the arena): its
+     producer keeper must release after the consumed head publishes. A
+     fresh pair: the error-slot assertion below needs a handle with no
+     prior record. */
   assert(mizu_channel_create(&host, &opts, &b) == MIZU_OK);
   assert(mizu_channel_token(host, token, sizeof(token)) == MIZU_OK);
   assert(mizu_channel_attach(&peer, token, &b) == MIZU_OK);
@@ -159,10 +157,8 @@ static void batch_tests(void) {
   assert(((mizu_bytes *) objs[0])->len == 1 &&
          memcmp(((mizu_bytes *) objs[0])->data, "a", 1) == 0);
   mizu_bytes_free(objs[0]);
-  /* no generic error record after a prefix return */
   assert(mizu_channel_errcat(peer) == MIZU_ERRCAT_NONE);
   assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_ERR);
-  /* consumed: the binding carries its message, the core records none */
   assert(mizu_channel_errcat(peer) == MIZU_ERRCAT_NONE);
   assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_OK);
   assert(((mizu_bytes *) obj)->len == 1 &&
@@ -276,9 +272,8 @@ static void pool_tests(void) {
   assert(mizu_pool_submit(ctrl, &t2, &h2, 1000) == MIZU_OK);
   assert(mizu_pool_step(wk, 1000) == MIZU_STEP_TASK);   /* t1 (the exec ctx
                                                          asserts run here) */
-  assert(mizu_pool_step(wk, 1000) == MIZU_STEP_TASK);   /* t2 */
+  assert(mizu_pool_step(wk, 1000) == MIZU_STEP_TASK);
 
-  /* no flag: the failed collect leaves the slot OK — a retry reads it */
   void *v = NULL;
   read_fails = 1;
   read_consume = 0;

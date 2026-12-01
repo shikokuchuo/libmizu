@@ -109,7 +109,6 @@ static int cmp_double(const void *a, const void *b) {
   return (d > 0) - (d < 0);
 }
 
-/* Submit-collect round trip at one payload size, one worker. */
 static void bench_latency(const char *name, size_t len, size_t n) {
   pthread_t tids[1];
   struct worker_arg args[1];

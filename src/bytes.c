@@ -1,20 +1,8 @@
-/* The built-in bytes binding (mizu.h): stage/read for an opaque {ptr, len}
-   buffer over the INLINE / ARENA / SHM_RAW tiers — the same tiers a
-   serialize stream rides, with the same lifetime discipline (nothing is
-   pinned: bare bytes can carry no hook-emitted identifier). This is the
-   FFI zero-callback path, the reference stager for binding authors, and
-   the C test tiers' stager. A bytes handle is a channel peer or a pool
-   submitter, never a worker (exec is NULL). */
-
 #include <stdlib.h>
 #include "internal.h"
 
 // Stage ---------------------------------------------------------------------------
 
-/* Frame the buffer: NIL when empty, INLINE within the slot budget, one
-   arena chunk past it, else a spill region (a reap first, so the checkout
-   sees the freshest consumer-done surrenders). The region is retained
-   SPILL — it surrenders to the free list at consumer-done. */
 static int mizu_bytes_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
                            uint32_t inline_max, mizu_handle *h, void *ctx) {
   mizu_bytes *b = (mizu_bytes *) obj;

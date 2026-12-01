@@ -1,36 +1,5 @@
 /* arrow.c — the Arrow C Data Interface -> MIZL frame writer and the
-   fixed-width conversion kernels.
-
-   The writer is the mirror of the bindings' view-layer layout writes: an
-   attr-qualified Arrow frame past the zero-copy floor stages as one MIZL
-   region — the 64-byte header, one 32-byte directory entry per column,
-   the column bodies at 64-byte-aligned offsets, the leaf blobs, the root
-   frame blob, then the validity tail — framed SHM_VEC with the exact used
-   byte count. Promoted from pymizu's shmframe.c (the code moves, the wire
-   bytes are pinned by pymizu's cross-language suite); the bindings keep
-   only their stream pull and their size-tier pre-gate.
-
-   The policy (the bindings' previously separate, drifted rules in one
-   home): the producer's validity bitmap is authoritative — copied into
-   the tail verbatim for a single offset-0 batch, rebuilt honouring
-   batch->offset otherwise — and the data carries the R sentinels at null
-   slots, patched in the copy (Arrow NaN is a value and stays NaN). A
-   uint8 column's nulls decline (R raw has no NA). Dictionary columns of
-   strings cross as factors (1-based INT32 codes + a levels blob; an
-   ordered dictionary crosses as an ordered factor — the class strv's
-   two-element form — for a peer advertising MIZU_CAP_ORDERED, and
-   declines for one without). date32 / timestamp / duration cross as
-   REAL leaves + the Date / POSIXct / difftime blobs. Strings take the
-   producer's UTF-8 on its word (Arrow's contract); the catastrophic cases
-   (negative or non-monotonic offsets, a view's buffer index past the
-   array) decline. The write is always the foreign form (bulk CE_UTF8
-   marks + the validity tail), so the bytes are peer-agnostic: an R reader
-   takes the sentinels and ignores the tail, a Python reader takes the
-   bitmap.
-
-   Staging is transactional: the writer is pure C over caller-owned memory
-   until the layout write lands in the region, and mizu_arrow_stage
-   touches no shared state before its gate passes. */
+   fixed-width conversion kernels. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,10 +17,6 @@ static void arrow_store_na_r(uint8_t *dst) {
   const uint64_t bits = 0x7FF00000000007A2ULL;
   memcpy(dst, &bits, 8);
 }
-
-// The Arrow element helpers: the validity bit and the per-element string
-// access are the ext tier's dual-form mizu_arrow_valid / mizu_arrow_str_at
-// (mizu_ext.h) ----------------------------------------------------------------
 
 // The conversion kernels ------------------------------------------------------------
 
@@ -97,10 +62,6 @@ static const mizu_cvt_row CVT_ROW_I64_V;
    Measured on 4-16 MB LLC hosts at the 8/64 MB shapes. */
 #define MIZU_CVT_FUSE_MIN ((size_t) 16 << 20)
 
-/* Convert a run of n valid elements. Per-element memcpy keeps every
-   access alignment-safe (a contiguous buffer can still be
-   element-misaligned — np.frombuffer with a byte offset); fixed-size
-   memcpys compile to single load/store pairs. */
 /* Internal conversion rows: dictionary codes widen and add one; temporal
    counts widen to doubles at their declared scale. Their null lanes use
    R's verbatim NA payload rather than the wire's quiet-bit-set twin. */
@@ -133,6 +94,10 @@ enum {
     }                                                                        \
     break;
 
+/* Convert a run of n valid elements. Per-element memcpy keeps every
+   access alignment-safe (a contiguous buffer can still be
+   element-misaligned — np.frombuffer with a byte offset); fixed-size
+   memcpys compile to single load/store pairs. */
 static void cvt_run(uint8_t *dst, const uint8_t *src, size_t n,
                     const mizu_cvt_row *row, mizu_arrow_warn *warn) {
   switch (row->cvt) {
@@ -167,10 +132,6 @@ static void cvt_run(uint8_t *dst, const uint8_t *src, size_t n,
         }
         warn->n_intmin += cnt;
       } else if (row->wire == MIZU_TYPE_INT64) {
-        /* Below the fuse gate the memcpy + count pair wins: the count's
-           re-read of src hits the LLC and the monolithic memcpy earns
-           non-temporal stores. Past it (src DRAM-resident) the pair pays
-           a second full src stream and the fused single pass wins. */
         if (n * 8 >= MIZU_CVT_FUSE_MIN &&
             ((uintptr_t) dst | (uintptr_t) src) % 8 == 0) {
           int64_t *restrict d = (int64_t *) (void *) dst;
@@ -271,8 +232,6 @@ static void cvt_fill_pattern(uint8_t *dst, size_t nbytes, uint64_t pat) {
   memcpy(dst + i, blk, nbytes - i);
 }
 
-/* Fill n lanes with the wire type's missing sentinel, at the type's
-   lane width. */
 static void cvt_fill_na(uint8_t *dst, size_t n, int wire) {
   uint64_t pat;
   switch (wire) {
@@ -517,8 +476,6 @@ static const mizu_cvt_row CVT_ROW_F32 = { MIZU_TYPE_REAL, MIZU_CVT_F32_REAL, 4, 
 static const mizu_cvt_row CVT_ROW_F64 = { MIZU_TYPE_REAL, MIZU_CVT_COPY, 8, 8 };
 static const mizu_cvt_row CVT_ROW_BOOLBIT = { MIZU_TYPE_LGL, MIZU_CVT_BIT_LGL, 0, 4 };
 
-/* Key the table by an Arrow C Data Interface format string (every
-   supported row is a single character). */
 const mizu_cvt_row *mizu_cvt_for_arrow(const char *f) {
   if (f[0] == '\0' || f[1] != '\0') return NULL;
   switch (f[0]) {
@@ -610,7 +567,6 @@ static void arrow_ixe_key(arrow_ixe *e, const char *key) {
                                    (uint32_t) strlen(key)));
 }
 
-/* The class attribute: strv form, scalar at length 1. */
 static void arrow_ixe_class(arrow_ixe *e, const char *const *names,
                             int64_t n) {
   const char *strs[2] = { NULL, NULL };
@@ -770,8 +726,6 @@ typedef struct {
                            resolved at classify */
 } arrow_pcol;
 
-/* The shared TS/TD unit decode: unit char and the ns-verbatim verdict
-   (unit n and a peer advertising MIZU_CAP_MIZL_TSN). */
 static void arrow_ts_unit(char u, uint32_t caps, arrow_pcol *pc) {
   pc->unit = u;
   pc->ts_verbatim = u == 'n' && (caps & MIZU_CAP_MIZL_TSN) != 0;
@@ -833,7 +787,6 @@ static size_t arrow_factor_dict(uint8_t *dst, const mizu_arrow *a, int col) {
   ARROW_IXE_PUT(&e, mizu_ix_put_dict_begin(ARROW_IXE_DST(&e), 2));
   arrow_ixe_key(&e, MIZU_IX_ATTR_LEVELS);
   if (dict == NULL) {
-    /* the zero-batch column: the empty strv */
     ARROW_IXE_PUT(&e, mizu_ix_put_strv_begin(ARROW_IXE_DST(&e), 0));
   } else if (pc->nlev == 1) {
     const uint8_t *s = NULL;
@@ -860,7 +813,6 @@ static size_t arrow_factor_dict(uint8_t *dst, const mizu_arrow *a, int col) {
   return e.total;
 }
 
-/* The factor blob: the dict as a complete stream. */
 static size_t arrow_blob_factor(uint8_t *dst, const mizu_arrow *a, int col) {
   size_t n = mizu_ix_put_header(dst);
   return n + arrow_factor_dict(dst != NULL ? dst + n : NULL, a, col);
@@ -868,13 +820,11 @@ static size_t arrow_blob_factor(uint8_t *dst, const mizu_arrow *a, int col) {
 
 // Classification ---------------------------------------------------------------------
 
-/* A decline from the writer: the thread-local slot, MIZU_ERR returned. */
 static mizu_status arrow_decline(const char *what) {
   mizu_err_record_tls(MIZU_ERRCAT_OTHER, "%s", what);
   return MIZU_ERR;
 }
 
-/* Classify one schema child into a plan column. */
 static int arrow_classify(mizu_arrow *a, int col, const ArrowSchema *sc) {
   arrow_pcol *pc = &a->cols[col];
   memset(pc, 0, sizeof(*pc));
@@ -1016,8 +966,6 @@ static int arrow_dict_shape_ok(const ArrowArray *dict, int str_form) {
     (dict->n_buffers == 2 || dict->buffers[2] != NULL);
 }
 
-/* One batch's shape checks. 0 vetted, -1 with the decline in the
-   thread-local slot. */
 static int arrow_check_batch(mizu_arrow *a, const ArrowArray *b) {
   /* the struct's own validity and offset are never read: a batch
      carrying either would stage the children's slot values as rows */
@@ -1192,7 +1140,6 @@ static int arrow_dict_in_range(const ArrowArray *ba, const arrow_pcol *pc,
   return 1;
 }
 
-/* A later batch's dictionary must equal batch 0's canonical set. */
 static int arrow_levels_match(mizu_arrow *a, int col,
                               const ArrowArray *dict) {
   const arrow_pcol *pc = &a->cols[col];
@@ -1210,8 +1157,6 @@ static int arrow_levels_match(mizu_arrow *a, int col,
   return 1;
 }
 
-/* The dictionary columns' canonical levels (batch 0) and index bounds,
-   validated before any emit. */
 static int arrow_validate_dicts(mizu_arrow *a) {
   for (int i = 0; i < a->ncols; i++) {
     arrow_pcol *pc = &a->cols[i];
@@ -1343,8 +1288,7 @@ static void arrow_size_col(mizu_arrow *a, int col, arrow_scol *c) {
     c->nulls += arrow_nulls(a, col, b);
 }
 
-/* The size pass: per-column bodies and blobs, the root blob, the tail.
-   Infallible — the batch vetting and the string walks ran at open. */
+/* Infallible — the batch vetting and the string walks ran at open. */
 static void arrow_size_pass(mizu_arrow *a) {
   const int ncols = a->ncols;
   size_t cur = MIZU_ALIGN64(MIZU_HEADER_SIZE + 32 * (size_t) ncols);
@@ -1425,10 +1369,7 @@ static void arrow_write_cvt(uint8_t *dst, const mizu_arrow *a, int col,
     run += blen;                                                             \
   }
 
-/* The MIZS string block: validity bitmap (present bits), i64 offsets, the
-   per-string encoding bytes, the packed bytes — each section 64-byte
-   aligned from the block start. Present elements mark CE_UTF8, an NA
-   spans zero bytes. */
+/* Present elements mark CE_UTF8, an NA spans zero bytes. */
 static void arrow_write_str(uint8_t *block, mizu_arrow *a, int col,
                             int64_t rows, int has_nulls) {
   const arrow_pcol *pc = &a->cols[col];
@@ -1442,7 +1383,6 @@ static void arrow_write_str(uint8_t *block, mizu_arrow *a, int col,
   int64_t done = 0, run = 0;
   offs[0] = 0;
   if (!has_nulls && pc->str_form != 3) {
-    /* no nulls: per-batch rebase, the bytes one memcpy per batch */
     for (size_t b = 0; b < a->nb; b++) {
       const ArrowArray *ba = a->batches[b]->children[col];
       if (ba->length == 0) continue;
@@ -1477,10 +1417,9 @@ static void arrow_write_str(uint8_t *block, mizu_arrow *a, int col,
   }
 }
 
-/* The null-free utf8 / large_utf8 concat at int32 offsets (the
-   binding-side column layout). The open's walk proved every span monotone
-   and holds the byte total (gated to int32 here), so the write only
-   rebases, a large_utf8 column's offsets narrowing as they go. */
+/* The open's walk proved every span monotone and holds the byte total
+   (gated to int32 here), so the write only rebases, a large_utf8 column's
+   offsets narrowing as they go. */
 int64_t mizu_arrow_col_utf8(const mizu_arrow *a, int64_t col, int32_t *offs,
                             uint8_t *data) {
   if (col < 0 || col >= a->ncols) return -1;
@@ -1540,7 +1479,6 @@ static void arrow_write_dict(uint8_t *dst, const mizu_arrow *a, int col) {
   }
 }
 
-/* A date32 column: the REAL leaf of epoch-day doubles (NaT = NA payload). */
 static void arrow_write_date(uint8_t *dst, const mizu_arrow *a, int col) {
   static const mizu_cvt_row row = {
     MIZU_TYPE_REAL, ARROW_CVT_DATE, 4, 8
@@ -1548,7 +1486,6 @@ static void arrow_write_date(uint8_t *dst, const mizu_arrow *a, int col) {
   arrow_write_cvt(dst, a, col, &row, NULL);
 }
 
-/* A timestamp column: the REAL leaf of epoch-second doubles. */
 static void arrow_write_ts(uint8_t *dst, const mizu_arrow *a, int col) {
   const arrow_pcol *pc = &a->cols[col];
   const int cvt = pc->unit == 's' ? ARROW_CVT_TS_S :
@@ -1751,8 +1688,6 @@ void mizu_arrow_write(mizu_arrow *a, void *base_, mizu_arrow_warn *warn) {
     cur += MIZU_ALIGN64((size_t) entry.data_size);
   }
 
-  /* the root frame blob (names, class, row.names) — the override, or the
-     automatic form */
   if (a->root_blob != NULL) {
     memcpy(base + cur, a->root_blob, a->root_blob_len);
   } else {
@@ -2081,14 +2016,10 @@ size_t mizu_arrow_col_blob(const mizu_arrow *a, int64_t col, uint8_t *dst) {
   }
 }
 
-/* One column's 'I' value form (the small-table path): the plain vectors
-   bare, the attr-marked forms splicing mizu_arrow_col_blob's bare dict
-   (it emits the dict without the stream header — exactly the inline attr
-   shape). A string column walks its elements through mizu_arrow_str_at,
-   a malformed record put as NA like a null (every record was validated
-   at open, so == 1 in practice — the put never sees a garbage span).
-   The MIZL-only leaves (the ns INT64 counts, the u64 lanes) never appear
-   here: the body writers are the by-value forms. */
+/* A string column walks its elements through mizu_arrow_str_at, a
+   malformed record put as NA like a null (every record was validated at
+   open, a remote column past a lazy open excepted, so == 1 in practice —
+   the put never sees a garbage span). */
 static size_t arrow_ix_col(const mizu_arrow *a, int64_t col, uint8_t *dst,
                            mizu_arrow_warn *warn) {
   const arrow_pcol *pc = &a->cols[col];

@@ -2,11 +2,10 @@
    a single host-created region mapped read-write by both sides. The hot
    path is entirely in user space — cached index snapshots, batched
    publication, a spill arena for mid-size payloads — with directed
-   parker wakes at the edges and event-driven peer-death detection. The
-   region layout is the MIZU_OFF_* table in mizu.h. This file is the
-   transport: ring mechanics, the arena, wakes, and the arena-frame
-   resolution. Payload framing policy is the binding's (stage/read on
-   the handle). */
+   parker wakes at the edges and event-driven peer-death detection. This
+   file is the transport: ring mechanics, the arena, wakes, and the
+   arena-frame resolution. Payload framing policy is the binding's
+   (stage/read on the handle). */
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -106,9 +105,7 @@ struct mizu_channel_s {
   mizu_notify_tx *ntfy_tx;
   uint64_t stat_notify_sends;
 
-  /* Payload lifetime: the per-slot retain table (malloc'd, cap entries);
-     the producer spill free list + lent-region ledger and the consumer
-     SHM_RAW mapping cache ride the handle base (spill.c) */
+  /* Payload lifetime: the per-slot retain table (malloc'd, cap entries) */
   mizu_keeper *keepers;
 
   mizu_chan_ring tx, rx;
@@ -401,8 +398,6 @@ static void chan_reap(mizu_channel *c, int force) {
   mizu_ledger_sweep(&c->h.fl, 4);
 }
 
-/* The binding-facing pre-spill reap (mizu.h): a region checkout sees the
-   freshest consumer-done surrenders. A no-op on pool handles. */
 void mizu_stage_reap(mizu_handle *h) {
   if (h->htype == MIZU_HTYPE_CHANNEL)
     chan_reap((mizu_channel *) h, 1);
@@ -431,9 +426,6 @@ static int chan_arena_alloc(mizu_channel *c, uint64_t n, uint64_t *out) {
   }
 }
 
-/* The binding-facing arena service (mizu.h): the stage_fn's chunk
-   reservation, returning the chunk pointer so the arena base stays
-   core-private. NULL on a pool handle (no arena). */
 void *mizu_stage_arena_alloc(mizu_handle *h, size_t n, uint64_t *off) {
   if (h->htype != MIZU_HTYPE_CHANNEL) return NULL;
   mizu_channel *c = (mizu_channel *) h;
@@ -556,9 +548,6 @@ static mizu_status chan_rx_verdict(mizu_channel *c, int *held) {
   return MIZU_TIMEOUT;
 }
 
-/* ext tier: the count form of chan_rx_avail (a drain sizes its receive
-   buffer from it — only this consumer shrinks it, so it never
-   over-allocates on a producer's later publish). */
 size_t mizu_channel_avail(mizu_channel *c) {
   /* total, as the other reads: a released handle's ring is unmapped, an
      inherited one belongs to the parent — both answer empty */
@@ -606,7 +595,7 @@ static void chan_publish_head(mizu_channel *c) {
    decision it depends on (recv_batch defers a mid-batch failure, and a
    record for it would be stale against the MIZU_OK-with-prefix return
    and mislead a later errcat); a consumed failure records no generic
-   handle error, as before — the binding carries its own message. */
+   handle error — the binding carries its own message. */
 static mizu_status chan_read(mizu_channel *c, const unsigned char *sl,
                             void **out, uint32_t *rflags_out,
                             const char **err_out, int *gone_out) {
@@ -1008,8 +997,6 @@ static mizu_status chan_forked(mizu_channel *c) {
   return mizu_handle_forked(&c->h, "channel");
 }
 
-/* The join token is the region name past the namespace prefix:
-   "<pid hex>_<counter hex>". */
 mizu_status mizu_channel_token(const mizu_channel *c, char *buf, size_t cap) {
   if (chan_get(c) == NULL) return MIZU_ERR;
   return mizu_token_from_name(c->shm.name, buf, cap);
@@ -1162,9 +1149,6 @@ mizu_status mizu_channel_attach(mizu_channel **out, const char *token,
   return MIZU_OK;
 }
 
-/* The peer bootstrap payload staged at create: borrowed bytes, valid
-   until destroy. The peer's binding consumes them before ready_set — the
-   host holds everything they reference alive exactly until ready. */
 void mizu_channel_drop(const mizu_channel *c, const uint8_t **bytes,
                       uint64_t *n) {
   if (c == NULL || c->released || c->self_pid != mizu_self_pid()) {
@@ -1176,9 +1160,6 @@ void mizu_channel_drop(const mizu_channel *c, const uint8_t **bytes,
   *n = c->pre.drop_size;
 }
 
-/* The other side's identity word, read through the mapping: 0 until the
-   peer attaches (the host's rendezvous knows it once ready_wait
-   returns). */
 uint64_t mizu_channel_peer_ident(const mizu_channel *c) {
   if (c == NULL || c->released || c->self_pid != mizu_self_pid()) return 0;
   const _Atomic uint64_t *w = (const _Atomic uint64_t *)
@@ -1206,10 +1187,8 @@ mizu_status mizu_channel_send(mizu_channel *c, void *obj) {
   return st;
 }
 
-/* One call, one flush, one wake check, one reap; stops at the first
-   message the ring refuses and reports the count accepted (probe why
-   with a single send). A mid-batch stage/interrupt failure returns
-   MIZU_ERR with the accepted prefix published. */
+/* A mid-batch stage/interrupt failure returns MIZU_ERR with the accepted
+   prefix published. */
 mizu_status mizu_channel_send_batch(mizu_channel *c, void **objs, size_t n,
                                   size_t *accepted_out) {
   if (c == NULL || c->released) {
@@ -1245,20 +1224,6 @@ mizu_status mizu_channel_recv(mizu_channel *c, void **obj_out,
   return st;
 }
 
-/* Up to cap messages under a single park cycle and a single batched head
-   publication. Waits only for the first message; whatever else has already
-   been published comes along. Each message goes to the sink as it is
-   read: a binding can anchor every product before the next read
-   allocates. A batch returns every message it consumed: a read failure
-   on the first message returns MIZU_ERR as recv does, but a failure
-   after it ends the batch early with MIZU_OK and the messages read so
-   far — the failing slot stays at the head, so the next receive
-   reproduces the failure exactly (and consumes the slot if the binding
-   marks it MIZU_READ_CONSUME). MIZU_READ_CONSUME is therefore honoured
-   on a single receive and on a batch's first message only; past that the
-   consume decision defers to the next receive, and no error is recorded
-   for the deferred failure — the next receive reproduces and records
-   it. */
 mizu_status mizu_channel_recv_batch_fn(mizu_channel *c, size_t cap,
                                      size_t *n_out, mizu_obj_sink sink,
                                      void *ctx, double timeout_ms) {
@@ -1330,12 +1295,12 @@ mizu_status mizu_channel_notify_arm(mizu_channel *c, int on, int *avail_out) {
   if (!on) return MIZU_OK;
   /* announce -> fence -> report: either the peer's publish sees the bit
      or this report sees the data — the parker protocol's announce /
-     re-check, transplanted. The report is what a zero-timeout recv would return: data in the
-     ring, or the terminal verdict (closed, peer gone). The caller's
-     synchronous drain reads data first and the terminal last, as the
-     recv orders them. A terminal already present at the arm signals
-     nothing later (the close signalled once, before anything was armed),
-     so it is reported here or never. */
+     re-check, transplanted. The report is what a zero-timeout recv would
+     return: data in the ring, or the terminal verdict (closed, peer
+     gone). The caller's synchronous drain reads data first and the
+     terminal last, as the recv orders them. A terminal already present
+     at the arm signals nothing later (the close signalled once, before
+     anything was armed), so it is reported here or never. */
   if (avail_out != NULL)
     *avail_out = chan_rx_avail(c) ||
                  chan_rx_verdict(c, NULL) != MIZU_TIMEOUT;
@@ -1399,9 +1364,7 @@ mizu_status mizu_channel_notify_unwatch(mizu_channel *c) {
 
 // Close protocol ------------------------------------------------------------------
 
-/* The peer half of the protocol: flush, set our bit, wake the other side.
-   No rendezvous — process exit releases everything else. A no-op on an
-   already-released handle. */
+/* No rendezvous — process exit releases everything else. */
 mizu_status mizu_channel_close_signal(mizu_channel *c) {
   if (c == NULL || c->released) return MIZU_OK;
   if (c->self_pid != mizu_self_pid()) return chan_forked(c);
@@ -1424,13 +1387,13 @@ mizu_status mizu_channel_close(mizu_channel *c, double timeout_ms) {
   mizu_unpark(&c->peer_pk);
   chan_notify_signal(c);
 
-  /* 3. rendezvous: the other side's bit, or its death confirmed */
+  /* rendezvous: the other side's bit, or its death confirmed */
   double deadline = mizu_deadline(timeout_ms);
   for (;;) {
     uint32_t e = mizu_parker_snapshot(&c->self_pk);
     if ((atomic_load_explicit(c->closedw, memory_order_acquire) & other) !=
         0 || c->verdict_dead || chan_probe_dead(c)) {
-      /* 4. release on rendezvous; on timeout the table is retained and
+      /* release on rendezvous; on timeout the table is retained and
          destroy re-runs this check */
       chan_release(c, 1);
       return MIZU_OK;
@@ -1446,12 +1409,6 @@ mizu_status mizu_channel_close(mizu_channel *c, double timeout_ms) {
 
 // Introspection -------------------------------------------------------------------
 
-/* Reports peer *process* liveness (the fd-scoped lock verdict): an orderly
-   close with the process still running is alive; a released handle is not.
-   The probe can mutate (sticky verdict, survivor unlink, ledger force) —
-   logically a read, hence the cast. */
-/* The tx-keeper count, channel handles only (the ext-tier declaration
-   documents the pool's -1). */
 int64_t mizu_handle_keep_out(const mizu_handle *h) {
   if (h->htype != MIZU_HTYPE_CHANNEL) return -1;
   return ((const mizu_channel *) h)->keep_out;
@@ -1506,8 +1463,6 @@ mizu_status mizu_channel_info_get(const mizu_channel *c, mizu_channel_info *out)
   return MIZU_OK;
 }
 
-/* The calling thread's own last record on the handle wins (the shadow);
-   the handle slot answers a thread that recorded nothing on it. */
 mizu_errcat mizu_channel_errcat(const mizu_channel *c) {
   if (c == NULL) return mizu_last_error_category();
   mizu_errcat cat;
@@ -1522,11 +1477,6 @@ const char *mizu_channel_error(const mizu_channel *c) {
   return msg != NULL ? msg : c->h.errmsg;
 }
 
-/* The GC-finalizer target: idempotent, never blocks. On a handle that
-   never rendezvoused, signal close so a live peer drains and exits
-   instead of hanging on a vanished handle, then release what the
-   (non-blocking) rendezvous check completes — the death verdict and
-   mizu_shm_reap backstop the rest. */
 /* The payload half of the close rendezvous: wait for the peer to drain our
    tx ring before the teardown unlinks any payload region — head
    publication trails every resolve and copy-out (Recv's
@@ -1596,9 +1546,7 @@ void mizu_channel_destroy(mizu_channel *c) {
   free(c);
 }
 
-/* The forked-child teardown (mizu.h): releases only the child's own
-   copies — the mapping, the heap — and writes no cross-process word.
-   Every helper on this path is already local or creator-guarded: region
+/* Every helper on this path is already local or creator-guarded: region
    teardown unlinks in the creator only, the keeper drop is binding-local,
    the parker holds no process resource to release, and the liveness fds
    are the atfork handler's (closed in the child, so no live_close). The

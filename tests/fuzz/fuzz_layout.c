@@ -2,8 +2,8 @@
    mizu_mizs_check) — the headers a consumer wraps a zero-copy view over
    (SHM_VEC, REF, a nested MIZL leaf's string block). A producer dying
    mid-write leaves them torn; every geometry check must fail cleanly.
-   The MIZL directory has its own harness (fuzz_mizl). libFuzzer harness;
-   run as short fixed-seed ASan+UBSan bursts via `make test-fuzz`. */
+   libFuzzer harness; run as short fixed-seed ASan+UBSan bursts via
+   `make test-fuzz`. */
 
 #include <stddef.h>
 #include <stdint.h>

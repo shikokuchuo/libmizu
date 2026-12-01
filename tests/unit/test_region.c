@@ -1,6 +1,5 @@
 /* Unit tier seed: the region layer, preamble validator, parker, and
-   liveness lock, exercised in-process. Grows into the full unit tier
-   (plan step 3). Assert-based; run via `make test`. */
+   liveness lock, exercised in-process. Assert-based; run via `make test`. */
 
 /* _GNU_SOURCE: glibc hides nanosleep and other POSIX declarations under
    strict -std=c11; define before any system header. */
@@ -54,7 +53,7 @@ static pid_t spawn_lingering(int *wr_fd) {
   if (pid == 0) {
     close(pipefd[1]);
     char c;
-    ssize_t n = read(pipefd[0], &c, 1);   /* blocks to EOF or error */
+    ssize_t n = read(pipefd[0], &c, 1);
     (void) n;
     _exit(0);
   }
@@ -159,7 +158,6 @@ int main(void) {
   assert(mizu_type_elt_size(MIZU_TYPE_INT64) == 8);
   assert(mizu_type_elt_size(MIZU_TYPE_STR) == 0);
 
-  /* region create / open / round-trip / close */
   mizu_shm *shm = NULL;
   assert(mizu_shm_create(&shm, 4096) == MIZU_OK);
   assert(mizu_shm_size(shm) == 4096);
@@ -447,11 +445,11 @@ int main(void) {
       intptr_t h;
       close(1);
       if (mizu_live_open(path, &h) != 0 || h <= 2) _exit(1);
-      if (fcntl(1, F_GETFD) != -1) _exit(2);   /* fd 1 stays free */
+      if (fcntl(1, F_GETFD) != -1) _exit(2);
       mizu_live_close(h);
       close(2);
       if (mizu_live_open_existing(path, &h) != 0 || h <= 2) _exit(3);
-      if (fcntl(2, F_GETFD) != -1) _exit(4);   /* fd 2 stays free */
+      if (fcntl(2, F_GETFD) != -1) _exit(4);
       mizu_live_close(h);
       _exit(0);
     }
@@ -481,19 +479,19 @@ int main(void) {
       if (mizu_live_open(hpath, &h) != 0 ||
           mizu_live_try(h) != MIZU_LIVE_ACQUIRED)
         _exit(2);
-      if (write(pipefd[1], "1", 1) != 1) _exit(3);   /* the lock is held */
+      if (write(pipefd[1], "1", 1) != 1) _exit(3);
       if (fork() == 0) {
-        sleep(2);                                    /* outlives the holder */
+        sleep(2);
         _exit(0);
       }
-      _exit(0);                                      /* the holder dies */
+      _exit(0);
     }
     close(pipefd[1]);
     char c;
-    assert(read(pipefd[0], &c, 1) == 1);             /* wait for the lock */
+    assert(read(pipefd[0], &c, 1) == 1);
     close(pipefd[0]);
     int st;
-    assert(waitpid(pid, &st, 0) == pid);             /* holder reaped */
+    assert(waitpid(pid, &st, 0) == pid);
     intptr_t h2;
     assert(mizu_live_open_existing(hpath, &h2) == 0);
     /* the grandchild's atfork handler runs in its own context: on a
@@ -507,14 +505,14 @@ int main(void) {
         nanosleep(&ts, NULL);
       }
     }
-    assert(acquired);                                /* not HELD by the child */
+    assert(acquired);
     mizu_live_unlock(h2);
     mizu_live_close(h2);
     remove(hpath);
   }
 #endif
 
-  /* rng jump: deterministic, and changes the state */
+  /* rng jump: changes the state */
   int seed[6] = { 1, 2, 3, 4, 5, 6 };
   int copy[6];
   memcpy(copy, seed, sizeof(seed));
@@ -553,9 +551,6 @@ int main(void) {
     assert(strstr(mizu_last_error_message(), "cannot open region") != NULL);
   }
 
-  /* (the view-open refcount semantics — the counted add and NOCOUNT —
-     are covered by test_view_open.c) */
-
   /* the spin learner: a completed wait inside the cap grows 1.5x +
      headroom (never below the base, never past the cap); a wait past the
      cap halves toward the floor */
@@ -567,8 +562,7 @@ int main(void) {
     assert(mizu_spin_learn(1e9, 1600, 16000) == 1000);
   }
 
-  /* the preamble validator's reject matrix (the happy path and the
-     slot-range mirror live in the channel tier) */
+  /* the preamble validator's reject matrix */
   {
     mizu_preamble p2;
     memset(&p2, 0, sizeof(p2));
@@ -710,9 +704,6 @@ int main(void) {
 #endif
 
 #ifndef _WIN32
-  /* the liveness dir resolution is per-thread: on a fresh thread an
-     oversized TMPDIR fails it (the creates refuse), an unset TMPDIR
-     falls back to the platform default */
   {
     char saved_tmp[1100];
     const char *tmp0 = getenv("TMPDIR");
@@ -770,7 +761,6 @@ int main(void) {
     assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
   }
 
-  /* a signal to the parked thread breaks its sleep as PARK_INTR */
   {
     mizu_shm *ctl2 = NULL;
     assert(mizu_shm_create(&ctl2, 4096) == MIZU_OK);
@@ -816,7 +806,7 @@ int main(void) {
     pid_t pid = fork();
     assert(pid >= 0);
     if (pid == 0) {
-      mizu_live_close(hf);   /* already closed by the handler: no-op */
+      mizu_live_close(hf);
       if (mizu_self_pid() == parent_pid || mizu_self_pid() != (long) getpid())
         exit(1);
       if (mizu_live_dir() == NULL) exit(2);

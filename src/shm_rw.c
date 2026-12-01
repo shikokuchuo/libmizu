@@ -82,7 +82,6 @@ int mizu_shm_open_rw_stack(mizu_shm *shm, const char *name, int populate) {
 #define MAP_POPULATE 0
 #endif
 
-/* The OS open is shm.c's mizu_shm_os_open (internal.h). */
 int mizu_shm_open_rw_stack(mizu_shm *shm, const char *name, int populate) {
   /* Pre-fault when asked, unlike the plain read-only consumer open: the
      whole ring is hot on the peer, so one populate beats faulting on the
@@ -118,12 +117,8 @@ int mizu_shm_open_rw_stack(mizu_shm *shm, const char *name, int populate) {
 }
 
 #ifdef __linux__
-/* Read-only populated open for SHM_RAW payload reads. The plain consumer
-   open skips MAP_POPULATE — right for write-once objects read lazily,
-   wrong for a stream unserialized in full immediately: 2,048 read faults
-   per 8 MB where one populate syscall does. Linux-only; macOS has no
-   mapping-time populate flag (the fallback below uses the plain open).
-   NULL on failure, so the caller's gone semantics are unchanged. */
+/* Linux-only: macOS has no mapping-time populate flag (the fallback below
+   uses the plain open). */
 mizu_shm *mizu_shm_open_ro_heap(const char *name) {
   mizu_shm *shm = malloc(sizeof(mizu_shm));
   if (shm == NULL) return NULL;
@@ -158,14 +153,10 @@ mizu_shm *mizu_shm_open_rw_heap(const char *name, int populate) {
   return shm;
 }
 
-/* Create + populate, for the pool/channel control regions: slot arrays
-   walked incrementally, where a lazy first touch is a zero-fill fault in
-   a µs-scale round trip. Linux's plain create already maps MAP_POPULATE;
-   macOS and Windows have no mmap-time flag, so touch one byte per page —
-   the creator pays the zero-fill once, and every later first access on
-   either side is a soft fault on a resident page. Payload
-   regions keep the plain create: written in full immediately, prefault
-   would be a redundant pass. */
+/* Linux's plain create already maps MAP_POPULATE; macOS and Windows have
+   no mmap-time flag, so touch one byte per page — the creator pays the
+   zero-fill once, and every later first access on either side is a soft
+   fault on a resident page. */
 int mizu_shm_create_populate(mizu_shm *shm, size_t size) {
   int rc = mizu_shm_create_stack(shm, size);
 #ifndef __linux__
@@ -197,14 +188,6 @@ mizu_status mizu_shm_open_rw(mizu_shm **out, const char *name, int populate) {
   return MIZU_ERR;
 }
 
-/* The zc consumer open: page 0 read-write (the refcount word), the rest
-   read-only. Lazy everywhere — a view is touched on demand, so eager PTE
-   install would prefault never-read pages on the recv hot path. The
-   default form performs the zc counted add itself: open implies counted,
-   so no view mapping exists without the count. MIZU_OPEN_VIEW_NOCOUNT
-   skips the add — the caller owns the mizu_zc_ref timing then (a binding
-   whose wrap can fail between map and count) and must complete it before
-   its consumer-done signal. */
 mizu_status mizu_shm_open_view_flags(mizu_shm **out, const char *name,
                                    uint32_t flags) {
   /* the name is wire-carried: the exact grammar gate keeps a "/../"

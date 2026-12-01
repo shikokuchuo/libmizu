@@ -1,13 +1,6 @@
 /* Integration tier: the pool across real processes. Children are forked
    copies of this binary re-joining by token (fresh handles — pool handles
-   do not survive fork); each child role ends in _exit. Scenarios: worker
-   kill -9 mid-task -> DIED result, and stop over the dead worker answers
-   MIZU_OK (the death watch's off-thread reap clears the slot during the
-   wait); a killed worker's orphaned deque drains through a surviving
-   peer; owner death -> worker exit (MIZU_EXIT_OWNER_GONE) + orphan
-   teardown; submitter death -> registry-slot reclaim; stop with live
-   workers through a collect_all round trip; the lame-duck linger;
-   a forked child abandoning handles whose death watches are armed.
+   do not survive fork); each child role ends in _exit.
    Compiles against the installed headers (mizu.h + mizu_ext.h — the bytes
    binding is ext-tier surface) with internal.h absent: the API's
    compile-time contract check.
@@ -131,7 +124,6 @@ static int zc_loan_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
   return 0;
 }
 
-/* Join + run; leave, linger if asked, and exit 0 on the expected reason. */
 static void run_worker(uint32_t slot, mizu_worker_exit expect, int linger) {
   mizu_binding b;
   child_binding(&b, 1);
@@ -152,7 +144,6 @@ static void run_worker(uint32_t slot, mizu_worker_exit expect, int linger) {
   _exit(0);
 }
 
-/* Join with the view-holding evaluator and run to shutdown or death. */
 static void run_worker_hold(uint32_t slot) {
   mizu_binding b;
   child_binding(&b, 1);
@@ -361,7 +352,6 @@ static void test_orphan_deque_drain(void) {
   go_pipe[0] = go_pipe[1] = -1;
   assert(wait_signalled(w0) == SIGKILL);
 
-  /* w1 steals and executes the four orphaned nested tasks */
   mizu_rs_row rows[16];
   int done = 0;
   for (int i = 0; i < 2000 && !done; i++) {
@@ -446,7 +436,7 @@ static void test_owner_death(void) {
 static void test_submitter_death(void) {
   mizu_pool *ctrl = make_pool(1, 2);
   pid_t s = spawn(ROLE_SUB_CANCEL, 0);
-  assert(wait_exit(s) == 0);   /* dead with a cancelled task queued */
+  assert(wait_exit(s) == 0);
 
   child_expect = MIZU_EXIT_SHUTDOWN;
   child_linger = 0;
@@ -454,7 +444,6 @@ static void test_submitter_death(void) {
   uint32_t slot0 = 0;
   assert(mizu_pool_ready_wait(ctrl, &slot0, 1, 5000) == MIZU_OK);
 
-  /* the claim consumes the CANCEL and reaps the dead submitter */
   int freed = 0;
   for (int i = 0; i < 2000 && !freed; i++) {
     mizu_pool_info st = { .size = sizeof(mizu_pool_info) };
@@ -464,7 +453,7 @@ static void test_submitter_death(void) {
   }
   assert(freed);
 
-  pid_t s2 = spawn(ROLE_SUB_ECHO, 0);   /* the reclaimed slot serves */
+  pid_t s2 = spawn(ROLE_SUB_ECHO, 0);
   assert(wait_exit(s2) == 0);
 
   assert(mizu_pool_stop(ctrl, 5000) == MIZU_OK);
@@ -544,7 +533,7 @@ static void test_lame_duck(void) {
   assert(((unsigned char *) b->data)[99999] == (unsigned char) (99999 * 31u));
   mizu_bytes_free(b);
 
-  assert(wait_exit(w) == 0);   /* the linger ended once the slot freed */
+  assert(wait_exit(w) == 0);
   assert(mizu_pool_stop(ctrl, 5000) == MIZU_OK);
   mizu_pool_destroy(ctrl);
   puts("ok lame_duck");
@@ -607,9 +596,7 @@ static void test_abandon_watches(void) {
   child_linger = 0;
   pid_t w = spawn(ROLE_WORKER, 0);
   uint32_t slot0 = 0;
-  assert(mizu_pool_ready_wait(ctrl, &slot0, 1, 5000) == MIZU_OK);   /* arms
-                                                                      the
-                                                                      watch */
+  assert(mizu_pool_ready_wait(ctrl, &slot0, 1, 5000) == MIZU_OK);
 
   fflush(stdout);
   pid_t a = fork();
@@ -743,7 +730,7 @@ static void test_idle_death_force(void) {
   mizu_task t2;
   assert(mizu_pool_submit(ctrl, &small, &t2, 1000) == MIZU_OK);   /* drains */
   assert(mizu_pool_dump_get(ctrl, &d) == MIZU_OK);
-  assert(d.ledger_entries == 0 && d.fl_entries == 1);   /* force-reclaimed */
+  assert(d.ledger_entries == 0 && d.fl_entries == 1);
   assert(mizu_pool_cancel(ctrl, &t2) == 1);
   assert(mizu_pool_stop(ctrl, 5000) == MIZU_OK);
   mizu_pool_destroy(ctrl);

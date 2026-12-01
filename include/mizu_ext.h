@@ -84,11 +84,11 @@ extern "C" {
 
 #define MIZU_ALIGN64(x) (((x) + 63) & ~(size_t) 63)
 
-/** Staging-policy floors for a binding's stage_fn (not used by the
-   core): SHM_VEC escalates only past max(inline budget, MIZU_ZC_FLOOR);
-   the channel's raw floor is higher (the arena copy has no region
-   machinery to amortize) and lifts entirely under the churn signal.
-   Bindings pick their own. */
+/** Staging-policy floors for a binding's stage_fn (the core applies them
+   in mizu_stage_raw): SHM_VEC escalates only past max(inline budget,
+   MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has
+   no region machinery to amortize) and lifts entirely under the churn
+   signal. Bindings pick their own. */
 #define MIZU_ZC_FLOOR     ((size_t) 32768)
 #define MIZU_ZC_FLOOR_RAW ((size_t) (256 << 10))
 
@@ -1400,8 +1400,6 @@ MIZU_EXT_INLINE uint64_t mizu_ext_na_apply_impl(int type, void *dst,
   return nulls;
 }
 
-/* The one definition behind mizu_timeout_ms's two forms (documented
-   there): the exported symbol and the inline cannot drift apart. */
 MIZU_EXT_INLINE double mizu_ext_timeout_ms_impl(double seconds) {
   if (!isfinite(seconds)) return -1;
   if (seconds <= 0) return 0;
@@ -2098,7 +2096,7 @@ MIZU_EXT_INLINE int mizu_ix_tag_of(int wire_type) {
   return mizu_ext_ix_tag_of_impl(wire_type);
 }
 /** The reserved attribute keys: every MIZU_IX_ATTR_* key (the whitelist
-   vocabulary) plus "tsp": 1 when the (key, len) span names one, 0
+   vocabulary and "tsp"): 1 when the (key, len) span names one, 0
    otherwise. An extended frame dict's extra keys must all pass here:
    the whitelist keys would shadow the canonical pairs, and "tsp" is a
    key R validates at apply (a bad one longjmps mid-read). */
@@ -2509,7 +2507,7 @@ MIZU_API void mizu_arrow_col_info(const mizu_arrow *, int64_t col,
 MIZU_API size_t mizu_arrow_col_body(const mizu_arrow *, int64_t col,
                                     uint8_t *dst, mizu_arrow_warn *warn);
 
-/** One column's attribute dict as a bare 0x0d dict value (the §3.5 blob
+/** One column's attribute dict as a bare 0x0d dict value (the attribute blob
    without its stream header, which a binding splices into its own 'I'
    attr form). Returns the byte count; dst NULL sizes. 0 for a plain column
    (CVT, STR): the by-value tiers carry no attribute dict on them, and

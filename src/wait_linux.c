@@ -72,9 +72,8 @@ void mizu_unpark(mizu_parker *pk) {
 
 void mizu_unpark_all(mizu_parker *pk) {
   atomic_fetch_add_explicit(pk->epoch, 1, memory_order_release);
-  /* the split-waiter submitter case (mizu_unpark_all's contract —
-     wait_macos.c's comment has the full form): a futex wake-all costs the
-     same as wake-one with one sleeper, but the forms stay uniform across
+  /* the split-waiter submitter case: a futex wake-all costs the same as
+     wake-one with one sleeper, but the forms stay uniform across
      platforms */
   syscall(SYS_futex, (uint32_t *) pk->epoch, FUTEX_WAKE, INT_MAX, NULL, NULL,
           0);

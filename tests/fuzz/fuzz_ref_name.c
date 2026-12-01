@@ -14,8 +14,7 @@
 
 #include "internal.h"
 
-static mizu_handle h;         /* bare stack handle: the open cache is all
-                                this needs (test_spill.c's pattern) */
+static mizu_handle h;         /* the open cache is all this needs */
 static mizu_shm *known;       /* the harness's own region (its mapping is
                                 separate from the cache's borrowed one) */
 static char known_name[MIZU_NAME_MAX];

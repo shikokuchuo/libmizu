@@ -99,8 +99,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     const int64_t null_count =
       (nc & 3) == 0 ? -1 : (nc & 3) == 1 ? 0 : (nc & 3) == 2 ? 1 : n + 1;
     /* the slot layout: [0,64) the data buffer, [64,72) the bitmap,
-       [128,192) the offsets array, [256,400) the levels/views, [384,392)
-       the view sizes entry */
+       [128,200) the offsets array (a dictionary's levels), [256,384) the
+       views (a dictionary's level offsets), [384,392) the view sizes
+       entry */
     uint8_t *col_data = slot;
     uint8_t *bm = slot + 64;
     for (size_t k = 0; k < 64; k++)

@@ -242,7 +242,6 @@ int main(void) {
   assert(MIZU_CE_NATIVE == 0 && MIZU_CE_UTF8 == 1 && MIZU_CE_LATIN1 == 2 &&
          MIZU_CE_BYTES == 3);
 
-  /* mizu_binding_init zeroes and size-stamps. */
   mizu_binding b;
   memset(&b, 0xff, sizeof b);
   mizu_binding_init(&b);
@@ -271,7 +270,7 @@ int main(void) {
      tests/unit/test_wire.c; here a smoke pass proves the two forms). */
   assert(mizu_timeout_ms(1.5) == 1500.0);
   assert(mizu_timeout_ms(NAN) == -1 && mizu_timeout_ms(-1) == 0);
-  assert(mizu_timeout_ms(1e306) == -1);  /* overflow reports indefinite */
+  assert(mizu_timeout_ms(1e306) == -1);
   unsigned char na8[8];
   mizu_store_na_real(na8);
   uint64_t na_bits;
@@ -325,8 +324,6 @@ int main(void) {
          it.u64[0] == 2);
   assert(mizu_ix_end(&cur) == MIZU_OK);
 
-  /* The ref emit helper, in either mode: the counting form and the
-     writing form agree, and the cursor reads back the identifier span. */
   off = mizu_ix_put_header(ixb);
   off += mizu_ix_put_ref(ixb + off, "mizu_ab", 8);
   assert(mizu_ix_put_header(NULL) + mizu_ix_put_ref(NULL, "mizu_ab", 8) ==
@@ -384,8 +381,6 @@ int main(void) {
     assert(mizu_ix_end(&cur) == MIZU_OK);
   }
 
-  /* The task decode shim: accept row, then the reject texts through the
-     TLS slot. */
   {
     unsigned char tb[64];
     size_t tn = mizu_ix_put_header(tb);
@@ -413,15 +408,13 @@ int main(void) {
     assert(strstr(mizu_last_error_message(),
                   "unsupported task kind 0x02") != NULL);
 
-    /* a non-task first item and a wrong field shape take the shim's
-       malformed texts */
+    /* a non-task first item takes the shim's malformed text */
     tn = mizu_ix_put_header(tb);
     tn += mizu_ix_put_nil(tb + tn);
     assert(mizu_ixt_open(&cur, tb, tn, &it, 1) == MIZU_ERR);
     assert(strstr(mizu_last_error_message(), "no task tag") != NULL);
   }
 
-  /* A taste of the stable tier: the proof links both headers' surface. */
   assert(mizu_version() != NULL);
   assert(mizu_now() > 0.0);
   assert(mizu_self_pid() > 0);

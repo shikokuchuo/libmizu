@@ -186,7 +186,6 @@ static void run_submitter(void) {
     }
   }
 
-  /* drain: every outstanding task completes and verifies */
   if (w.n != 0) {
     void **vals = calloc(w.n, sizeof(void *));
     size_t err = 0;

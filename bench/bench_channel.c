@@ -34,7 +34,7 @@ static void *echo_main(void *arg) {
     mizu_status st = mizu_channel_recv(peer, &obj, 50);
     if (st == MIZU_OK) {
       mizu_status st2 = mizu_channel_send(peer, obj);
-      while (st2 == MIZU_FULL && !stop_flag)      /* ring full: retry */
+      while (st2 == MIZU_FULL && !stop_flag)
         st2 = mizu_channel_send(peer, obj);
       mizu_bytes_free(obj);
     }
@@ -60,7 +60,6 @@ static int cmp_double(const void *a, const void *b) {
   return (d > 0) - (d < 0);
 }
 
-/* median of the recorded per-iteration samples */
 static double median(double *s, size_t n) {
   qsort(s, n, sizeof(double), cmp_double);
   return s[n / 2];
@@ -87,7 +86,6 @@ static void channel_end(void) {
   mizu_channel_destroy(peer);
 }
 
-/* Round-trip latency at one payload size: send, wait the echo. */
 static void bench_roundtrip(const char *name, size_t len, size_t n) {
   uint8_t *buf = malloc(len != 0 ? len : 1);
   memset(buf, 0x5A, len);
@@ -135,7 +133,7 @@ static void bench_batch(void) {
     if (mizu_channel_send_batch(host, objs, BATCH, &acc) != MIZU_OK) exit(1);
     sent += (int) acc;
   }
-  while (drained < (uint64_t) TOTAL) {           /* the peer drains */
+  while (drained < (uint64_t) TOTAL) {
     if (mizu_now() - t0 > 60) exit(1);
   }
   double dt = mizu_now() - t0;
@@ -150,7 +148,6 @@ struct parker_arg {
   _Atomic uint64_t *wake_at;
 };
 
-/* the parker thread parks on the epoch until woken, then acks */
 static void *park_main(void *arg) {
   struct parker_arg *a = arg;
   while (!stop_flag) {
@@ -193,7 +190,6 @@ static void bench_parker(void) {
   free(samples);
 }
 
-/* Spill free-list recycle vs fresh region create, 1 MiB class. */
 static void bench_spill(void) {
   enum { FRESH_N = 300, RECYCLE_N = 100000 };
   double t0 = mizu_now();

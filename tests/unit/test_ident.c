@@ -35,7 +35,6 @@ static void channel_tests(void) {
   bh.ident = IDENT_FANCY;
   bp.ident = MIZU_IDENT(MIZU_LANG_R, MIZU_CAP_MIZS | MIZU_CAP_MIZL);
 
-  /* a zero language byte is rejected at create and attach */
   mizu_binding b0;
   mizu_binding_bytes(&b0);
   b0.ident = 0;
@@ -78,7 +77,6 @@ static void pool_tests(void) {
   opts.result_slots = 8;
   opts.slot_size = 512;
 
-  /* a zero language byte is rejected at create, attach and join */
   mizu_binding b, b0;
   mizu_binding_bytes(&b);
   mizu_binding_bytes(&b0);
@@ -92,7 +90,6 @@ static void pool_tests(void) {
   assert(mizu_pool_attach(&x, token, &b0) == MIZU_ERR && x == NULL);
   assert(mizu_pool_worker_join(&x, token, 0, &b0) == MIZU_ERR && x == NULL);
 
-  /* a never-joined pool reads 0, on the creator and a submitter alike */
   mizu_pool *sub = NULL;
   assert(mizu_pool_attach(&sub, token, &b) == MIZU_OK);
   assert(mizu_pool_worker_ident(p) == 0);

@@ -84,7 +84,6 @@ STAMP="libmizu $VERSION ($SHA)"
   done
 } > "$OUT/mizu.c"
 
-# mizu.h / mizu_ext.h are include/ verbatim under the banner.
 for h in mizu.h mizu_ext.h; do
   if [ "$h" = mizu.h ]; then desc="the libmizu public API"; else desc="the libmizu binding-author API (the unstable tier)"; fi
   {

@@ -1,7 +1,4 @@
-/* The magic + version preamble and its validator. Host-written before
-   spawn, immutable thereafter; the peer validates before touching any
-   shared atomic, so a mismatch or corrupt region fails before the ring
-   protocol engages. */
+/* The magic + version preamble and its validator. */
 
 /* _GNU_SOURCE: glibc hides O_CLOEXEC, MAP_POPULATE, pidfd_open, ...
    under strict -std=c11; define before any system header. */
@@ -61,9 +58,6 @@ const char *mizu_preamble_validate(const void *region, size_t region_size,
   return NULL;
 }
 
-/* The join token is the region name past the namespace prefix:
-   "<pid hex>_<counter hex>". Validate the charset before it is
-   snprintf'd into a shm name — NULL and empty are malformed. */
 int mizu_token_valid(const char *token) {
   if (token == NULL || *token == '\0') return 0;
   for (const char *q = token; *q != '\0'; q++)
@@ -95,8 +89,6 @@ int mizu_name_valid(const char *name) {
   return 1;
 }
 
-/* token -> region name: "<prefix><token>", bounded. The channel/pool
-   attach paths' shared prologue; TLS-recorded on either failure. */
 int mizu_name_from_token(const char *token, char *name, size_t cap) {
   if (!mizu_token_valid(token)) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER, "malformed region-name suffix");
@@ -110,8 +102,6 @@ int mizu_name_from_token(const char *token, char *name, size_t cap) {
   return 0;
 }
 
-/* The inverse: the join token is the region name past the prefix.
-   TLS-recorded on truncation. */
 mizu_status mizu_token_from_name(const char *name, char *buf, size_t cap) {
   const char *suffix = name + strlen(MIZU_PREFIX_LITERAL);
   int n = snprintf(buf, cap, "%s", suffix);

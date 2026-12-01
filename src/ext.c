@@ -1,11 +1,7 @@
 /* ext.c — the exported (extern) half of mizu_ext.h's dual-form accessors.
 
-   C TUs (core and binding alike) inline their own copy from the header;
-   FFI consumers bind these symbols. MIZU_EXT_NO_INLINES keeps the
-   header's static inlines out of this TU: internal and external linkage
-   of one name cannot coexist in a TU. The bodies are the same offset
-   math over the same macros — the macros, not the bodies, are the one
-   definition.
+   The bodies are the same offset math over the same macros — the macros,
+   not the bodies, are the one definition.
 
    The amalgamation excludes this file: folding it into the single mizu.c
    TU would redefine the inlines it already carries. FFI consumers of

@@ -129,8 +129,9 @@ src/%.o: src/%.c include/mizu.h include/mizu_ext.h src/internal.h
 # children), soak (minutes-long contention runs; nightly). Integration
 # tests compile against the installed headers (mizu.h + mizu_ext.h) only
 # (-Isrc filtered out) — the API's compile-time contract check; unit
-# tests may include internal.h. Every tier carries CFLAGS/LDFLAGS, so the
-# sanitizer and coverage builds link the instrumented static lib.
+# tests may include internal.h. Every tier carries CFLAGS (integration
+# also LDFLAGS), so the sanitizer and coverage builds link the
+# instrumented static lib.
 tests/unit/%: tests/unit/%.c $(STATIC)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $< $(STATIC) $(LDLIBS)
 
@@ -141,8 +142,7 @@ tests/integration/%: tests/integration/%.c $(STATIC)
 # The ext-tier contract proof: references every mizu_ext.h symbol with
 # internal.h absent from the include path (-Isrc filtered out), probing
 # the exported dual-form symbols (EXT_PROBE_EXPORTS) against the static
-# lib. Carries CFLAGS/LDFLAGS like the other tiers — the sanitizer legs
-# link the instrumented static lib.
+# lib.
 tests/ext_surface: tests/ext_surface.c $(STATIC)
 	$(CC) $(filter-out -Isrc,$(CPPFLAGS)) $(CFLAGS) $(LDFLAGS) \
 	  -DEXT_PROBE_EXPORTS -o $@ $< $(STATIC) $(LDLIBS)
@@ -158,8 +158,7 @@ test-unit: $(TEST_UNIT_BIN)
 test-integration: $(TEST_INT_BIN)
 	@for t in $(TEST_INT_BIN); do echo "== $$t"; ./$$t || exit 1; done
 
-# Soak: minutes-long contention runs (nightly, not per-PR). Duration in
-# seconds per binary; MIZU_SOAK_SECONDS overrides.
+# Duration in seconds per binary; MIZU_SOAK_SECONDS overrides.
 SOAK_SECONDS ?= 120
 
 tests/soak/%: tests/soak/%.c $(STATIC)

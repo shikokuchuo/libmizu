@@ -1,10 +1,9 @@
-/* Unit tier: mizu_stage_raw — the raw-tier staging reservation, extracted
-   from the mizu/pymizu bindings. Pins the policy table against golden
-   (hdr, payload) vectors captured from both bindings pre-extraction
-   (2026-09-13, macOS; region names there were 18 bytes — name-length-
-   dependent expectations derive from the live handle instead). The churn
-   rows force the handle flag directly (it raises on Linux only).
-   Assert-based; run via `make test`. */
+/* Unit tier: mizu_stage_raw — the raw-tier staging reservation. Pins the
+   policy table against golden (hdr, payload) vectors captured from both
+   bindings pre-extraction (macOS; region names there were 18 bytes —
+   name-length-dependent expectations derive from the live handle
+   instead). The churn rows force the handle flag directly (it raises on
+   Linux only). Assert-based; run via `make test`. */
 
 #include <assert.h>
 #include <stdio.h>
@@ -75,7 +74,6 @@ static mizu_channel *chan_pair(mizu_binding *b, uint32_t slot_size,
   return host;
 }
 
-/* Open the named spill region read-only and check the staged bytes. */
 static void check_region(const char *name, uint32_t name_len,
                          const raw_obj *o, int shm_vec) {
   char buf[MIZU_NAME_MAX];
@@ -102,7 +100,6 @@ static void check_region(const char *name, uint32_t name_len,
   mizu_shm_close(shm, 0);
 }
 
-/* One channel row: stage o through a fresh pair and assert the frame. */
 static void chan_row(uint32_t slot_size, uint64_t arena, int churn,
                      raw_obj *o, uint32_t kind, int shm_vec) {
   mizu_binding b;
@@ -205,9 +202,9 @@ int main(void) {
   for (size_t i = 0; i < (size_t) (1 << 20); i++)
     data[i] = (uint8_t) (i * 31 + 7);
 
-  /* Golden rows: captured from mizu + pymizu 2026-09-13. Channel, slot 256
-     (inline 240), arena 4 MB: the arena wins below MIZU_ZC_FLOOR_RAW
-     (256 KiB) even past the zc floor; SHM_VEC only past it. */
+  /* Channel, slot 256 (inline 240), arena 4 MB: the arena wins below
+     MIZU_ZC_FLOOR_RAW (256 KiB) even past the zc floor; SHM_VEC only past
+     it. */
   const struct { uint64_t n; int type; } rows[] = {
     {0, MIZU_TYPE_RAW}, {8, MIZU_TYPE_REAL}, {240, MIZU_TYPE_REAL},
     {248, MIZU_TYPE_REAL}, {1024, MIZU_TYPE_LGL}, {4096, MIZU_TYPE_CPLX},

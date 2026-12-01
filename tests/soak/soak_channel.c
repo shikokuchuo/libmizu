@@ -129,8 +129,6 @@ static int recv_round(mizu_channel *c, struct traffic *t, long timeout_ms) {
   return n != 0;
 }
 
-/* The whole lifecycle: traffic until the deadline, then the DONE
-   handshake, then the close rendezvous. */
 static void run_traffic(mizu_channel *c, double seconds, struct traffic *t) {
   uint8_t *buf = malloc(MAX_PAYLOAD);
   assert(buf != NULL);
@@ -154,7 +152,6 @@ static void run_traffic(mizu_channel *c, double seconds, struct traffic *t) {
     recv_round(c, t, 100);
   }
 
-  /* drain until the peer's DONE: every earlier message verified */
   while (!t->done) recv_round(c, t, 1000);
   assert(t->received == t->peer_sent);
 
@@ -191,7 +188,7 @@ int main(void) {
   pid_t pid = fork();
   assert(pid >= 0);
 
-  if (pid == 0) {                       /* child: the peer */
+  if (pid == 0) {
     rng_state = 0x9E3779B97F4A7C15ULL;
     mizu_channel *peer = NULL;
     assert(mizu_channel_attach(&peer, token, &b) == MIZU_OK);

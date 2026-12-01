@@ -161,8 +161,6 @@ mizu_notify_watch *mizu_notify_watch_start(intptr_t ep_handle,
 }
 
 void mizu_notify_watch_stop(mizu_notify_watch *w) {
-  /* blocking unregister, as the death watch's: returns only after any
-     in-flight callback has completed */
   if (w->wait != NULL) UnregisterWaitEx(w->wait, INVALID_HANDLE_VALUE);
   free(w);
 }

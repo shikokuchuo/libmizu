@@ -1,14 +1,3 @@
-/* Notify endpoints: the named, pollable wake object an armed consumer
-   owns and the publisher signals at its publish checkpoint. POSIX is a
-   bound AF_UNIX datagram socket under the liveness dir (/dev/shm on
-   Linux, so the endpoint shares the regions' visibility scope exactly —
-   no network-namespace precondition; a path past the sun_path budget is
-   the arm's recorded failure); Windows is an auto-reset named event
-   (SetEvent while signaled coalesces, the wait consumes it —
-   edge-triggered for free). The watch registration itself rides the
-   death-listener machinery in the three wait_*.c. The contract is the
-   ext-tier comment block on mizu_channel_notify_arm. */
-
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -34,9 +23,6 @@ struct mizu_notify_tx_s {
   socklen_t addrlen;
 };
 
-/* The endpoint address for (livedir, region, tag). Both sides derive it
-   from the region name and the recorded livedir — never resolved
-   independently. */
 static int notify_addr(const char *livedir, const char *region,
                        const char *tag, struct sockaddr_un *sa,
                        socklen_t *len, const char **err) {
@@ -121,9 +107,6 @@ void mizu_notify_ep_close(mizu_notify_ep *ep, int unlink_path) {
   free(ep);
 }
 
-/* Survivor cleanup for a dead holder's endpoint: the owner unlinks at
-   close, but a hard kill runs no close — the survivor drops the path
-   (bind's unlink-before-bind already absorbs a same-name re-create). */
 void mizu_notify_ep_unlink(const char *livedir, const char *region,
                            const char *tag) {
   struct sockaddr_un sa;

@@ -31,6 +31,8 @@ static mizu_binding bytesb;
 static int exec_mode = 0;  /* 0 echo, 1 strand (no publish), 2 infra fail,
                               3 abandon (eval_mark + longjmp), 4 ERR inline,
                               5 ERR tiered, 6 cancel self mid-exec,
+                              7 publish stage fail, 8 ERR past the inline
+                              budget, 9 ERR tiered stage fail,
                               10 ERR empty envelope */
 static int err_read = 0;   /* read_fn returns the ERR envelope's bytes */
 static int fail_read = 0;  /* read_fn fails the "rf" payload (no CONSUME) */
@@ -41,7 +43,7 @@ static void array_sink(void *ctx, size_t i, void *obj) {
 }
 static _Atomic int exec_calls = 0;   /* threaded storms count from two threads */
 static jmp_buf abandon_jmp;
-static mizu_pool *ctrl, *wk, *wk2, *sub;   /* defined with the harness */
+static mizu_pool *ctrl, *wk, *wk2, *sub;
 static mizu_task cur_task;                 /* exec mode 6's cancel target */
 
 /* Resolve a task frame's bytes: INLINE/NIL directly, SHM_RAW through the
@@ -310,7 +312,7 @@ static void test_round_trip(void) {
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(mizu_pool_task_state(ctrl, &t) == MIZU_RS_OK);
   collect_bytes(ctrl, &t, "hello", 5);
-  assert(mizu_pool_task_state(ctrl, &t) == MIZU_RS_FREE);   /* collected */
+  assert(mizu_pool_task_state(ctrl, &t) == MIZU_RS_FREE);
 
   mizu_task t2 = submit_bytes(ctrl, NULL, 0);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
@@ -358,10 +360,10 @@ static void test_submit_sweep_churn(void) {
   mizu_zc_ref(z);
   mizu_keeper_release(h, tab, 0);      /* lent: rc 1 on the ledger */
   mizu_zc_unref(z);                    /* views gone: reclaimable */
-  h->fl.lent_bytes = MIZU_ZC_LENT_BUDGET + z->size;   /* past the budget */
+  h->fl.lent_bytes = MIZU_ZC_LENT_BUDGET + z->size;
   h->fl.churn = 1;
   mizu_task t = submit_bytes(ctrl, "x", 1);
-  assert(h->fl.churn == 0);            /* the submit-side sweep lifted it */
+  assert(h->fl.churn == 0);
   assert(h->fl.led_n == 0 && h->fl.n == 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &t, "x", 1);
@@ -411,9 +413,9 @@ static void test_exhaustion(void) {
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &a, "a", 1);
   assert(mizu_pool_submit(ctrl, &c, &tc, 1000) == MIZU_OK);
-  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* b */
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &b, "b", 1);
-  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* c */
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &tc, "c", 1);
   pool_end();
   puts("ok exhaustion");
@@ -435,13 +437,13 @@ static void test_cancel(void) {
   assert(strcmp(mizu_pool_error(ctrl), "task cancelled or pool stopped") == 0);
 
   exec_calls = 0;
-  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* claims, skips */
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(exec_calls == 0);
 
   mizu_task t2 = submit_bytes(ctrl, "y", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(mizu_pool_cancel(ctrl, &t2) == 0);   /* too late: completed */
-  assert(mizu_pool_task_state(ctrl, &t2) == MIZU_RS_OK);  /* left collectible */
+  assert(mizu_pool_task_state(ctrl, &t2) == MIZU_RS_OK);
   collect_bytes(ctrl, &t2, "y", 1);
 
   /* the finalizer release: a terminal, uncollected slot is freed (0 —
@@ -516,7 +518,7 @@ static void test_stop(void) {
   mizu_pool *late;
   assert(mizu_pool_attach(&late, token, &b) == MIZU_ERR);
 
-  assert(mizu_pool_stop(ctrl, 0) == MIZU_OK);   /* no-op */
+  assert(mizu_pool_stop(ctrl, 0) == MIZU_OK);
   mizu_pool_destroy(sub);
   sub = NULL;
   mizu_pool_destroy(wk);
@@ -574,9 +576,9 @@ static void test_steal(void) {
   pool_pair(2, 2, 8, 64, 64, 64, 512);
   mizu_bytes b = { (void *) "nested", 6 };
   mizu_task t;
-  assert(mizu_pool_submit(wk, &b, &t, 0) == MIZU_OK);   /* onto wk's deque */
+  assert(mizu_pool_submit(wk, &b, &t, 0) == MIZU_OK);
   exec_calls = 0;
-  assert(mizu_pool_step(wk2, 0) == MIZU_STEP_TASK);     /* stolen by wk2 */
+  assert(mizu_pool_step(wk2, 0) == MIZU_STEP_TASK);
   assert(exec_calls == 1);
   collect_bytes(wk, &t, "nested", 6);   /* nested tasks collect on wk */
   pool_end();
@@ -589,10 +591,10 @@ static void test_nested(void) {
   pool_pair(1, 1, 8, 64, 2, 64, 512);   /* per_worker_cap = 2 */
   mizu_bytes b = { (void *) "n", 1 };
   mizu_task t1, t2, t3;
-  assert(mizu_pool_submit(wk, &b, &t1, 0) == MIZU_OK);   /* deque: 1 */
+  assert(mizu_pool_submit(wk, &b, &t1, 0) == MIZU_OK);
   assert(mizu_pool_submit(wk, &b, &t2, 0) == MIZU_OK);   /* deque: 2 (full) */
   exec_calls = 0;
-  assert(mizu_pool_submit(wk, &b, &t3, 0) == MIZU_OK);   /* inline execute */
+  assert(mizu_pool_submit(wk, &b, &t3, 0) == MIZU_OK);
   assert(exec_calls == 1);
   collect_bytes(wk, &t3, "n", 1);   /* already published */
   collect_bytes(wk, &t1, "n", 1);   /* help pops + runs both queued */
@@ -763,7 +765,7 @@ static void test_unwind(void) {
 
   exec_mode = 0;
   mizu_task t2 = submit_bytes(ctrl, "ok", 2);
-  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* healed */
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &t2, "ok", 2);
   pool_end();
   puts("ok unwind");
@@ -791,7 +793,7 @@ static void test_retire_lame_duck(void) {
   assert(strcmp(mizu_pool_error(wk), "worker has left the pool") == 0);
   assert(mizu_pool_help_once(wk) == -1);
   assert(mizu_pool_deque_pull(wk, 1) == -1);
-  assert(mizu_pool_lame_duck(wk) == 0);    /* still anchoring */
+  assert(mizu_pool_lame_duck(wk) == 0);
   collect_bytes(ctrl, &t, big, n);        /* frees the slot */
   assert(mizu_pool_lame_duck(wk) == 1);    /* swept + released */
   mizu_pool_destroy(wk);
@@ -808,10 +810,10 @@ static void test_retire_lame_duck(void) {
 static void test_lame_duck_role_guard(void) {
   pool_pair(1, 1, 8, 64, 64, 64, 512);
   assert(mizu_pool_lame_duck(ctrl) == 1);
-  mizu_task t = submit_bytes(ctrl, "ok", 2);   /* still live, not released */
+  mizu_task t = submit_bytes(ctrl, "ok", 2);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &t, "ok", 2);
-  pool_end();                                  /* destroy unlinks as ever */
+  pool_end();
   puts("ok lame_duck_role_guard");
 }
 
@@ -850,10 +852,10 @@ static void test_orphan_finalize(void) {
   pool_pair(1, 1, 8, 64, 64, 64, 512);
   mizu_bytes b = { (void *) "q", 1 };
   mizu_task t1, t2;
-  assert(mizu_pool_submit(ctrl, &b, &t1, 0) == MIZU_OK);   /* injection */
+  assert(mizu_pool_submit(ctrl, &b, &t1, 0) == MIZU_OK);
   assert(mizu_pool_submit(ctrl, &b, &t2, 0) == MIZU_OK);
   assert(mizu_pool_deque_pull(wk, 2) == 2);   /* wk's deque, unclaimed */
-  assert(mizu_pool_leave(wk) == MIZU_OK);   /* the last live worker */
+  assert(mizu_pool_leave(wk) == MIZU_OK);
 
   assert(mizu_pool_task_state(ctrl, &t1) == MIZU_RS_DIED);
   assert(mizu_pool_task_state(ctrl, &t2) == MIZU_RS_DIED);
@@ -902,7 +904,7 @@ static void test_probe_streak(void) {
   mizu_wk_slot *w1 = (mizu_wk_slot *) (base + 128) + 1;
   mizu_entry_hdr *eh = (mizu_entry_hdr *) (base + w1->deque_buf_off);
   eh->rs_index = UINT32_MAX;
-  mizu_pool_destroy(wk2);   /* no leave: exactly a crash */
+  mizu_pool_destroy(wk2);
   wk2 = NULL;
 
   mizu_pool_info ps = { .size = sizeof(mizu_pool_info) };
@@ -955,12 +957,12 @@ static void test_sub_slot_recycle(void) {
   mizu_pool_destroy(s);
 
   mizu_pool *s2;
-  assert(mizu_pool_attach(&s2, token, &b) == MIZU_OK);   /* probe + reap */
+  assert(mizu_pool_attach(&s2, token, &b) == MIZU_OK);
   mizu_task t = submit_bytes(s2, "alive", 5);
   exec_calls = 0;
-  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* skips the cancelled */
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(exec_calls == 0);
-  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* runs "alive" */
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(exec_calls == 1);
   collect_bytes(s2, &t, "alive", 5);
   mizu_pool_destroy(s2);
@@ -983,8 +985,6 @@ static void test_step_idle(void) {
   puts("ok step_idle");
 }
 
-/* Startup rendezvous: joined slots answer MIZU_OK, unjoined MIZU_TIMEOUT,
-   out-of-range MIZU_ERR. */
 static void test_ready_wait(void) {
   pool_pair(2, 1, 8, 64, 64, 64, 512);   /* slot 0 joined, slot 1 not */
   uint32_t slot0 = 0, slot1 = 1, slot9 = 9;
@@ -1065,7 +1065,7 @@ static void test_worker_run_exits(void) {
    MIZU_OK there), then the teardown sweep reaps the slot. */
 static void test_stop_reaps_dead_worker(void) {
   pool_pair(1, 1, 8, 64, 64, 64, 512);
-  mizu_pool_destroy(wk);   /* simulated crash before any leave */
+  mizu_pool_destroy(wk);
   wk = NULL;
   assert(mizu_pool_stop(ctrl, 30) == MIZU_TIMEOUT);
   mizu_pool_destroy(ctrl);
@@ -1087,7 +1087,7 @@ static void test_collect_any(void) {
   void *obj = NULL;
   assert(mizu_pool_collect_any(ctrl, ts, 3, &idx, &obj, 0) == MIZU_TIMEOUT);
   assert(obj == NULL);
-  assert(mizu_pool_task_state(ctrl, &t1) == MIZU_RS_PENDING);   /* unconsumed */
+  assert(mizu_pool_task_state(ctrl, &t1) == MIZU_RS_PENDING);
 
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* two terminal: a tie */
@@ -1131,7 +1131,7 @@ static void test_collect_all(void) {
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
-  err_read = 1;   /* read the ERR envelope's bytes as the value */
+  err_read = 1;
   assert(mizu_pool_collect_all(ctrl, ts, 3, vals, &err, &consumed, 1000) ==
          MIZU_OK);
   err_read = 0;
@@ -1141,8 +1141,8 @@ static void test_collect_all(void) {
   mizu_bytes *b = vals[1];
   assert(b->len == 5 && memcmp(b->data, "boom", 4) == 0);
   mizu_bytes_free(b);
-  collect_bytes(ctrl, &t1, "a", 1);   /* ahead of the error: still collectible */
-  collect_bytes(ctrl, &t3, "c", 1);   /* past the error: still collectible */
+  collect_bytes(ctrl, &t1, "a", 1);
+  collect_bytes(ctrl, &t3, "c", 1);
 
   mizu_task t4 = submit_bytes(ctrl, "d", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
@@ -1191,7 +1191,7 @@ static void test_collect_all(void) {
   mizu_bytes_free(ub);
   assert(uvals[1] == NULL && uvals[2] == NULL);
   collect_bytes(ctrl, &u2, "rf", 2);  /* the failing slot: retryable */
-  collect_bytes(ctrl, &u3, "ok", 2);  /* past the failure: collectible */
+  collect_bytes(ctrl, &u3, "ok", 2);
   pool_end();
   puts("ok collect_all");
 }
@@ -1214,7 +1214,6 @@ static void test_collect_terminal(void) {
   assert(count == 0 && fail == 99);
   for (int i = 0; i < 4; i++) assert(vals[i] == NULL);
 
-  /* n == 0 is a no-op */
   assert(mizu_pool_collect_terminal(ctrl, ts, 0, vals, &count, &fail) ==
          MIZU_OK);
   assert(count == 0);
@@ -1386,7 +1385,8 @@ static void test_map_support(void) {
 // The zc binding: bytes plus a spill-region zc loan past the inline budget ---
 
 static mizu_shm *zc_last;      /* the region the last zc stage retained */
-static int zc_mode = 0;        /* 0 echo, 1 strand (no publish), 2 lost */
+static int zc_mode = 0;        /* 0 echo, 1 strand (no publish), 2 lost,
+                                  3 cancel self mid-exec, then lost */
 
 static int zc_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
                     uint32_t inline_max, mizu_handle *h, void *ctx) {
@@ -1435,7 +1435,7 @@ static int zc_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
                    mizu_read_ctx *ctx) {
   (void) limit;
   (void) catching;
-  if (zc_mode == 1) return 0;              /* claim, never publish */
+  if (zc_mode == 1) return 0;
   if (zc_mode == 2) {                      /* the payload-vanished terminal */
     mizu_result_publish_lost(sink);
     return 0;
@@ -1534,7 +1534,7 @@ static void test_ledger_key_kinds(void) {
   assert(mizu_pool_submit(wk, &n, &tn, 0) == MIZU_OK);
   assert(mizu_pool_step(wk2, 0) == MIZU_STEP_TASK);   /* stolen, stranded */
   zc_mode = 0;
-  mizu_pool_destroy(wk2);                             /* crash */
+  mizu_pool_destroy(wk2);
   wk2 = NULL;
 
   /* wk's nested collect reaps worker 1 (backstop probe) and claims DIED */
@@ -1893,7 +1893,6 @@ static void test_create_validate(void) {
 /* The wire header validator: one crafted header, every reject branch. */
 static void test_hdr_validate(void) {
   pool_pair(1, 1, 8, 64, 64, 64, 512);
-  /* read the live header back through the region */
   char name[80];
   int nl = snprintf(name, sizeof(name), MIZU_PREFIX_LITERAL "%s", token);
   assert(nl > 0 && (size_t) nl < sizeof(name));
@@ -1994,8 +1993,6 @@ static void test_slot_geometry(void) {
                 "submitter slot geometry mismatch") != NULL);
   subs[0].rs_start = save_rs;
 
-  /* a FREE slot's stale fields are never checked: the claim rewrites
-     them and the handle works */
   subs[1].rs_start = 0xdead;
   subs[1].rs_count = 0xbeef;
   mizu_pool *sub2 = NULL;
@@ -2125,7 +2122,7 @@ static void test_join_errors(void) {
   assert(strstr(mizu_pool_error(ctrl), "is not live") != NULL);
 
   /* a dead worker's slot is LIVE: the join fail-fasts on the ghost */
-  mizu_pool_destroy(wk);   /* simulated crash */
+  mizu_pool_destroy(wk);
   wk = NULL;
   assert(mizu_pool_worker_join(&x, token, 0, &wb) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "not free") != NULL);
@@ -2183,9 +2180,9 @@ static void test_nested_no_exec(void) {
 
   mizu_bytes x = { (void *) "n", 1 };
   mizu_task t1, t2, t3;
-  assert(mizu_pool_submit(wk, &x, &t1, 0) == MIZU_OK);   /* deque: 1 */
+  assert(mizu_pool_submit(wk, &x, &t1, 0) == MIZU_OK);
   assert(mizu_pool_submit(wk, &x, &t2, 0) == MIZU_OK);   /* deque: 2 (full) */
-  assert(mizu_pool_submit(wk, &x, &t3, 0) == MIZU_ERR);  /* inline: no exec */
+  assert(mizu_pool_submit(wk, &x, &t3, 0) == MIZU_ERR);
   assert(strstr(mizu_pool_error(wk), "no evaluator") != NULL);
 
   /* help_once's claim executes through the same refuse */
@@ -2301,14 +2298,14 @@ static void test_vectored_collect(void) {
 
   /* a claimed-but-stranded task: the wake backstop probes the claimant,
      which is alive here — the wait times out anyway */
-  exec_mode = 1;   /* claim, never publish */
+  exec_mode = 1;
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   exec_mode = 0;
   assert(mizu_pool_collect_any(ctrl, ts, 2, &idx, &obj, 60) ==
          MIZU_TIMEOUT);
   /* with the claimant dead the same probe reaps it: DIED, reported by
      position, the other handle collectible */
-  mizu_pool_destroy(wk);   /* simulated crash */
+  mizu_pool_destroy(wk);
   wk = NULL;
   /* 250 ms: the wake backstop probes on the first park expiry */
   assert(mizu_pool_collect_any(ctrl, ts, 2, &idx, &obj, 250) == MIZU_ERR);
@@ -2390,7 +2387,7 @@ static void test_collect_all_errors(void) {
   assert(mizu_pool_collect_all(ctrl, ts2, 2, vals, &err, &consumed,
                                1000) == MIZU_ERR);
   assert(err == 0 && consumed == 0);
-  collect_bytes(ctrl, &t4, "z", 1);    /* t4 stayed collectible */
+  collect_bytes(ctrl, &t4, "z", 1);
   pool_end();
   puts("ok collect_all_errors");
 }
@@ -2525,7 +2522,7 @@ static void test_batch_nested(void) {
   mizu_task r1 = submit_bytes(ctrl, "q", 1);
   mizu_task r2 = submit_bytes(ctrl, "r", 1);
   mizu_task r3 = submit_bytes(ctrl, "s", 1);
-  assert(mizu_pool_deque_pull(wk, 3) == 2);   /* full: the ring keeps 1 */
+  assert(mizu_pool_deque_pull(wk, 3) == 2);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* pops */
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* pops */
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* claims the ring */
@@ -3005,10 +3002,11 @@ static void test_threaded_races(void) {
     assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
     assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
     zc_mode = 0;
-    mizu_pool_destroy(wk);   /* simulated crash */
+    mizu_pool_destroy(wk);
     wk = NULL;
     void *obj = NULL;
-    /* the probe fires on the first park wake: 100 ms sets only when */
+    /* the probe fires on the first park wake: 100 ms sets only when the
+       verdict lands */
     assert(mizu_pool_collect(ctrl, &t1, &obj, 100) == MIZU_ERR);   /* probes:
                                               both slots fail DIED */
     struct race_ctx ra = { .p = ctrl, .t = t2 }, rb = { .p = sub, .t = t2 };
@@ -3425,7 +3423,7 @@ static void test_cancel_strand_leave(void) {
   pool_pair(1, 1, 8, 64, 64, 64, 512);
   mizu_task t1 = submit_bytes(ctrl, "x", 1);
   mizu_task t2 = submit_bytes(ctrl, "y", 1);
-  exec_mode = 1;   /* claim, never publish: strands both */
+  exec_mode = 1;
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* announces t1 */
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* announce overwritten */
   exec_mode = 0;
@@ -3784,7 +3782,7 @@ static void test_reap_paths(void) {
   pool_pair(2, 1, 8, 64, 64, 64, 512);
   mizu_task t = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_deque_pull(wk, 1) == 1);   /* queued on wk's deque */
-  mizu_pool_destroy(wk);   /* simulated crash */
+  mizu_pool_destroy(wk);
   wk = NULL;
   void *obj = NULL;
   /* 250 ms: the backstop probe reaps on the first park expiry, then the
@@ -3826,7 +3824,7 @@ static void test_reap_paths(void) {
   /* the CLAIMING conclusion: a slot that died between its lock acquire
      and going LIVE frees outright */
   pool_pair(1, 1, 8, 64, 64, 64, 512);
-  mizu_pool_destroy(wk);   /* simulated crash: LIVE status, lock free */
+  mizu_pool_destroy(wk);
   wk = NULL;
   char name[80];
   int nl = snprintf(name, sizeof(name), MIZU_PREFIX_LITERAL "%s", token);
@@ -3907,7 +3905,7 @@ static void test_unpark_idle(void) {
   atomic_store(&w0->park_state, MIZU_WPK_IDLE);
   uint32_t epoch_before = atomic_load(&w0->park_epoch);
   atomic_fetch_or(parked, 1ull);
-  mizu_task t = submit_bytes(ctrl, "x", 1);   /* the pusher wakes it */
+  mizu_task t = submit_bytes(ctrl, "x", 1);
   assert(atomic_load(&w0->park_epoch) > epoch_before);
   /* restore: the step must see a clean, running slot */
   atomic_fetch_and(parked, ~1ull);
@@ -3932,8 +3930,7 @@ static void test_unpark_idle(void) {
 
 /* A sticky WAKING — the state a pusher dying between the park_state CAS
    and the unpark leaves — must not wedge the worker: the next pusher
-   completes the wake. Poked through a fresh mapping, test_unpark_idle's
-   discipline. */
+   completes the wake. */
 static void test_unpark_waking(void) {
   pool_pair(1, 1, 8, 64, 64, 64, 512);
   char name[80];
@@ -3957,9 +3954,8 @@ static void test_unpark_waking(void) {
   atomic_store(&w0->park_state, MIZU_WPK_WAKING);
   uint32_t epoch_before = atomic_load(&w0->park_epoch);
   atomic_fetch_or(parked, 1ull);
-  mizu_task t = submit_bytes(ctrl, "x", 1);   /* completes the dead wake */
+  mizu_task t = submit_bytes(ctrl, "x", 1);
   assert(atomic_load(&w0->park_epoch) > epoch_before);
-  /* restore: the step must see a clean, running slot */
   atomic_fetch_and(parked, ~1ull);
   atomic_store(&w0->park_state, MIZU_WPK_RUNNING);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
@@ -4208,7 +4204,7 @@ static void test_false_died_guard(void) {
   assert(mizu_pool_info_get(ctrl, &ps) == MIZU_OK);
   assert(ps.worker_state[1] != MIZU_WK_LIVE);
   assert(mizu_pool_task_state(ctrl, &x) == MIZU_RS_RUNNING);   /* untouched */
-  /* wk's own leave fails its claim as DIED, as before */
+  /* wk's own leave fails its claim as DIED */
   assert(mizu_pool_leave(wk) == MIZU_OK);
   assert(mizu_pool_task_state(ctrl, &x) == MIZU_RS_DIED);
   void *obj = NULL;
@@ -4273,9 +4269,6 @@ static void test_split_waiter(void) {
   assert(h->fl.hits == hits + 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &t4, big, n);
-  /* the collect of a DIED result defers the ledger force the same way:
-     the handle's next submit runs it (the worker-death backstop still
-     holds under the flag — test_infra_failure_and_reap's path) */
   free(big);
   pool_end();
   puts("ok split_waiter");
@@ -4356,13 +4349,13 @@ static void test_split_waiter_zc(void) {
    the dead worker's force. */
 static void test_dead_claimant_release(void) {
   pool_pair(1, 1, 8, 64, 64, 64, 512);
-  exec_mode = 1;   /* claim, never publish: strands both tasks */
+  exec_mode = 1;
   mizu_task t1 = submit_bytes(ctrl, "x", 1);
   mizu_task t2 = submit_bytes(ctrl, "y", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   exec_mode = 0;
-  mizu_pool_destroy(wk);   /* simulated crash */
+  mizu_pool_destroy(wk);
   wk = NULL;
 
   void *vals[1] = { (void *) 1 };
