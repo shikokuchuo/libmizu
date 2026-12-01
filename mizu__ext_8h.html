@@ -155,7 +155,8 @@ Macros</h2></td></tr>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_PREFIX_LITERAL</b>&#160;&#160;&#160;&quot;/mizu_&quot;</td></tr>
 <tr class="memitem:ae17425a4c1f99fd21fc72aa5560b6b7c" id="r_ae17425a4c1f99fd21fc72aa5560b6b7c"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae17425a4c1f99fd21fc72aa5560b6b7c">MIZU_ALIGN64</a>(x)</td></tr>
 <tr class="memitem:af610b4431bf73430c992ace405411f98" id="r_af610b4431bf73430c992ace405411f98"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af610b4431bf73430c992ace405411f98">MIZU_ZC_FLOOR</a>&#160;&#160;&#160;((size_t) 32768)</td></tr>
-<tr class="memdesc:af610b4431bf73430c992ace405411f98"><td class="mdescLeft">&#160;</td><td class="mdescRight">Staging-policy floors for a binding's stage_fn (not used by the core): SHM_VEC escalates only past max(inline budget, MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region machinery to amortize) and lifts entirely under the churn signal.  <br /></td></tr>
+<tr class="memdesc:af610b4431bf73430c992ace405411f98"><td class="mdescLeft">&#160;</td><td class="mdescRight">Staging-policy floors for a binding's stage_fn (the core applies them in mizu_stage_raw): SHM_VEC escalates only past max(inline budget,
+MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region machinery to amortize) and lifts entirely under the churn signal.  <br /></td></tr>
 <tr class="memitem:af26c28fa2eed7cdc8e0cfadd82293159" id="r_af26c28fa2eed7cdc8e0cfadd82293159"><td class="memItemLeft" align="right" valign="top"><a id="af26c28fa2eed7cdc8e0cfadd82293159" name="af26c28fa2eed7cdc8e0cfadd82293159"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_ZC_FLOOR_RAW</b>&#160;&#160;&#160;((size_t) (256 &lt;&lt; 10))</td></tr>
 <tr class="memitem:a8e924e2d2ea46a9922aac7253cbd0e33" id="r_a8e924e2d2ea46a9922aac7253cbd0e33"><td class="memItemLeft" align="right" valign="top"><a id="a8e924e2d2ea46a9922aac7253cbd0e33" name="a8e924e2d2ea46a9922aac7253cbd0e33"></a>
@@ -742,7 +743,7 @@ static size_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_ix_
 static int&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ix_tag_of</b> (int wire_type)</td></tr>
 <tr class="memdesc:a6550a7b9c22145ca2506607bcb6a71c1"><td class="mdescLeft">&#160;</td><td class="mdescRight">The wire-type -&gt; vector-tag mapping: MIZU_TYPE_LGL / INT / REAL / CPLX / RAW / INT64 -&gt; 0x06 / 0x07 / 0x08 / 0x09 / 0x0a / 0x0e; any other input returns 0 (MIZU_IX_TAG_NIL, never a vector tag, so the failure is distinguishable from every mapping). <br /></td></tr>
 <tr class="memitem:ac6666eb8bc2d56e6230747608b254120" id="r_ac6666eb8bc2d56e6230747608b254120"><td class="memItemLeft" align="right" valign="top">static int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac6666eb8bc2d56e6230747608b254120">mizu_ix_attr_reserved</a> (const char *key, size_t len)</td></tr>
-<tr class="memdesc:ac6666eb8bc2d56e6230747608b254120"><td class="mdescLeft">&#160;</td><td class="mdescRight">The reserved attribute keys: every MIZU_IX_ATTR_* key (the whitelist vocabulary) plus "tsp": 1 when the (key, len) span names one, 0 otherwise.  <br /></td></tr>
+<tr class="memdesc:ac6666eb8bc2d56e6230747608b254120"><td class="mdescLeft">&#160;</td><td class="mdescRight">The reserved attribute keys: every MIZU_IX_ATTR_* key (the whitelist vocabulary and "tsp"): 1 when the (key, len) span names one, 0 otherwise.  <br /></td></tr>
 <tr class="memitem:a8f8ebf548f9d8431203f17f38c562f8e" id="r_a8f8ebf548f9d8431203f17f38c562f8e"><td class="memItemLeft" align="right" valign="top"><a id="a8f8ebf548f9d8431203f17f38c562f8e" name="a8f8ebf548f9d8431203f17f38c562f8e"></a>
 static size_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ix_put_header</b> (unsigned char *dst)</td></tr>
 <tr class="memitem:a4af065b58b7f6de9f144ae605dd3c62d" id="r_a4af065b58b7f6de9f144ae605dd3c62d"><td class="memItemLeft" align="right" valign="top"><a id="a4af065b58b7f6de9f144ae605dd3c62d" name="a4af065b58b7f6de9f144ae605dd3c62d"></a>
@@ -818,7 +819,7 @@ const mizu_cvt_row *&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_
 <tr class="memitem:a9c46ba239dd95115bf0ac7752cd564da" id="r_a9c46ba239dd95115bf0ac7752cd564da"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9c46ba239dd95115bf0ac7752cd564da">mizu_arrow_col_body</a> (const <a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *, int64_t col, uint8_t *dst, <a class="el" href="#ac702c55dbf774692ccc596d1da4b7626">mizu_arrow_warn</a> *warn)</td></tr>
 <tr class="memdesc:a9c46ba239dd95115bf0ac7752cd564da"><td class="mdescLeft">&#160;</td><td class="mdescRight">One column's by-value body bytes over every batch: the cvt lanes, a dictionary's 1-based codes, date / timestamp / duration doubles; the same loops the MIZL writer's leaves use, for a binding's own 'I' emitters.  <br /></td></tr>
 <tr class="memitem:aaffb92799dbde8f5c4341013ecc2b806" id="r_aaffb92799dbde8f5c4341013ecc2b806"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aaffb92799dbde8f5c4341013ecc2b806">mizu_arrow_col_blob</a> (const <a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *, int64_t col, uint8_t *dst)</td></tr>
-<tr class="memdesc:aaffb92799dbde8f5c4341013ecc2b806"><td class="mdescLeft">&#160;</td><td class="mdescRight">One column's attribute dict as a bare 0x0d dict value (the §3.5 blob without its stream header, which a binding splices into its own 'I' attr form).  <br /></td></tr>
+<tr class="memdesc:aaffb92799dbde8f5c4341013ecc2b806"><td class="mdescLeft">&#160;</td><td class="mdescRight">One column's attribute dict as a bare 0x0d dict value (the attribute blob without its stream header, which a binding splices into its own 'I' attr form).  <br /></td></tr>
 <tr class="memitem:af3245f376d36ff9e312bec156042d59d" id="r_af3245f376d36ff9e312bec156042d59d"><td class="memItemLeft" align="right" valign="top">int64_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af3245f376d36ff9e312bec156042d59d">mizu_arrow_col_validity</a> (const <a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *, int64_t col, uint8_t *dst)</td></tr>
 <tr class="memdesc:af3245f376d36ff9e312bec156042d59d"><td class="mdescLeft">&#160;</td><td class="mdescRight">One column's validity over every batch, concatenated from bit 0 into dst ((rows + 7) / 8 bytes, Arrow LSB-first; all present when the column has no nulls; the padding bits past the rows are unspecified).  <br /></td></tr>
 <tr class="memitem:a1f9d5027f855f2e05b26065d18459800" id="r_a1f9d5027f855f2e05b26065d18459800"><td class="memItemLeft" align="right" valign="top">int64_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1f9d5027f855f2e05b26065d18459800">mizu_arrow_col_utf8</a> (const <a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *, int64_t col, int32_t *offs, uint8_t *data)</td></tr>
@@ -913,7 +914,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_tune</b> (void)<
       </table>
 </div><div class="memdoc">
 
-<p>Staging-policy floors for a binding's stage_fn (not used by the core): SHM_VEC escalates only past max(inline budget, MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region machinery to amortize) and lifts entirely under the churn signal. </p>
+<p>Staging-policy floors for a binding's stage_fn (the core applies them in mizu_stage_raw): SHM_VEC escalates only past max(inline budget,
+MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region machinery to amortize) and lifts entirely under the churn signal. </p>
 <p>Bindings pick their own. </p>
 
 </div>
@@ -3363,7 +3365,7 @@ newer format", never a bare corrupt-stream error). </p>
 </table>
 </div><div class="memdoc">
 
-<p>The reserved attribute keys: every MIZU_IX_ATTR_* key (the whitelist vocabulary) plus "tsp": 1 when the (key, len) span names one, 0 otherwise. </p>
+<p>The reserved attribute keys: every MIZU_IX_ATTR_* key (the whitelist vocabulary and "tsp"): 1 when the (key, len) span names one, 0 otherwise. </p>
 <p>An extended frame dict's extra keys must all pass here: the whitelist keys would shadow the canonical pairs, and "tsp" is a key R validates at apply (a bad one longjmps mid-read). </p>
 
 </div>
@@ -3780,7 +3782,7 @@ newer format", never a bare corrupt-stream error). </p>
       </table>
 </div><div class="memdoc">
 
-<p>One column's attribute dict as a bare 0x0d dict value (the §3.5 blob without its stream header, which a binding splices into its own 'I' attr form). </p>
+<p>One column's attribute dict as a bare 0x0d dict value (the attribute blob without its stream header, which a binding splices into its own 'I' attr form). </p>
 <p>Returns the byte count; dst NULL sizes. 0 for a plain column (CVT, STR): the by-value tiers carry no attribute dict on them, and the MIZL-only marker pairs (tscale, u64) never appear here. </p>
 
 </div>
