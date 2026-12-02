@@ -53,6 +53,7 @@ var mizu__ext_8h =
     [ "mizu_handle", "mizu__ext_8h.html#a7d50086f46e354f1678a0ea265d0883c", null ],
     [ "mizu_result_sink", "mizu__ext_8h.html#aa630b1ff2ac1b77c324b103e792f6e57", null ],
     [ "mizu_stage_fn", "mizu__ext_8h.html#a8c89ea30f29af0375b6a64a1092a05b2", null ],
+    [ "mizu_read_fn", "mizu__ext_8h.html#a2d52ed1fe40954cd2ae397802f57e27e", null ],
     [ "mizu_bytes", "mizu__ext_8h.html#ac1540e12c395259c1813e676d941d7cb", null ],
     [ "mizu_parker", "mizu__ext_8h.html#ad8c63afb3c4ef1e5381b8501f8d44a1b", null ],
     [ "mizu_death_watch", "mizu__ext_8h.html#a6daa8e77b355a781b67b6f29cb1171ef", null ],
