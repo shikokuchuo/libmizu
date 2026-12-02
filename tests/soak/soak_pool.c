@@ -1,5 +1,5 @@
 /* Soak tier: pool contention for MIZU_SOAK_SECONDS (the make default is
-   120; nightly runs set it higher) — forked workers running the echo
+   120; longer runs override it) — forked workers running the echo
    exec and forked submitters keeping a window of sequence-tagged tasks
    outstanding around one controller. Tasks ride the INLINE and SHM_RAW
    spill tiers; collects go through collect_any with a cancel mixed in;

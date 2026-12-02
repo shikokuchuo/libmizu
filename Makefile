@@ -96,7 +96,7 @@ FUZZ_SAN  ?= -fsanitize=fuzzer,address,undefined
 FUZZ_RUNS ?= 100000
 FUZZ_SEED ?= 1
 
-.PHONY: all static shared test test-unit test-ext test-integration \
+.PHONY: all static shared test test-unit test-tools test-ext test-integration \
         test-soak test-fuzz bench coverage coverage-run coverage-export \
         install uninstall clean amalgamation tidy docs
 
@@ -126,7 +126,7 @@ src/%.o: src/%.c include/mizu.h include/mizu_ext.h src/internal.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 # Test tiers: unit (in-process, per-PR), integration (real fork/spawn
-# children), soak (minutes-long contention runs; nightly). Integration
+# children), soak (minutes-long contention runs; on demand). Integration
 # tests compile against the installed headers (mizu.h + mizu_ext.h) only
 # (-Isrc filtered out) — the API's compile-time contract check; unit
 # tests may include internal.h. Every tier carries CFLAGS (integration
@@ -151,6 +151,9 @@ test-ext: tests/ext_surface
 	@./tests/ext_surface
 
 test: test-unit test-ext
+
+test-tools:
+	python3 tools/test_paired_ab.py
 
 test-unit: $(TEST_UNIT_BIN)
 	@for t in $(TEST_UNIT_BIN); do echo "== $$t"; ./$$t || exit 1; done

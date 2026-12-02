@@ -325,6 +325,8 @@ typedef struct mizu_read_ctx_s {
   void   *reserved[4];  /**< zero; future growth without a soname bump */
 } mizu_read_ctx;
 
+/** Materialize one frame. The header is the core's stable snapshot of the
+   peer-writable slot, shared with the transport's own validation. */
 typedef void *(*mizu_read_fn)(const mizu_slot_hdr *, const uint8_t *payload,
                              size_t limit, mizu_read_ctx *);
 

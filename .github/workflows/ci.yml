@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: make
       - run: make test
+      - run: make test-tools
       - run: make test-integration
       # The golden corpus is generated from the spec-authored cases:
       # regenerating must be a clean diff, so a case edit and its

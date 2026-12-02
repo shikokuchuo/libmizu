@@ -129,7 +129,7 @@ The Makefile is the only build system:
 make                    # libmizu.a + the shared library
 make test               # the unit and ext tiers (in-process, deterministic)
 make test-integration   # the integration tier (forked child processes)
-make test-soak          # the soak tier (minutes-long contention runs; nightly)
+make test-soak          # the soak tier (minutes-long contention runs; on demand)
 make test-fuzz          # libFuzzer bursts on the wire parsers (clang)
 make bench              # the benchmark suite (report-only)
 make coverage           # llvm-cov report over the unit tier (report-only)

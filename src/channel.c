@@ -599,14 +599,16 @@ static void chan_publish_head(mizu_channel *c) {
 static mizu_status chan_read(mizu_channel *c, const unsigned char *sl,
                             void **out, uint32_t *rflags_out,
                             const char **err_out, int *gone_out) {
-  const mizu_slot_hdr *hdr = (const mizu_slot_hdr *) sl;
-  const unsigned char *payload = sl + sizeof(mizu_slot_hdr);
+  /* One header snapshot serves validation and the binding read: the live
+     slot is peer-writable and may change between those steps. */
+  const mizu_slot_hdr hdr = *(const mizu_slot_hdr *) sl;
+  const unsigned char *payload = sl + sizeof(hdr);
   const unsigned char *bytes;
   size_t limit;
 
   *err_out = NULL;
-  if (hdr->kind == MIZU_KIND_ARENA) {
-    uint64_t off = hdr->aux, n;
+  if (hdr.kind == MIZU_KIND_ARENA) {
+    uint64_t off = hdr.aux, n;
     memcpy(&n, payload, sizeof(n));
     if (c->rx.arena == NULL || off > c->rx.arena_size ||
         n > c->rx.arena_size - off) {
@@ -621,12 +623,10 @@ static mizu_status chan_read(mizu_channel *c, const unsigned char *sl,
     /* already mapped: no open, no syscall */
     bytes = c->rx.arena + off;
     limit = (size_t) n;
-  } else if (hdr->kind == MIZU_KIND_RAWSPILL) {
+  } else if (hdr.kind == MIZU_KIND_RAWSPILL) {
     uint64_t off;
     memcpy(&off, payload, sizeof(off));
-    /* snapshot len: the slot is peer-writable, so the bound and the limit
-       must be one read (the ARENA branch's n already is) */
-    const uint32_t len = hdr->len;
+    const uint32_t len = hdr.len;
     if (c->rx.arena == NULL || off > c->rx.arena_size ||
         len > c->rx.arena_size - off) {
       *rflags_out = MIZU_READ_CONSUME;   /* as the ARENA branch */
@@ -643,7 +643,7 @@ static mizu_status chan_read(mizu_channel *c, const unsigned char *sl,
   mizu_read_ctx ctx = c->h.read_tmpl;
   ctx.outcome = MIZU_RS_OK;
 
-  void *obj = c->h.binding.read(hdr, bytes, limit, &ctx);
+  void *obj = c->h.binding.read(&hdr, bytes, limit, &ctx);
   *rflags_out = ctx.flags;
   if (obj == NULL) {
     *gone_out = ctx.gone;

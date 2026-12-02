@@ -3690,22 +3690,23 @@ static void pool_collect_learn(mizu_pool *p, double t_wait,
 /* Invoke the binding's read_fn for a terminal slot. OK/ERR carry the
    slot's payload frame; CANCEL/DIED carry none — a NIL header stands in,
    and read_fn builds the binding's error object off ctx.outcome (DIED
-   also fills the claimant record). Returns the product, NULL with the
-   handle's error slot filled on failure. *rflags_out receives the read's
-   flags: a MIZU_READ_CONSUME failure (a foreign/corrupt payload that must
-   not wedge the slot) records no generic handle error — the binding
+   also fills the claimant record). hdr_out, when non-NULL, receives the
+   same snapshot for post-read claim decisions. Returns the product, NULL
+   with the handle's error slot filled on failure. *rflags_out receives
+   the read's flags: a MIZU_READ_CONSUME failure (a foreign/corrupt payload
+   that must not wedge the slot) records no generic handle error — the binding
    carries its own message — and the caller frees the slot anyway. */
 static void *pool_read_outcome(mizu_pool *p, mizu_rs_hdr *rs, int32_t st,
                                int32_t died_slot, int64_t died_pid,
-                               uint32_t *rflags_out) {
+                               uint32_t *rflags_out, mizu_slot_hdr *hdr_out) {
   mizu_read_ctx ctx = p->h.read_tmpl;
   ctx.outcome = st;
   ctx.died_slot = died_slot;
   ctx.died_pid = died_pid;
-  mizu_slot_hdr nil_hdr = { MIZU_KIND_NIL, 0, 0 };
-  const mizu_slot_hdr *hdr = st == MIZU_RS_OK || st == MIZU_RS_ERR ?
-    &rs->ph : &nil_hdr;
-  void *v = p->h.binding.read(hdr, (unsigned char *) rs + sizeof(mizu_rs_hdr),
+  mizu_slot_hdr hdr = { MIZU_KIND_NIL, 0, 0 };
+  if (st == MIZU_RS_OK || st == MIZU_RS_ERR) hdr = rs->ph;
+  if (hdr_out != NULL) *hdr_out = hdr;
+  void *v = p->h.binding.read(&hdr, (unsigned char *) rs + sizeof(mizu_rs_hdr),
                               p->inline_rs, &ctx);
   *rflags_out = ctx.flags;
   if (v == NULL && !(ctx.flags & MIZU_READ_CONSUME)) {
@@ -3767,13 +3768,12 @@ static void *pool_rs_claim(mizu_pool *p, mizu_rs_hdr *rs, uint32_t idx,
   case MIZU_RS_OK:
   case MIZU_RS_ERR: {
     uint32_t rflags = 0;
-    void *v = pool_read_outcome(p, rs, st, -1, 0, &rflags);
+    mizu_slot_hdr hdr;
+    void *v = pool_read_outcome(p, rs, st, -1, 0, &rflags, &hdr);
     if (v == NULL && !(rflags & MIZU_READ_CONSUME)) return NULL;
     /* the framing words ahead of the FREE transition: past it the slot
        can be recommitted and republished (a split waiter's producing
        thread), and the gate below must read this incarnation's claim */
-    uint32_t kind = rs->ph.kind;
-    uint64_t aux = rs->ph.aux;
     pool_task_keeper_drop(p, idx, w, cpid);
     if (!rs_cas(rs, &cur, mizu_rs_with(cur, MIZU_RS_FREE))) {
       /* a double collect is a binding bug; the product stays with the
@@ -3782,7 +3782,7 @@ static void *pool_rs_claim(mizu_pool *p, mizu_rs_hdr *rs, uint32_t idx,
                      "task handle already collected");
       return NULL;
     }
-    if (!mizu_keeperless(kind, aux))
+    if (!mizu_keeperless(hdr.kind, hdr.aux))
       pool_unpark_keeper_drop(p, w);
     return v;
   }
@@ -3806,7 +3806,7 @@ static void *pool_rs_claim(mizu_pool *p, mizu_rs_hdr *rs, uint32_t idx,
       if (pool_split_waiter(p)) pool_force_defer(p, (uint32_t) w, cpid);
       else mizu_ledger_force(&p->h.fl, MIZU_LED_WK, w, cpid);
     }
-    return pool_read_outcome(p, rs, st, w, cpid, &rflags);
+    return pool_read_outcome(p, rs, st, w, cpid, &rflags, NULL);
   }
   case MIZU_RS_LOST: {
     /* no death verdict: the claimant published LOST itself (its read of
@@ -3819,11 +3819,11 @@ static void *pool_rs_claim(mizu_pool *p, mizu_rs_hdr *rs, uint32_t idx,
                      "task handle already collected");
       return NULL;
     }
-    return pool_read_outcome(p, rs, st, -1, 0, &rflags);
+    return pool_read_outcome(p, rs, st, -1, 0, &rflags, NULL);
   }
   case MIZU_RS_CANCEL: {
     uint32_t rflags = 0;
-    return pool_read_outcome(p, rs, st, -1, 0, &rflags);
+    return pool_read_outcome(p, rs, st, -1, 0, &rflags, NULL);
   }
   case MIZU_RS_FREE:
   default:

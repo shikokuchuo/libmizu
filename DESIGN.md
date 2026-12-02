@@ -624,6 +624,8 @@ Four of them carry the correctness guarantees:
   The core reclaims an arena chunk allocated mid-stage in FIFO order, like any other chunk.
   An uncommitted region checkout or pin rolls back at the next verb entry or at destroy.
   A binding can abandon mid-stage (a longjmp) and leave the handle consistent.
+- The header passed to `read_fn` is one stable snapshot of the peer-writable slot.
+  The transport's validation and the binding's length/kind decisions therefore cannot observe different headers.
 - A failed `read_fn` (a NULL return) consumes nothing — the slot stays for a retry.
   Setting `MIZU_READ_CONSUME` first flips that: the transport consumes exactly as on success (the channel head advance and its batched publication; the pool FREE transition, task-keeper drop, and producer-keeper wake) while the verb still returns `MIZU_ERR`.
   This is the foreign/corrupt-payload contract: an unreadable slot must not wedge the ring behind it.

@@ -17,9 +17,20 @@ static mizu_binding bytesb;
 static int read_pass;       /* reads to let through before failing */
 static int read_fails;      /* outstanding forced read failures */
 static int read_consume;    /* set MIZU_READ_CONSUME on the failures */
+static int mutate_live;
+static mizu_slot_hdr *live_mutation;
+static mizu_slot_hdr mutation_before, mutation_callback_after;
 
 static void *consume_read(const mizu_slot_hdr *hdr, const uint8_t *payload,
                           size_t limit, mizu_read_ctx *ctx) {
+  if (mutate_live) {
+    mutation_before = *hdr;
+    live_mutation = (mizu_slot_hdr *) (uintptr_t) (payload - sizeof(*hdr));
+    live_mutation->len++;
+    mutation_callback_after = *hdr;
+    mutate_live = 0;
+    return bytesb.read(hdr, payload, limit, ctx);
+  }
   if (read_pass > 0) {
     read_pass--;
   } else if (read_fails > 0) {
@@ -35,6 +46,14 @@ static void make_binding(mizu_binding *b, mizu_exec_fn exec, void *ctx) {
   b->read = consume_read;
   b->exec = exec;
   b->ctx = ctx;
+}
+
+static void assert_live_mutation(uint32_t len) {
+  assert(live_mutation != NULL);
+  assert(mutation_before.kind == MIZU_KIND_INLINE);
+  assert(mutation_before.len == len);
+  assert(live_mutation->len == len + 1);
+  assert(mutation_callback_after.len == len);
 }
 
 static void send_bytes(mizu_channel *c, const void *data, size_t len) {
@@ -75,6 +94,14 @@ static void channel_tests(void) {
   mizu_bytes_free(obj);
   assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_OK);
   mizu_bytes_free(obj);
+  send_bytes(host, "z", 1);
+  live_mutation = NULL;
+  mutate_live = 1;
+  assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_OK);
+  assert(((mizu_bytes *) obj)->len == 1 &&
+         memcmp(((mizu_bytes *) obj)->data, "z", 1) == 0);
+  mizu_bytes_free(obj);
+  assert_live_mutation(1);
   mizu_channel_destroy(host);
   mizu_channel_destroy(peer);
 
@@ -278,9 +305,12 @@ static void pool_tests(void) {
   read_fails = 1;
   read_consume = 0;
   assert(mizu_pool_collect(ctrl, &h1, &v, 1000) == MIZU_ERR);
+  live_mutation = NULL;
+  mutate_live = 1;
   assert(mizu_pool_collect(ctrl, &h1, &v, 1000) == MIZU_OK);
   assert(((mizu_bytes *) v)->len == 3);
   mizu_bytes_free(v);
+  assert_live_mutation(3);
 
   /* the flag: the failed collect still frees the slot */
   read_fails = 1;
