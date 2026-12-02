@@ -21,9 +21,6 @@ static int mutate_live;
 static mizu_slot_hdr *live_mutation;
 static mizu_slot_hdr mutation_before, mutation_callback_after;
 
-/* Inline channel slots and pool result slots both place ph immediately
-   before payload. Mutating that live word must not change the core's header
-   snapshot or the bytes binding's resolved length. */
 static void *consume_read(const mizu_slot_hdr *hdr, const uint8_t *payload,
                           size_t limit, mizu_read_ctx *ctx) {
   if (mutate_live) {
