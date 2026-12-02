@@ -25,6 +25,11 @@ Versions carry an ABI contract: any wire-format change bumps
   longer wakes every idle worker in the pool, and no worker is woken twice
   for the same batch.
 
+### Fixed
+
+- `read_fn` now receives a stable header snapshot even if the peer changes
+  the live slot while the payload is being read.
+
 ## [0.2.0] - 2026-11-12
 
 ### Added

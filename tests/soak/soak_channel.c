@@ -1,6 +1,6 @@
 /* Soak tier: full-duplex channel contention between two processes for
-   MIZU_SOAK_SECONDS (the make default is 120; nightly runs set it
-   higher). Both sides send sequence-tagged payloads across the
+   MIZU_SOAK_SECONDS (the make default is 120; longer runs override it).
+   Both sides send sequence-tagged payloads across the
    INLINE / ARENA / SHM_RAW tiers while draining; every received
    seq-bearing message must carry its direction's next sequence number
    and an intact fill pattern (NIL messages carry none).

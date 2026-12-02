@@ -1,7 +1,7 @@
 # libmizu — project memory
 
 C library for lock-free shared-memory IPC: SPSC channels and work-stealing
-task pools behind a language-agnostic, FFI-safe C ABI. Pre-release (v0.1.0).
+task pools behind a language-agnostic, FFI-safe C ABI. Pre-release (v0.2.0).
 First-class bindings live in sibling repos: `mizu` (R)
 and `pymizu` (Python); they vendor/compile these sources into their own
 packages. The channel
@@ -110,15 +110,17 @@ RngStreams, doxygen-awesome-css).
   region, so nothing in flight references a lent region at unlink.
 - `src/internal.h` — internals; unit tests may include it, integration tests
   must not.
-- `tests/unit/` — in-process, deterministic tier (one binary per `.c` file).
+- `tests/unit/` — in-process, deterministic tier (one binary per `.c` file),
+  linked against `libmizu.a`. `test_consume.c` mutates the live channel and
+  pool headers to prove the core passes a stable snapshot to binding reads.
 - `tests/ext_surface.c` — ext tier: includes only `mizu.h` + `mizu_ext.h`,
   references every ext symbol and runs functional checks. Default mode
   exercises the header inlines (also compiled against the amalgamation in
   CI); `EXT_PROBE_EXPORTS` mode (`make test-ext`) forces the exported
   symbols to link, proving both forms agree.
-- `tests/integration/` — real fork/spawn children; compiles against `mizu.h`
-  only, as the API's compile-time contract check.
-- `tests/soak/` — minutes-long forked contention runs (nightly, not per-PR;
+- `tests/integration/` — real fork/spawn children; compiles against the public
+  `mizu.h` + `mizu_ext.h` surface, as the API's compile-time contract check.
+- `tests/soak/` — minutes-long forked contention runs (on demand, not per-PR;
   `MIZU_SOAK_SECONDS` overrides the duration).
 - `tests/fuzz/` — libFuzzer harnesses for the wire parsers a crashed peer
   can leave torn (preamble, pool header, REF/SHM_RAW identifier, the MIZL
@@ -133,6 +135,14 @@ RngStreams, doxygen-awesome-css).
   re-emits it byte-for-byte.
 - `bench/` — report-only microbenchmarks (no timing asserts); records are
   appended to `bench/notes.md` with the commit SHA.
+- `tools/paired_ab.py` — alternating AB/BA benchmark pairs. Each command
+  prints one raw measurement as its final line (seconds, or JSON with
+  `value` / `row` / `unit` / `metadata`); the driver writes every sample plus
+  median, IQR, MAD and paired difference/ratio summaries. Use it for gated
+  comparisons from all three repos, with release-only, identically compiled
+  arms. `tools/test_paired_ab.py` validates it on known-neutral and
+  known-costly local experiments; synthetic validation is not a benchmark
+  record. Permanent run logs name the real raw JSON path.
 - `libmizu.pc.in` — pkg-config template; `make install` sed-substitutes it
   into `$(PREFIX)/lib/pkgconfig/libmizu.pc`.
 - `.clang-tidy` / `.clang-format` / `.editorconfig` — diagnostics and style
@@ -161,9 +171,10 @@ The Makefile is the only build system (on Unix):
 make                  # libmizu.a + shared library
 make test             # unit + ext tiers (per-PR)
 make test-unit        # unit tier only
+make test-tools       # paired A/B driver's neutral/costly validation
 make test-ext         # ext surface tier (EXT_PROBE_EXPORTS mode)
 make test-integration # fork/spawn tier
-make test-soak        # soak tier (nightly; SOAK_SECONDS / MIZU_SOAK_SECONDS)
+make test-soak        # soak tier (on demand; SOAK_SECONDS / MIZU_SOAK_SECONDS)
 make test-fuzz        # fuzz bursts (clang; FUZZ_CC/FUZZ_SAN/FUZZ_RUNS/FUZZ_SEED)
 make bench            # benchmark suite (report-only)
 make coverage         # llvm-cov report over the unit tier (report-only)
@@ -183,9 +194,11 @@ Local caveats on this Mac: the fuzz tier needs Homebrew LLVM —
 `FUZZ_CC=/opt/homebrew/opt/llvm/bin/clang` (Xcode clang lacks the
 libFuzzer runtime) and `FUZZ_SAN="-fsanitize=fuzzer,undefined"` (Homebrew
 LLVM's ASan hangs at process startup here; CI runs the full trio).
-Sanitizer overrides via CFLAGS/LDFLAGS cover unit + soak + bench; the
-integration rule compiles plain against `mizu.h` only by design (the
-consumer contract check), so it takes no sanitizer flags.
+Sanitizer overrides via CFLAGS/LDFLAGS cover unit, integration, soak and
+bench. Integration still compiles only against the public headers by design
+(the consumer contract check); CI runs it under ASan/UBSan, while TSan stays
+on the unit tier because its runtime refuses the integration tier's forked
+threaded children.
 
 Defines: none for static/vendored/amalgamated builds (`MIZU_API` empty);
 `MIZU_SHARED` when building/using the shared library; also `MIZU_BUILDING` when
@@ -259,14 +272,15 @@ these.
 
 - `.github/workflows/ci.yml` — legs: `build-test` (matrix: ubuntu-latest,
   ubuntu-24.04-arm, macos-latest, macos-15-intel) runs `make`, `make test`,
-  `make test-integration`, the interop-corpus `--check` (regenerating must
+  `make test-tools`, `make test-integration`, the interop-corpus `--check` (regenerating must
   be a clean diff), and the amalgamation smoke test (compiles unit tests
   against `mizu.c`, then links and runs a public-only program plus
   `tests/ext_surface.c` against `mizu.c`/`mizu.h` with no defines);
   `exports` runs `tools/check-exports.sh`; `coverage` runs
   `make coverage-export` and uploads the lcov to Codecov; `fuzz` runs the
-  fixed-seed bursts on ubuntu; `sanitizers` covers ASan/UBSan/TSan on the
-  unit tier; `windows` (windows-latest) runs `tools\build-win.bat test` —
+  fixed-seed bursts on ubuntu; `sanitizers` covers ASan/UBSan on the unit and
+  integration tiers and TSan on the unit tier; `windows` (windows-latest)
+  runs `tools\build-win.bat test` —
   the unit tier plus the ext-surface proof linked against the DLL
   (the Windows-side ABI check); `windows-mingw` (windows-latest, MSYS2
   UCRT64 gcc) runs `make test`, guarding the R package's Rtools toolchain.
