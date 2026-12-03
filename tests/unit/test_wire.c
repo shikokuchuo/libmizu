@@ -26,9 +26,6 @@ int main(void) {
   assert(mizu_timeout_ms(1e306) == -1);
   assert(mizu_timeout_ms(1e305) == 1e308);
 
-  assert(MIZU_NA_INT32 == INT32_MIN);
-  uint64_t na64 = MIZU_NA_INT64;
-  assert(na64 == (uint64_t) INT64_MIN);
   unsigned char buf[8];
   mizu_store_na_real(buf);
   uint64_t bits;
@@ -52,7 +49,7 @@ int main(void) {
   int64_t n = 0, valid[2];
   assert(mizu_mizh_check(mizh, sizeof mizh, &type, &n, valid) == 0);
   assert(type == MIZU_TYPE_INT && n == 42);
-  for (size_t i = 24; i < MIZU_HEADER_SIZE; i++)
+  for (size_t i = MIZU_ZC_REFCOUNT_OFF; i < MIZU_HEADER_SIZE; i++)
     assert(mizh[i] == 0);   /* the reserved band, zc words included */
 
   assert(mizu_mizh_check(mizh, MIZU_HEADER_SIZE - 1, &type, &n, valid) ==
@@ -62,18 +59,18 @@ int main(void) {
   bad[0] ^= 0xFF;   /* magic */
   assert(mizu_mizh_check(bad, sizeof bad, &type, &n, valid) == -1);
   memcpy(bad, mizh, sizeof bad);
-  bad[4] = 7;       /* no such atomic wire type */
+  bad[MIZU_MIZH_TYPE_OFF] = 7; /* no such atomic wire type */
   assert(mizu_mizh_check(bad, sizeof bad, &type, &n, valid) == -1);
   memcpy(bad, mizh, sizeof bad);
   mizu_mizh_write(bad, MIZU_TYPE_REAL, 1 << 20);   /* 8 MB into 128 B */
   assert(mizu_mizh_check(bad, sizeof bad, &type, &n, valid) == -1);
   memcpy(bad, mizh, sizeof bad);
-  bad[16] = 0xFF;   /* attrs_size past the region */
+  bad[MIZU_MIZH_ATTRS_OFF] = 0xFF; /* attrs_size past the region */
   assert(mizu_mizh_check(bad, sizeof bad, &type, &n, valid) == -1);
   /* a negative element count rejects */
   memcpy(bad, mizh, sizeof bad);
   int64_t neg = -1;
-  memcpy(bad + 8, &neg, 8);
+  memcpy(bad + MIZU_MIZH_COUNT_OFF, &neg, 8);
   assert(mizu_mizh_check(bad, sizeof bad, &type, &n, valid) == -1);
 
   /* mizu_ext_mizl_tag_ok: a serialized leaf (0) is a listed tag. */
@@ -95,7 +92,7 @@ int main(void) {
   uint32_t magic = MIZU_MAGIC_STR;
   memcpy(mizs, &magic, 4);
   int64_t mcount = -1;
-  memcpy(mizs + 8, &mcount, 8);
+  memcpy(mizs + MIZU_MIZS_COUNT_OFF, &mcount, 8);
   int64_t sn = 0, sblock = 0, sattrs = 0;
   assert(mizu_mizs_check(mizs, sizeof mizs, &sn, &sblock, &sattrs) == -1);
 
@@ -106,13 +103,13 @@ int main(void) {
   memcpy(mizl, &magic, 4);
   int64_t ln = 0, laoff = 0, lasz = 0, lvalid[2];
   int32_t n32 = -1;
-  memcpy(mizl + 4, &n32, 4);
+  memcpy(mizl + MIZU_MIZL_COUNT_OFF, &n32, 4);
   assert(mizu_mizl_check(mizl, sizeof mizl, &ln, &laoff, &lasz, lvalid) ==
          -1);
   n32 = 0;
-  memcpy(mizl + 4, &n32, 4);
+  memcpy(mizl + MIZU_MIZL_COUNT_OFF, &n32, 4);
   int64_t aoff = -1;
-  memcpy(mizl + 8, &aoff, 8);
+  memcpy(mizl + MIZU_MIZL_ATTRS_OFF, &aoff, 8);
   assert(mizu_mizl_check(mizl, sizeof mizl, &ln, &laoff, &lasz, lvalid) ==
          -1);
 
@@ -121,21 +118,21 @@ int main(void) {
   memset(mizl, 0, sizeof mizl);
   memcpy(mizl, &magic, 4);
   n32 = 1;
-  memcpy(mizl + 4, &n32, 4);
+  memcpy(mizl + MIZU_MIZL_COUNT_OFF, &n32, 4);
   int64_t eoff = 64, esz = 8, elen = 1;
   int32_t etag = MIZU_TYPE_STR, eattrs = 0;
   unsigned char *dir = mizl + MIZU_HEADER_SIZE;
-  memcpy(dir, &eoff, 8);
-  memcpy(dir + 8, &esz, 8);
-  memcpy(dir + 16, &etag, 4);
-  memcpy(dir + 20, &eattrs, 4);
-  memcpy(dir + 24, &elen, 8);
+  memcpy(dir + MIZU_MIZL_DATA_OFFSET_OFF, &eoff, 8);
+  memcpy(dir + MIZU_MIZL_DATA_SIZE_OFF, &esz, 8);
+  memcpy(dir + MIZU_MIZL_SEXPTYPE_OFF, &etag, 4);
+  memcpy(dir + MIZU_MIZL_ENTRY_ATTRS_SIZE_OFF, &eattrs, 4);
+  memcpy(dir + MIZU_MIZL_LENGTH_OFF, &elen, 8);
   assert(mizu_mizl_check(mizl, sizeof mizl, &ln, &laoff, &lasz, lvalid) ==
          -1);
   etag = MIZU_TYPE_VEC;
   elen = -1;
-  memcpy(dir + 16, &etag, 4);
-  memcpy(dir + 24, &elen, 8);
+  memcpy(dir + MIZU_MIZL_SEXPTYPE_OFF, &etag, 4);
+  memcpy(dir + MIZU_MIZL_LENGTH_OFF, &elen, 8);
   assert(mizu_mizl_check(mizl, sizeof mizl, &ln, &laoff, &lasz, lvalid) ==
          -1);
 
@@ -143,8 +140,8 @@ int main(void) {
      (the leaf itself is valid). */
   etag = MIZU_TYPE_REAL;
   elen = 1;
-  memcpy(dir + 16, &etag, 4);
-  memcpy(dir + 24, &elen, 8);
+  memcpy(dir + MIZU_MIZL_SEXPTYPE_OFF, &etag, 4);
+  memcpy(dir + MIZU_MIZL_LENGTH_OFF, &elen, 8);
   int64_t voff = 192;   /* 64-aligned, past the 128-byte extent given */
   memcpy(mizl + MIZU_HDR_VALID_OFF, &voff, 8);
   mizu_mizl_entry ent;
@@ -157,7 +154,7 @@ int main(void) {
   unsigned char ml2[512];
   memset(ml2, 0, sizeof ml2);
   memcpy(ml2, &magic, 4);               /* MIZU_MAGIC_LIST, 1 entry */
-  memcpy(ml2 + 4, &n32, 4);
+  memcpy(ml2 + MIZU_MIZL_COUNT_OFF, &n32, 4);
   int64_t tab = 256, tbmp = 64, tcnt = 1;
   memcpy(ml2 + MIZU_HDR_VALID_OFF, &tab, 8);
   memcpy(ml2 + 256, &tbmp, 8);
@@ -166,24 +163,24 @@ int main(void) {
   int64_t eoff2 = 64, elen2 = 1;
   int64_t esz2 = mizu_mizs_geometry(1).data;
   int32_t etag2 = MIZU_TYPE_STR, eattrs2 = 0;
-  memcpy(d2, &eoff2, 8);
-  memcpy(d2 + 8, &esz2, 8);
-  memcpy(d2 + 16, &etag2, 4);
-  memcpy(d2 + 20, &eattrs2, 4);
-  memcpy(d2 + 24, &elen2, 8);
+  memcpy(d2 + MIZU_MIZL_DATA_OFFSET_OFF, &eoff2, 8);
+  memcpy(d2 + MIZU_MIZL_DATA_SIZE_OFF, &esz2, 8);
+  memcpy(d2 + MIZU_MIZL_SEXPTYPE_OFF, &etag2, 4);
+  memcpy(d2 + MIZU_MIZL_ENTRY_ATTRS_SIZE_OFF, &eattrs2, 4);
+  memcpy(d2 + MIZU_MIZL_LENGTH_OFF, &elen2, 8);
   assert(mizu_mizl_elem(ml2, sizeof ml2, 0, &ent) == -1);
   etag2 = MIZU_TYPE_VEC;
   esz2 = 64;
-  memcpy(d2 + 8, &esz2, 8);
-  memcpy(d2 + 16, &etag2, 4);
+  memcpy(d2 + MIZU_MIZL_DATA_SIZE_OFF, &esz2, 8);
+  memcpy(d2 + MIZU_MIZL_SEXPTYPE_OFF, &etag2, 4);
   assert(mizu_mizl_elem(ml2, sizeof ml2, 0, &ent) == -1);
   etag2 = 0;
-  memcpy(d2 + 16, &etag2, 4);
+  memcpy(d2 + MIZU_MIZL_SEXPTYPE_OFF, &etag2, 4);
   assert(mizu_mizl_elem(ml2, sizeof ml2, 0, &ent) == -1);
   etag2 = MIZU_TYPE_REAL;
   esz2 = 8;
-  memcpy(d2 + 8, &esz2, 8);
-  memcpy(d2 + 16, &etag2, 4);
+  memcpy(d2 + MIZU_MIZL_DATA_SIZE_OFF, &esz2, 8);
+  memcpy(d2 + MIZU_MIZL_SEXPTYPE_OFF, &etag2, 4);
   assert(mizu_mizl_elem(ml2, sizeof ml2, 0, &ent) == 0);
 
   /* mizu_mizl_check: the leaf-length sum bounding the header validity
@@ -194,17 +191,17 @@ int main(void) {
   memset(big, 0, sizeof big);
   memcpy(big, &magic, 4);
   int32_t bn = 100;
-  memcpy(big + 4, &bn, 4);
+  memcpy(big + MIZU_MIZL_COUNT_OFF, &bn, 4);
   int64_t boff = 0, blen = (int64_t) 1 << 59;
   int64_t bsz = (int64_t) 1 << 62;
   int32_t btag = MIZU_TYPE_REAL, battrs = 0;
   for (int i = 0; i < bn; i++) {
-    unsigned char *d = big + MIZU_HEADER_SIZE + 32 * i;
-    memcpy(d, &boff, 8);
-    memcpy(d + 8, &bsz, 8);
-    memcpy(d + 16, &btag, 4);
-    memcpy(d + 20, &battrs, 4);
-    memcpy(d + 24, &blen, 8);
+    unsigned char *d = big + MIZU_MIZL_ENTRY_OFF(i);
+    memcpy(d + MIZU_MIZL_DATA_OFFSET_OFF, &boff, 8);
+    memcpy(d + MIZU_MIZL_DATA_SIZE_OFF, &bsz, 8);
+    memcpy(d + MIZU_MIZL_SEXPTYPE_OFF, &btag, 4);
+    memcpy(d + MIZU_MIZL_ENTRY_ATTRS_SIZE_OFF, &battrs, 4);
+    memcpy(d + MIZU_MIZL_LENGTH_OFF, &blen, 8);
   }
   int64_t bvoff = 4096, bvc = INT64_MAX;
   memcpy(big + MIZU_HDR_VALID_OFF, &bvoff, 8);

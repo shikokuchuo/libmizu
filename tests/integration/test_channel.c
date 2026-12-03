@@ -7,12 +7,6 @@
    API's compile-time contract check.
    POSIX (fork); a stub passes elsewhere. Run via `make test-integration`. */
 
-/* _GNU_SOURCE: glibc hides clock_gettime and other POSIX declarations
-   under strict -std=c11. */
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#  define _GNU_SOURCE
-#endif
-
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

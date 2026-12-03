@@ -32,6 +32,24 @@ static const char *const NAMES[] = { "a", "b", "a", NULL };
 static uint8_t arena[16384];
 #define SLOT 2048
 
+enum {
+  SLOT_DATA = 0,
+  SLOT_DATA_SIZE = 64,
+  SLOT_BM = 64,
+  SLOT_BM_SIZE = 8,
+  SLOT_OFFS = 128,
+  SLOT_VIEWS = 256,
+  SLOT_VIEW_WIRE_SIZE = 16,
+  SLOT_SIZES = 384
+};
+
+MIZU_STATIC_ASSERT(SLOT_OFFS + 9 * sizeof(int64_t) <= SLOT_VIEWS,
+                   "nine wide offsets fit the offset span");
+MIZU_STATIC_ASSERT(SLOT_VIEWS + 8 * SLOT_VIEW_WIRE_SIZE <= SLOT_SIZES,
+                   "eight string views fit the view span");
+MIZU_STATIC_ASSERT(SLOT_SIZES + sizeof(int64_t) <= SLOT,
+                   "the view sizes entry fits its arena slot");
+
 static void mk_schema(ArrowSchema *s, const char *fmt, const char *name,
                       ArrowSchema **children, int64_t n_children,
                       ArrowSchema *dict, int64_t flags) {
@@ -98,23 +116,20 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     const int nc = pick[42 + i * 4];
     const int64_t null_count =
       (nc & 3) == 0 ? -1 : (nc & 3) == 1 ? 0 : (nc & 3) == 2 ? 1 : n + 1;
-    /* the slot layout: [0,64) the data buffer, [64,72) the bitmap,
-       [128,200) the offsets array (a dictionary's levels), [256,384) the
-       views (a dictionary's level offsets), [384,392) the view sizes
-       entry */
-    uint8_t *col_data = slot;
-    uint8_t *bm = slot + 64;
-    for (size_t k = 0; k < 64; k++)
+    uint8_t *col_data = slot + SLOT_DATA;
+    uint8_t *bm = slot + SLOT_BM;
+    for (size_t k = 0; k < SLOT_DATA_SIZE; k++)
       col_data[k] = pick[48 + i * 16 + (int) (k % 8)];
-    for (size_t k = 0; k < 8; k++) bm[k] = pick[96 + i * 8 + (int) k];
+    for (size_t k = 0; k < SLOT_BM_SIZE; k++)
+      bm[k] = pick[96 + i * 8 + (int) k];
     if (dict[i]) {
       /* three 1-byte levels; fuzz-valued one-byte indices (the range
          check fires past the levels) */
-      uint8_t *levs = slot + 128;
+      uint8_t *levs = slot + SLOT_OFFS;
       levs[0] = 'x';
       levs[1] = 'y';
       levs[2] = 'z';
-      int32_t *loffs = (int32_t *) (slot + 256);
+      int32_t *loffs = (int32_t *) (slot + SLOT_VIEWS);
       loffs[0] = 0;
       loffs[1] = 1;
       loffs[2] = 2;
@@ -131,8 +146,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
       int form = strcmp(fmt[i], "u") == 0 ? 1 :
         strcmp(fmt[i], "U") == 0 ? 2 : strcmp(fmt[i], "vu") == 0 ? 3 : 0;
       if (form == 1 || form == 2) {
-        int32_t *so = (int32_t *) (slot + 128);
-        int64_t *lo = (int64_t *) (slot + 128);
+        int32_t *so = (int32_t *) (slot + SLOT_OFFS);
+        int64_t *lo = (int64_t *) (slot + SLOT_OFFS);
         if (pick[43 + i * 4] & 4) {
           /* raw fuzz-valued offsets, bounded to the 64-byte data span:
              non-monotonic interiors reach the open vet's offset walk */
@@ -151,29 +166,30 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             else lo[k] = run;
           }
         }
-        bufs[i][1] = slot + 128;
+        bufs[i][1] = slot + SLOT_OFFS;
         bufs[i][2] = col_data;
       } else if (form == 3) {
         /* views: inline (<= 12-byte strings) or long with a fuzz-valued
            buffer index and offset — bi == ndata (the sizes array's slot)
            and off + len past the declared size exercise the view record's
            bounds; slot [384,392) is the one sizes entry */
-        uint8_t *vw = slot + 256;
-        int64_t *sz = (int64_t *) (slot + 384);
-        sz[0] = 64;
+        uint8_t *vw = slot + SLOT_VIEWS;
+        int64_t *sz = (int64_t *) (slot + SLOT_SIZES);
+        sz[0] = SLOT_DATA_SIZE;
         for (int64_t k = 0; k < off + n; k++) {
           const uint8_t p = pick[44 + i * 4 + (int) (k % 3)];
           if (p & 8) {
             const int32_t l = 13 + (int32_t) (p & 7);
             const int32_t bi = (int32_t) (pick[45 + i * 4 + (int) (k & 1)] & 3);
             const int32_t bo = (int32_t) (pick[46 + i * 4 + (int) (k & 1)] & 63);
-            memcpy(vw + 16 * k, &l, 4);
-            memcpy(vw + 16 * k + 8, &bi, 4);
-            memcpy(vw + 16 * k + 12, &bo, 4);
+            memcpy(vw + SLOT_VIEW_WIRE_SIZE * k, &l, 4);
+            memcpy(vw + SLOT_VIEW_WIRE_SIZE * k + 8, &bi, 4);
+            memcpy(vw + SLOT_VIEW_WIRE_SIZE * k + 12, &bo, 4);
           } else {
             const int32_t l = (int32_t) (p & 7);
-            memcpy(vw + 16 * k, &l, 4);
-            memset(vw + 16 * k + 4, 'a' + (int) (k % 26), (size_t) l);
+            memcpy(vw + SLOT_VIEW_WIRE_SIZE * k, &l, 4);
+            memset(vw + SLOT_VIEW_WIRE_SIZE * k + 4, 'a' + (int) (k % 26),
+                   (size_t) l);
           }
         }
         bufs[i][1] = vw;
@@ -222,7 +238,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         case 3:   /* the same shape, other level bytes (a mismatch) */
           dbufs2[i][0] = NULL;
           dbufs2[i][1] = dict_a[i].buffers[1];
-          dbufs2[i][2] = arena + (size_t) i * SLOT + 384;
+          dbufs2[i][2] = arena + (size_t) i * SLOT + SLOT_SIZES;
           dict_a2[i].buffers = dbufs2[i];
           break;
         case 4: cols_a2[i].dictionary = NULL; break;

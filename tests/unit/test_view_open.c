@@ -3,11 +3,6 @@
    it, leaving the mizu_zc_ref timing to the caller (a binding whose wrap
    can fail between map and count). Assert-based; run via `make test`. */
 
-/* _GNU_SOURCE: glibc hides mincore behind __USE_BSD under strict -std=c11. */
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#  define _GNU_SOURCE
-#endif
-
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

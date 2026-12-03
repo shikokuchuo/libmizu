@@ -240,15 +240,45 @@ MIZU_STATIC_ASSERT(sizeof(mizu_preamble) == 64, "mizu_preamble is the wire forma
    thereafter. */
 #define MIZU_ENTITY_IDENT   16
 
+typedef struct mizu_entity_s {
+  MIZU_ATOMIC(uint32_t) epoch;
+  MIZU_ATOMIC(uint32_t) parked;
+  MIZU_ATOMIC(uint32_t) reg;
+  uint32_t pad0;
+  MIZU_ATOMIC(uint64_t) ident;
+  uint8_t pad1[40];
+} mizu_entity;
+
+MIZU_STATIC_ASSERT(sizeof(mizu_entity) == 64,
+                   "mizu_entity is the wire format");
+MIZU_STATIC_ASSERT(offsetof(mizu_entity, epoch) == MIZU_ENTITY_EPOCH &&
+                   offsetof(mizu_entity, parked) == MIZU_ENTITY_PARKED &&
+                   offsetof(mizu_entity, reg) == MIZU_ENTITY_REG &&
+                   offsetof(mizu_entity, ident) == MIZU_ENTITY_IDENT,
+                   "entity words keep their wire offsets");
+MIZU_STATIC_ASSERT(MIZU_OFF_READY == sizeof(mizu_preamble) &&
+                   MIZU_OFF_CLOSED == 68 && MIZU_OFF_PEER_PID == 72 &&
+                   MIZU_OFF_FLAGS == 80 &&
+                   MIZU_OFF_FLAGS + sizeof(uint32_t) < MIZU_ENTITY_OFFSET(0),
+                   "the rendezvous words stay on the line after the preamble");
 #define MIZU_OFF_HP_TAIL    ((size_t) 256)
 #define MIZU_OFF_PH_HEAD    ((size_t) 320)
 #define MIZU_OFF_PH_TAIL    ((size_t) 384)
 #define MIZU_OFF_HP_HEAD    ((size_t) 448)
 
+MIZU_STATIC_ASSERT(MIZU_ENTITY_OFFSET(MIZU_ENTITY_HOST) == 128 &&
+                   MIZU_ENTITY_OFFSET(MIZU_ENTITY_PEER) == 192 &&
+                   MIZU_ENTITY_OFFSET(MIZU_ENTITY_PEER) + sizeof(mizu_entity) ==
+                     MIZU_OFF_HP_TAIL,
+                   "the fixed entity blocks precede the ring indices");
 MIZU_STATIC_ASSERT(MIZU_OFF_HP_TAIL / 128 == MIZU_OFF_PH_HEAD / 128 &&
                    MIZU_OFF_PH_TAIL / 128 == MIZU_OFF_HP_HEAD / 128 &&
                    MIZU_OFF_HP_TAIL / 128 != MIZU_OFF_PH_TAIL / 128,
                    "ring indices pair by writer on a 128-byte span");
+MIZU_STATIC_ASSERT(MIZU_OFF_HP_TAIL == 256 && MIZU_OFF_PH_HEAD == 320 &&
+                   MIZU_OFF_PH_TAIL == 384 && MIZU_OFF_HP_HEAD == 448 &&
+                   MIZU_OFF_HP_HEAD + 64 == MIZU_FIXED_LAYOUT_SIZE,
+                   "the four ring index lines complete the fixed layout");
 
 // Wire format: payload framing -------------------------------------------------
 
@@ -278,14 +308,14 @@ MIZU_STATIC_ASSERT(MIZU_OFF_HP_TAIL / 128 == MIZU_OFF_PH_HEAD / 128 &&
      MIZU_STR1_NA marks the missing string). */
 typedef enum mizu_kind_e {
   MIZU_KIND_INLINE = 0,
-  MIZU_KIND_ARENA,
-  MIZU_KIND_SHM_RAW,
-  MIZU_KIND_RAWVEC,
-  MIZU_KIND_SHM_VEC,
-  MIZU_KIND_REF,
-  MIZU_KIND_NIL,
-  MIZU_KIND_STR1,
-  MIZU_KIND_RAWSPILL
+  MIZU_KIND_ARENA = 1,
+  MIZU_KIND_SHM_RAW = 2,
+  MIZU_KIND_RAWVEC = 3,
+  MIZU_KIND_SHM_VEC = 4,
+  MIZU_KIND_REF = 5,
+  MIZU_KIND_NIL = 6,
+  MIZU_KIND_STR1 = 7,
+  MIZU_KIND_RAWSPILL = 8
 } mizu_kind;
 
 /** Bit 0 of the INLINE aux word: the stager's claim that staging this frame
@@ -308,6 +338,10 @@ typedef enum mizu_kind_e {
 #define MIZU_CE_LATIN1 2u
 #define MIZU_CE_BYTES  3u
 
+MIZU_STATIC_ASSERT(MIZU_CE_NATIVE == 0 && MIZU_CE_UTF8 == 1 &&
+                   MIZU_CE_LATIN1 == 2 && MIZU_CE_BYTES == 3,
+                   "string encoding marks are wire values");
+
 typedef struct mizu_slot_hdr_s {
   uint32_t kind;             /**< mizu_kind */
   uint32_t len;
@@ -315,6 +349,10 @@ typedef struct mizu_slot_hdr_s {
 } mizu_slot_hdr;
 
 MIZU_STATIC_ASSERT(sizeof(mizu_slot_hdr) == 16, "mizu_slot_hdr is the wire format");
+MIZU_STATIC_ASSERT(offsetof(mizu_slot_hdr, kind) == 0 &&
+                   offsetof(mizu_slot_hdr, len) == 4 &&
+                   offsetof(mizu_slot_hdr, aux) == 8,
+                   "slot header fields keep their wire offsets");
 
 /** Wire type tags, fixed by the wire format (RAWVEC aux, MIZU* layout headers).
    Bindings map their own element types onto these. The numbers are
@@ -332,12 +370,20 @@ typedef enum mizu_type_e {
   MIZU_TYPE_INT64 = 32        /**< int64; INT64_MIN is the missing sentinel */
 } mizu_type;
 
+MIZU_STATIC_ASSERT(MIZU_TYPE_STR == 16 && MIZU_TYPE_VEC == 19 &&
+                   MIZU_TYPE_RAW == 24 && MIZU_TYPE_INT64 == 32,
+                   "wire type tags keep their allocated values");
+
 /** The missing-value sentinels of the atomic wire types (the R ABI fixes
    the bit patterns; a binding of any language writes them without R
    headers). Little-endian throughout, as the whole wire format is. */
 #define MIZU_NA_INT32     INT32_MIN              /**< NA_integer_ / NA logical */
 #define MIZU_NA_INT64     INT64_MIN              /**< NA_integer64_ sentinel */
 #define MIZU_NA_REAL_BITS 0x7FF80000000007A2ULL  /**< NA_real_ (a NaN payload) */
+
+MIZU_STATIC_ASSERT(MIZU_NA_INT32 == INT32_MIN && MIZU_NA_INT64 == INT64_MIN &&
+                   MIZU_NA_REAL_BITS == 0x7FF80000000007A2ULL,
+                   "missing-value sentinels keep their wire bit patterns");
 
 /** Element size of an atomic wire type, 0 for non-atomic. */
 MIZU_API size_t mizu_type_elt_size(int type);
@@ -416,6 +462,17 @@ MIZU_API size_t mizu_type_elt_size(int type);
 #define MIZU_MAGIC_LIST  0x4D495A4Cu  /**< "MIZL" */
 #define MIZU_HEADER_SIZE 64
 
+MIZU_STATIC_ASSERT(MIZU_ZC_REFCOUNT_OFF == 24 && MIZU_ZC_FLAGS_OFF == 28 &&
+                   MIZU_HDR_FLAGS_OFF == 32 && MIZU_HDR_VALID_OFF == 40 &&
+                   MIZU_HDR_VALID_COUNT == 48,
+                   "the common layout header word map is fixed");
+MIZU_STATIC_ASSERT(MIZU_ZC_REFCOUNT_OFF + 4 == MIZU_ZC_FLAGS_OFF &&
+                   MIZU_ZC_FLAGS_OFF + 4 == MIZU_HDR_FLAGS_OFF &&
+                   MIZU_HDR_FLAGS_OFF + 4 <= MIZU_HDR_VALID_OFF &&
+                   MIZU_HDR_VALID_OFF + 8 == MIZU_HDR_VALID_COUNT &&
+                   MIZU_HDR_VALID_COUNT + 8 <= MIZU_HEADER_SIZE,
+                   "the common header words fit the reserved band");
+
 #define MIZU_NAME_MAX 30  /**< fits Windows worst case + NUL; Darwin PSHMNAMLEN */
 
 // Wire format: pool region -------------------------------------------------------
@@ -480,6 +537,10 @@ typedef struct mizu_wk_slot_s {
 } mizu_wk_slot;
 
 MIZU_STATIC_ASSERT(sizeof(mizu_wk_slot) == 256, "mizu_wk_slot is the wire format");
+MIZU_STATIC_ASSERT(offsetof(mizu_wk_slot, deque_buf_off) == 24 &&
+                   offsetof(mizu_wk_slot, pad1) == 64 &&
+                   offsetof(mizu_wk_slot, deque_top) == 128,
+                   "worker words stay on their assigned 128-byte spans");
 
 /** Submitter registry slot: one 128-byte span per submitter. stat_spills is a
    per-checkout RMW and notify the publishers' clear, so adjacent submitters
@@ -533,10 +594,22 @@ MIZU_STATIC_ASSERT(sizeof(mizu_sub_slot) == 128, "mizu_sub_slot is the wire form
    process off the slot (the worker slot's pid word may already belong to
    a respawn) — the death record, and the occupant key of the lent-region
    ledger, both come from here. Reserved-zero before this word existed. */
+#define MIZU_RS_STATE_BITS 4
+#define MIZU_RS_WK_BITS    7
 #define MIZU_RS_STATE_MASK UINT64_C(0xF)
-#define MIZU_RS_WK_SHIFT   4
+#define MIZU_RS_WK_SHIFT   MIZU_RS_STATE_BITS
 #define MIZU_RS_WK_MASK    UINT64_C(0x7F)
-#define MIZU_RS_SEQ_SHIFT  11
+#define MIZU_RS_SEQ_SHIFT  (MIZU_RS_WK_SHIFT + MIZU_RS_WK_BITS)
+
+MIZU_STATIC_ASSERT(MIZU_RS_STATE_BITS == 4 && MIZU_RS_WK_BITS == 7 &&
+                   MIZU_RS_STATE_MASK == UINT64_C(0xF) &&
+                   MIZU_RS_WK_MASK == UINT64_C(0x7F) && MIZU_RS_SEQ_SHIFT == 11,
+                   "the result-slot state-word fields keep their wire geometry");
+MIZU_STATIC_ASSERT(MIZU_RS_STATE_MASK ==
+                     (UINT64_C(1) << MIZU_RS_STATE_BITS) - 1 &&
+                   MIZU_RS_WK_MASK == (UINT64_C(1) << MIZU_RS_WK_BITS) - 1 &&
+                   MIZU_MAX_WORKERS + 1 <= (1u << MIZU_RS_WK_BITS),
+                   "the claimant field holds every worker plus the none value");
 
 typedef struct mizu_rs_hdr_s {
   MIZU_ATOMIC(uint64_t) state;         /**< sequence << 11 | (claimant + 1) << 4
@@ -550,6 +623,11 @@ typedef struct mizu_rs_hdr_s {
 } mizu_rs_hdr;
 
 MIZU_STATIC_ASSERT(sizeof(mizu_rs_hdr) == 40, "mizu_rs_hdr is the wire format");
+MIZU_STATIC_ASSERT(offsetof(mizu_rs_hdr, state) == 0 &&
+                   offsetof(mizu_rs_hdr, waiter_slot) == 8 &&
+                   offsetof(mizu_rs_hdr, claimant_pid) == 16 &&
+                   offsetof(mizu_rs_hdr, ph) == 24,
+                   "result-slot fields keep their wire offsets");
 
 /** Injection ring / deque entry header; payload framing at offset 24,
    payload bytes at 40. flags bit 0 is MIZU_ENTRY_RUNNER; bits 1-2 are
@@ -567,13 +645,28 @@ typedef struct mizu_entry_hdr_s {
 } mizu_entry_hdr;
 
 MIZU_STATIC_ASSERT(sizeof(mizu_entry_hdr) == 40, "mizu_entry_hdr is the wire format");
+MIZU_STATIC_ASSERT(offsetof(mizu_entry_hdr, task_id) == 0 &&
+                   offsetof(mizu_entry_hdr, rs_seq) == 8 &&
+                   offsetof(mizu_entry_hdr, rs_index) == 16 &&
+                   offsetof(mizu_entry_hdr, submitter_slot) == 20 &&
+                   offsetof(mizu_entry_hdr, flags) == 22 &&
+                   offsetof(mizu_entry_hdr, ph) == 24,
+                   "entry fields keep their wire offsets");
 
 #define MIZU_ENTRY_RUNNER 1u
 
-typedef enum mizu_wk_status_e { MIZU_WK_FREE = 0, MIZU_WK_CLAIMING, MIZU_WK_LIVE,
-                               MIZU_WK_LEAVING, MIZU_WK_REAPING } mizu_wk_status;
-typedef enum mizu_sub_status_e { MIZU_SUB_FREE = 0, MIZU_SUB_LIVE,
-                                MIZU_SUB_REAPING } mizu_sub_status;
+typedef enum mizu_wk_status_e {
+  MIZU_WK_FREE = 0,
+  MIZU_WK_CLAIMING = 1,
+  MIZU_WK_LIVE = 2,
+  MIZU_WK_LEAVING = 3,
+  MIZU_WK_REAPING = 4
+} mizu_wk_status;
+typedef enum mizu_sub_status_e {
+  MIZU_SUB_FREE = 0,
+  MIZU_SUB_LIVE = 1,
+  MIZU_SUB_REAPING = 2
+} mizu_sub_status;
 /** PENDING is a submitted, unclaimed task; RUNNING is the claimant's
    ownership — the claim CAS from PENDING stamps the worker into the state
    word, and only that worker's publish (or a reap of that worker) moves the
@@ -584,12 +677,25 @@ typedef enum mizu_sub_status_e { MIZU_SUB_FREE = 0, MIZU_SUB_LIVE,
    LOST is the same shape without a death verdict: the task's out-of-line
    payload vanished before it could run, so the claim performs no force-reclaim
    of the claimant's lent regions and the collect builds no claimant record. */
-typedef enum mizu_rs_status_e { MIZU_RS_FREE = 0, MIZU_RS_PENDING,
-                               MIZU_RS_RUNNING, MIZU_RS_OK,
-                               MIZU_RS_ERR, MIZU_RS_CANCEL,
-                               MIZU_RS_DIED, MIZU_RS_LOST } mizu_rs_status;
-typedef enum mizu_park_state_e { MIZU_WPK_RUNNING = 0, MIZU_WPK_IDLE,
-                                MIZU_WPK_PARKED, MIZU_WPK_WAKING } mizu_park_state;
+typedef enum mizu_rs_status_e {
+  MIZU_RS_FREE = 0,
+  MIZU_RS_PENDING = 1,
+  MIZU_RS_RUNNING = 2,
+  MIZU_RS_OK = 3,
+  MIZU_RS_ERR = 4,
+  MIZU_RS_CANCEL = 5,
+  MIZU_RS_DIED = 6,
+  MIZU_RS_LOST = 7
+} mizu_rs_status;
+typedef enum mizu_park_state_e {
+  MIZU_WPK_RUNNING = 0,
+  MIZU_WPK_IDLE = 1,
+  MIZU_WPK_PARKED = 2,
+  MIZU_WPK_WAKING = 3
+} mizu_park_state;
+
+MIZU_STATIC_ASSERT(MIZU_RS_LOST <= MIZU_RS_STATE_MASK,
+                   "every result state fits the state-word low nibble");
 
 /** Injection ring metadata (256 B), tier words (256 B) and control block (384
    B): unrelated hot words, one 128-byte span each, since tail and head,
@@ -845,7 +951,14 @@ typedef struct mizu_task_s {
 } mizu_task;
 
 #define MIZU_TASK_SEQ_BITS 40
+#define MIZU_TASK_RS_BITS (64 - MIZU_TASK_SEQ_BITS)
 #define MIZU_TASK_SEQ_MAX ((UINT64_C(1) << MIZU_TASK_SEQ_BITS) - 1)
+
+MIZU_STATIC_ASSERT(sizeof(mizu_task) == 8 && MIZU_TASK_SEQ_BITS == 40 &&
+                   MIZU_TASK_RS_BITS == 24 &&
+                   MIZU_TASK_SEQ_BITS + MIZU_TASK_RS_BITS == 64 &&
+                   MIZU_RS_SEQ_SHIFT + MIZU_TASK_SEQ_BITS <= 64,
+                   "task and result-slot sequence fields share their geometry");
 
 static inline uint64_t mizu_task_seq(const mizu_task *t) {
   return t->word & MIZU_TASK_SEQ_MAX;

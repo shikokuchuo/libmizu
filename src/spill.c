@@ -2,12 +2,6 @@
    ledger, the zc producer-loan release, the SHM_RAW consumer mapping
    cache, and the per-slot retain table. */
 
-/* _GNU_SOURCE: glibc hides MADV_COLLAPSE behind __USE_MISC under strict
-   -std=c11; define before any system header. */
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#  define _GNU_SOURCE
-#endif
-
 #include <stdlib.h>
 #if defined(__linux__)
 #include <sys/mman.h>
@@ -213,6 +207,7 @@ mizu_shm *mizu_spill_region_get(mizu_spill_fl *fl, size_t n) {
 // Staging services (mizu_ext.h) -------------------------------------------------
 
 mizu_status mizu_stage_spill_get(mizu_handle *h, size_t n, mizu_shm **out) {
+  *out = NULL;
   mizu_shm *shm = mizu_spill_region_get(&h->fl, n);
   if (shm == NULL) {
     mizu_err_record(h, mizu_last_error_category(), "%s",

@@ -16,6 +16,10 @@
 #define MIZU_INTERNAL_H
 
 #include <string.h>
+#ifdef MIZU_DEBUG
+#  include <stdio.h>
+#  include <stdlib.h>
+#endif
 #if !defined(_WIN32)
 #  include <sys/types.h>          /* mode_t: mizu_shm_os_open */
 #endif
@@ -40,6 +44,7 @@
 
 #include "mizu.h"
 #include "mizu_ext.h"
+#include "mizu_attr.h"
 
 /* Some static inlines below go unused in some TUs; the amalgamation
    folds this header into the single mizu.c TU, where they would trip
@@ -48,6 +53,21 @@
 #  define MIZU_MAYBE_UNUSED __attribute__((unused))
 #else
 #  define MIZU_MAYBE_UNUSED
+#endif
+
+#ifdef MIZU_DEBUG
+static MIZU_COLD MIZU_MAYBE_UNUSED void mizu_assert_fail(const char *expr,
+                                                         const char *file,
+                                                         int line) {
+  (void) fprintf(stderr, "%s:%d: assertion failed: %s\n", file, line, expr);
+  abort();
+}
+#  define MIZU_ASSERT(cond)                                                \
+  do {                                                                     \
+    if (!(cond)) mizu_assert_fail(#cond, __FILE__, __LINE__);              \
+  } while (0)
+#else
+#  define MIZU_ASSERT(cond) ((void) 0)
 #endif
 
 // Common -------------------------------------------------------------------------
@@ -139,16 +159,6 @@ void mizu_shm_host_release(mizu_shm *shm);
    releases the name / creator handle, keeping the mapping (the death
    watch and parkers reference it until the handle's release). */
 void mizu_region_unlink(mizu_shm *shm);
-
-/* Cold annotation for the error recorders: they sit on every hot verb's
-   failure branches, and as returning variadic functions they otherwise
-   force the compiler to treat those branches as live (register pressure,
-   worse layout, blown inline budgets). */
-#if defined(_MSC_VER)
-#  define MIZU_COLD
-#else
-#  define MIZU_COLD __attribute__((cold))
-#endif
 
 // Errors ---------------------------------------------------------------------------
 
@@ -399,10 +409,12 @@ mizu_status mizu_token_from_name(const char *name, char *buf, size_t cap);
 const char *mizu_pool_hdr_validate(const void *region, size_t region_size,
                                   mizu_pool_hdr *out);
 
+#ifdef MIZU_TEST_HOOKS
 /* Unit seam for stop's status-scan / park interleaving: stage 0 runs after
    a non-clean scan, stage 1 immediately before park with its snapshot and
    the current epoch. NULL outside the deterministic regression test. */
 extern void (*mizu_pool_stop_test_hook)(mizu_pool *, uint32_t, uint32_t, int);
+#endif
 
 // Payload-policy helpers ------------------------------------------------------------
 
@@ -718,12 +730,13 @@ static inline MIZU_MAYBE_UNUSED int mizu_binding_check(const mizu_binding *b,
 
 // Arrow frame writer internals (arrow.c) ------------------------------------------
 
-/* The raw layout write into caller memory (base sized mizu_arrow_size) and
-   the frame's total row count: the unit tier's byte-compare surface.
-   Bindings stage through mizu_arrow_stage; only the in-tree tests and
-   bench call these. The write runs the memoized size pass first when
+/* The raw layout write into caller memory (base sized mizu_arrow_size) is
+   mizu_arrow_stage's writer and the unit/bench byte-compare surface; the
+   row count is test-only. The write runs the memoized size pass first when
    mizu_arrow_size didn't. */
 void mizu_arrow_write(mizu_arrow *, void *base, mizu_arrow_warn *);
+#ifdef MIZU_TEST_HOOKS
 int64_t mizu_arrow_rows(const mizu_arrow *);
+#endif
 
 #endif /* MIZU_INTERNAL_H */

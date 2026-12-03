@@ -55,7 +55,7 @@ typedef struct mizu_chan_ring_s {
 } mizu_chan_ring;
 
 struct mizu_channel_s {
-  struct mizu_handle_s h;         /* first member: the seam view */
+  struct mizu_handle_s h;
   mizu_shm shm;                   /* our mapping; unmapped only in release */
   mizu_preamble pre;
   unsigned char *base;
@@ -110,6 +110,9 @@ struct mizu_channel_s {
 
   mizu_chan_ring tx, rx;
 };
+
+MIZU_STATIC_ASSERT(offsetof(struct mizu_channel_s, h) == 0,
+                   "the generic handle view prefixes a channel handle");
 
 // Small helpers -------------------------------------------------------------------
 

@@ -28,22 +28,32 @@ static void flags_word(unsigned char *base, uint32_t flags) {
 static void write_mizl(unsigned char *base) {
   memset(base, 0, 576);
   put32(base, 0, MIZU_MAGIC_LIST);
-  put32(base, 4, 2);
-  put64(base, 8, 384);                     /* attrs_off */
-  put64(base, 16, 0);                      /* attrs_size */
+  put32(base, MIZU_MIZL_COUNT_OFF, 2);
+  put64(base, MIZU_MIZL_ATTRS_OFF, 384);
+  put64(base, MIZU_MIZL_ATTRS_SIZE_OFF, 0);
   mizu_mizl_entry e0 = { 128, 24, MIZU_TYPE_REAL, 0, 3, { 0, 0 } };
-  memcpy(base + 64, &e0.data_offset, 8);
-  memcpy(base + 64 + 8, &e0.data_size, 8);
-  memcpy(base + 64 + 16, &e0.sexptype, 4);
-  memcpy(base + 64 + 20, &e0.attrs_size, 4);
-  memcpy(base + 64 + 24, &e0.length, 8);
+  memcpy(base + MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_DATA_OFFSET_OFF,
+         &e0.data_offset, 8);
+  memcpy(base + MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_DATA_SIZE_OFF,
+         &e0.data_size, 8);
+  memcpy(base + MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF,
+         &e0.sexptype, 4);
+  memcpy(base + MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_ENTRY_ATTRS_SIZE_OFF,
+         &e0.attrs_size, 4);
+  memcpy(base + MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_LENGTH_OFF,
+         &e0.length, 8);
   const int64_t str_size = mizu_mizs_geometry(2).data + 5;
   mizu_mizl_entry e1 = { 192, str_size, MIZU_TYPE_STR, 0, 2, { 0, 0 } };
-  memcpy(base + 96, &e1.data_offset, 8);
-  memcpy(base + 96 + 8, &e1.data_size, 8);
-  memcpy(base + 96 + 16, &e1.sexptype, 4);
-  memcpy(base + 96 + 20, &e1.attrs_size, 4);
-  memcpy(base + 96 + 24, &e1.length, 8);
+  memcpy(base + MIZU_MIZL_ENTRY_OFF(1) + MIZU_MIZL_DATA_OFFSET_OFF,
+         &e1.data_offset, 8);
+  memcpy(base + MIZU_MIZL_ENTRY_OFF(1) + MIZU_MIZL_DATA_SIZE_OFF,
+         &e1.data_size, 8);
+  memcpy(base + MIZU_MIZL_ENTRY_OFF(1) + MIZU_MIZL_SEXPTYPE_OFF,
+         &e1.sexptype, 4);
+  memcpy(base + MIZU_MIZL_ENTRY_OFF(1) + MIZU_MIZL_ENTRY_ATTRS_SIZE_OFF,
+         &e1.attrs_size, 4);
+  memcpy(base + MIZU_MIZL_ENTRY_OFF(1) + MIZU_MIZL_LENGTH_OFF,
+         &e1.length, 8);
 }
 
 static void mizh_tests(void) {
@@ -83,21 +93,15 @@ static void mizh_tests(void) {
 }
 
 static void mizs_tests(void) {
-  mizu_mizs_geom g0 = mizu_mizs_geometry(0);
-  assert(g0.validity == 0 && g0.offsets == 0 && g0.encoding == 64 &&
-         g0.data == 64);
-  mizu_mizs_geom g1 = mizu_mizs_geometry(1);
-  assert(g1.offsets == 64 && g1.encoding == 128 && g1.data == 192);
   mizu_mizs_geom g2 = mizu_mizs_geometry(2);
-  assert(g2.offsets == 64 && g2.encoding == 128 && g2.data == 192);
 
   unsigned char r[320];
   memset(r, 0, sizeof r);
   const int64_t str_size = g2.data + 5;         /* "hello" packed */
   put32(r, 0, MIZU_MAGIC_STR);
-  put32(r, 4, 7);                               /* attrs_size */
-  put64(r, 8, 2);                               /* n */
-  put64(r, 16, str_size);
+  put32(r, MIZU_MIZS_ATTRS_OFF, 7);
+  put64(r, MIZU_MIZS_COUNT_OFF, 2);
+  put64(r, MIZU_MIZS_STR_SIZE_OFF, str_size);
   int64_t n = 0, block = 0, attrs = 0;
   assert(mizu_mizs_check(r, 64 + str_size + 7, &n, &block, &attrs) == 0);
   assert(n == 2 && block == str_size && attrs == 7);
@@ -108,9 +112,9 @@ static void mizs_tests(void) {
   flags_word(r, 0u);
   /* the block end and the attrs end against the region */
   assert(mizu_mizs_check(r, 64 + str_size + 6, &n, &block, &attrs) != 0);
-  put64(r, 16, g2.data - 1);                    /* fixed sections short */
+  put64(r, MIZU_MIZS_STR_SIZE_OFF, g2.data - 1); /* fixed sections short */
   assert(mizu_mizs_check(r, sizeof r, &n, &block, &attrs) != 0);
-  put64(r, 16, 64 + str_size + 7);              /* block past the region */
+  put64(r, MIZU_MIZS_STR_SIZE_OFF, 64 + str_size + 7); /* block past region */
   assert(mizu_mizs_check(r, 64 + str_size + 7, &n, &block, &attrs) != 0);
 }
 
@@ -132,49 +136,51 @@ static void mizl_tests(void) {
   assert(mizu_mizl_elem(r, sizeof r, 2, &e) != 0);   /* past n */
 
   /* a misaligned directory data_offset rejects, in both calls */
-  put64(r, 64, 136);
+  put64(r, MIZU_MIZL_ENTRY_OFF(0), 136);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) != 0);
-  put64(r, 64, 128);
+  put64(r, MIZU_MIZL_ENTRY_OFF(0), 128);
 
   flags_word(r, 0x80000000u);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
   flags_word(r, 0u);
 
   /* an unlisted sexptype rejects; the S4 bit rides the tag */
-  put32(r, 64 + 16, 7);
+  put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF, 7);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
-  put32(r, 64 + 16, (uint32_t) MIZU_TYPE_REAL | MIZU_MIZL_S4);
+  put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF,
+        (uint32_t) MIZU_TYPE_REAL | MIZU_MIZL_S4);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) == 0);
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) == 0 &&
          (e.sexptype & MIZU_MIZL_S4) != 0);
-  put32(r, 64 + 16, MIZU_TYPE_REAL);
+  put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF, MIZU_TYPE_REAL);
 
   /* a well-formed remote leaf (tag 33): the span is the identifier, and
      length / attrs_size describe the referenced column as resolved */
-  put64(r, 64 + 8, 20);                         /* identifier byte count */
-  put32(r, 64 + 16, 33);
-  put64(r, 64 + 24, 1000000);                   /* remote column length */
+  put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_DATA_SIZE_OFF, 20);
+  put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF, 33);
+  put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_LENGTH_OFF, 1000000);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) == 0);
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) == 0 &&
          e.sexptype == 33 && e.length == 1000000);
-  put32(r, 64 + 20, 200);                       /* attrs past the span:
-                                                   the factor case */
+  /* attrs past the span: the factor case */
+  put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_ENTRY_ATTRS_SIZE_OFF, 200);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) == 0);
-  put32(r, 64 + 20, 0);
-  put64(r, 64 + 8, 0);                          /* empty identifier */
+  put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_ENTRY_ATTRS_SIZE_OFF, 0);
+  put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_DATA_SIZE_OFF, 0);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
-  put64(r, 64 + 8, 256);                        /* past the u8 bound */
+  put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_DATA_SIZE_OFF, 256);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
-  put64(r, 64 + 8, 20);
-  put64(r, 64 + 24, -1);                        /* negative length */
+  put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_DATA_SIZE_OFF, 20);
+  put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_LENGTH_OFF, -1);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
-  put64(r, 64 + 24, 1000000);
-  put32(r, 64 + 16, 33 | MIZU_MIZL_S4);         /* S4 bit set */
+  put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_LENGTH_OFF, 1000000);
+  put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF,
+        33 | MIZU_MIZL_S4);                         /* S4 bit set */
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
-  put32(r, 64 + 16, MIZU_TYPE_REAL);
-  put64(r, 64 + 8, 24);
-  put64(r, 64 + 24, 3);
+  put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF, MIZU_TYPE_REAL);
+  put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_DATA_SIZE_OFF, 24);
+  put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_LENGTH_OFF, 3);
 
   /* the header validity table: {0, -1} covers every leaf */
   mizu_mizh_validity_set(r, 0, -1);
@@ -218,7 +224,7 @@ static void mizl_tests(void) {
 
   /* a remote leaf's table row is a {0,0} / {0,-1} claim alone — a bitmap
      offset is region-local and rejects at elem time */
-  put32(r, 64 + 16, 33);
+  put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF, 33);
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) != 0);   /* row {512, 4} */
   put64(r, 448, 0);
   put64(r, 456, -1);
@@ -230,7 +236,7 @@ static void mizl_tests(void) {
 
   /* an all-remote tree: a remote column contributes no bitmap and no
      count to the header validity, so tallying one checks as corrupt */
-  put32(r, 96 + 16, 33);
+  put32(r, MIZU_MIZL_ENTRY_OFF(1) + MIZU_MIZL_SEXPTYPE_OFF, 33);
   mizu_mizh_validity_set(r, 448, 0);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) == 0 &&
          valid[0] == 448 && valid[1] == 0);

@@ -1,12 +1,6 @@
 /* Monotonic clock and current-pid reads for the spin/wait machinery.
    The park/unpark primitives live in wait_{linux,macos,win32}.c. */
 
-/* _GNU_SOURCE: glibc hides O_CLOEXEC, MAP_POPULATE, pidfd_open, ...
-   under strict -std=c11; define before any system header. */
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#  define _GNU_SOURCE
-#endif
-
 #include "internal.h"
 
 #ifdef _WIN32
