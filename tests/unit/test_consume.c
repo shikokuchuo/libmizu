@@ -17,17 +17,23 @@ static mizu_binding bytesb;
 static int read_pass;       /* reads to let through before failing */
 static int read_fails;      /* outstanding forced read failures */
 static int read_consume;    /* set MIZU_READ_CONSUME on the failures */
+static int read_calls;
 static int mutate_live;
 static mizu_slot_hdr *live_mutation;
 static mizu_slot_hdr mutation_before, mutation_callback_after;
+static size_t mutation_callback_limit;
 
 static void *consume_read(const mizu_slot_hdr *hdr, const uint8_t *payload,
                           size_t limit, mizu_read_ctx *ctx) {
+  read_calls++;
   if (mutate_live) {
     mutation_before = *hdr;
     live_mutation = (mizu_slot_hdr *) (uintptr_t) (payload - sizeof(*hdr));
+    live_mutation->kind = UINT32_MAX;
     live_mutation->len++;
+    live_mutation->aux = UINT64_MAX;
     mutation_callback_after = *hdr;
+    mutation_callback_limit = limit;
     mutate_live = 0;
     return bytesb.read(hdr, payload, limit, ctx);
   }
@@ -48,12 +54,15 @@ static void make_binding(mizu_binding *b, mizu_exec_fn exec, void *ctx) {
   b->ctx = ctx;
 }
 
-static void assert_live_mutation(uint32_t len) {
+static void assert_live_mutation(uint32_t len, size_t limit) {
+  const mizu_slot_hdr want = { MIZU_KIND_INLINE, len, MIZU_AUX_F_KEEPERLESS };
   assert(live_mutation != NULL);
-  assert(mutation_before.kind == MIZU_KIND_INLINE);
-  assert(mutation_before.len == len);
+  assert(memcmp(&mutation_before, &want, sizeof(want)) == 0);
+  assert(live_mutation->kind == UINT32_MAX);
   assert(live_mutation->len == len + 1);
-  assert(mutation_callback_after.len == len);
+  assert(live_mutation->aux == UINT64_MAX);
+  assert(memcmp(&mutation_callback_after, &want, sizeof(want)) == 0);
+  assert(mutation_callback_limit == limit);
 }
 
 static void send_bytes(mizu_channel *c, const void *data, size_t len) {
@@ -101,7 +110,7 @@ static void channel_tests(void) {
   assert(((mizu_bytes *) obj)->len == 1 &&
          memcmp(((mizu_bytes *) obj)->data, "z", 1) == 0);
   mizu_bytes_free(obj);
-  assert_live_mutation(1);
+  assert_live_mutation(1, 240);
   mizu_channel_destroy(host);
   mizu_channel_destroy(peer);
 
@@ -141,6 +150,51 @@ static void channel_tests(void) {
 
   mizu_channel_destroy(host);
   mizu_channel_destroy(peer);
+}
+
+static void channel_header_tests(void) {
+  static const mizu_slot_hdr cases[] = {
+    { MIZU_KIND_INLINE, 241, UINT64_MAX },
+    { MIZU_KIND_RAWVEC, UINT32_MAX, MIZU_TYPE_RAW },
+    { MIZU_KIND_SHM_RAW, UINT32_MAX, UINT64_MAX },
+    { UINT32_MAX, UINT32_MAX, UINT64_MAX }
+  };
+  mizu_channel_opts opts;
+  mizu_channel_opts_init(&opts);
+  opts.capacity = 8;
+  opts.slot_size = 256;
+  mizu_binding b;
+  make_binding(&b, NULL, NULL);
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    mizu_channel *host = NULL, *peer = NULL;
+    assert(mizu_channel_create(&host, &opts, &b) == MIZU_OK);
+    char token[64];
+    assert(mizu_channel_token(host, token, sizeof(token)) == MIZU_OK);
+    assert(mizu_channel_attach(&peer, token, &b) == MIZU_OK);
+    assert(mizu_channel_ready_set(peer) == MIZU_OK);
+    assert(mizu_channel_ready_wait(host, 5000) == MIZU_OK);
+    send_bytes(host, "bad", 3);
+    send_bytes(host, "next", 4);
+    char name[80];
+    snprintf(name, sizeof(name), MIZU_PREFIX_LITERAL "%s", token);
+    mizu_shm *shm = NULL;
+    assert(mizu_shm_open_rw(&shm, name, 0) == MIZU_OK);
+    mizu_slot_hdr *live =
+      (mizu_slot_hdr *) ((unsigned char *) mizu_shm_addr(shm) +
+                         MIZU_FIXED_LAYOUT_SIZE);
+    *live = cases[i];
+    int before = read_calls;
+    void *obj = NULL;
+    assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_ERR);
+    assert(strcmp(mizu_channel_error(peer), "corrupt payload slot") == 0);
+    assert(read_calls == before);
+    assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_OK);
+    assert(((mizu_bytes *) obj)->len == 4);
+    mizu_bytes_free(obj);
+    mizu_shm_close(shm, 0);
+    mizu_channel_destroy(host);
+    mizu_channel_destroy(peer);
+  }
 }
 
 // Batch receive ----------------------------------------------------------------
@@ -310,7 +364,7 @@ static void pool_tests(void) {
   assert(mizu_pool_collect(ctrl, &h1, &v, 1000) == MIZU_OK);
   assert(((mizu_bytes *) v)->len == 3);
   mizu_bytes_free(v);
-  assert_live_mutation(3);
+  assert_live_mutation(3, 216);
 
   /* the flag: the failed collect still frees the slot */
   read_fails = 1;
@@ -329,11 +383,76 @@ static void pool_tests(void) {
   mizu_pool_destroy(ctrl);
 }
 
+static mizu_rs_hdr *pool_result0(mizu_shm *shm) {
+  unsigned char *base = mizu_shm_addr(shm);
+  mizu_pool_hdr h;
+  memcpy(&h, base, sizeof(h));
+  size_t off = 128 + (size_t) h.max_workers * sizeof(mizu_wk_slot) +
+    (size_t) h.max_submitters * sizeof(mizu_sub_slot) + MIZU_TIER_SIZE +
+    (size_t) h.max_submitters *
+      (MIZU_INJ_META_SIZE + (size_t) h.inj_cap * h.slot) +
+    (size_t) h.max_workers * ((size_t) h.deque_cap * h.slot);
+  return (mizu_rs_hdr *) (base + off);
+}
+
+static void pool_header_tests(void) {
+  static const mizu_slot_hdr cases[] = {
+    { MIZU_KIND_INLINE, 217, UINT64_MAX },
+    { MIZU_KIND_RAWVEC, UINT32_MAX, MIZU_TYPE_RAW },
+    { MIZU_KIND_RAWSPILL, 0, UINT64_C(217) << 8 },
+    { UINT32_MAX, UINT32_MAX, UINT64_MAX }
+  };
+  mizu_pool_opts opts;
+  mizu_pool_opts_init(&opts);
+  opts.max_workers = 1;
+  opts.max_submitters = 1;
+  opts.injection_cap = 8;
+  opts.per_worker_cap = 8;
+  opts.result_slots = 8;
+  opts.slot_size = 256;
+  mizu_binding cb, wb;
+  make_binding(&cb, NULL, NULL);
+  make_binding(&wb, ctx_exec, &exec_ctx_cookie);
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    mizu_pool *ctrl = NULL, *wk = NULL;
+    assert(mizu_pool_create(&ctrl, &opts, &cb) == MIZU_OK);
+    char token[64];
+    assert(mizu_pool_token(ctrl, token, sizeof(token)) == MIZU_OK);
+    assert(mizu_pool_worker_join(&wk, token, 0, &wb) == MIZU_OK);
+    mizu_bytes first = { "bad", 3 }, next = { "next", 4 };
+    mizu_task t, tn;
+    assert(mizu_pool_submit(ctrl, &first, &t, 1000) == MIZU_OK);
+    assert(mizu_pool_submit(ctrl, &next, &tn, 1000) == MIZU_OK);
+    assert(mizu_pool_step(wk, 1000) == MIZU_STEP_TASK);
+    assert(mizu_pool_step(wk, 1000) == MIZU_STEP_TASK);
+    char name[80];
+    snprintf(name, sizeof(name), MIZU_PREFIX_LITERAL "%s", token);
+    mizu_shm *shm = NULL;
+    assert(mizu_shm_open_rw(&shm, name, 0) == MIZU_OK);
+    pool_result0(shm)->ph = cases[i];
+    int before = read_calls;
+    void *v = NULL;
+    assert(mizu_pool_collect(ctrl, &t, &v, 1000) == MIZU_ERR);
+    assert(strcmp(mizu_pool_error(ctrl), "corrupt payload slot") == 0);
+    assert(read_calls == before);
+    assert(mizu_pool_task_state(ctrl, &t) == MIZU_RS_FREE);
+    assert(mizu_pool_collect(ctrl, &tn, &v, 1000) == MIZU_OK);
+    assert(((mizu_bytes *) v)->len == 4);
+    mizu_bytes_free(v);
+    mizu_shm_close(shm, 0);
+    assert(mizu_pool_leave(wk) == MIZU_OK);
+    mizu_pool_destroy(wk);
+    mizu_pool_destroy(ctrl);
+  }
+}
+
 int main(void) {
   mizu_binding_bytes(&bytesb);
   channel_tests();
+  channel_header_tests();
   batch_tests();
   pool_tests();
+  pool_header_tests();
   puts("test_consume: ok");
   return 0;
 }

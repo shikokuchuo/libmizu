@@ -276,3 +276,28 @@ Best-known swaps: `channel_roundtrip_NIL` 0.37 -> 0.21,
 `pool_submit_collect_NIL` 0.37 -> 0.21, `pool_submit_collect_4KiB` 1.04 ->
 0.79, `pool_steal_w1` / `w2` / `w4` 10.3M / 11.4M / 7.7M -> 18.4M / 12.5M /
 9.9M. `bench_arrow` ran three times and is unchanged from its last entry.
+
+## 2026-12-03 — preliminary snapshot, notify and create-order fixes
+
+A/B isolation, log only: `90659b6` against the preliminary working tree.
+Apple M4 Pro, clang 21, `-O2` without LTO, freshly built identical arms. The
+focused rows use the existing C channel / pool benches with one raw result per
+invocation. The first 20-pair NIL-channel run had a half-tick candidate median
+difference; the independent 40-pair repeat below was exactly neutral, so there
+is no repeatable regression and no best-known update.
+
+| row | baseline median | candidate median | paired difference median (IQR) | paired ratio median |
+|---|---:|---:|---:|---:|
+| `channel_roundtrip_NIL` (40-pair repeat) | 0.4167 us | 0.4167 us | 0.0000 (0.0417) us | 1.000 |
+| `channel_roundtrip_64B` | 0.4167 us | 0.4583 us | 0.0000 (0.0833) us | 1.000 |
+| `pool_submit_collect_NIL` | 0.2500 us | 0.2083 us | 0.0000 (0.0104) us | 1.000 |
+| `pool_submit_collect_4KiB` | 0.8333 us | 0.7917 us | 0.0000 (0.0521) us | 1.000 |
+
+Raw samples: `bench/raw/2026-12-03-preliminary-channel-NIL.json`,
+`bench/raw/2026-12-03-preliminary-channel-NIL-repeat.json`,
+`bench/raw/2026-12-03-preliminary-channel-64B.json`,
+`bench/raw/2026-12-03-preliminary-pool-NIL.json`, and
+`bench/raw/2026-12-03-preliminary-pool-4KiB.json`.
+
+Status: unit + ext + integration green; the create go-live and collected-slot
+notify regressions are green on the fix and fail on `90659b6`.

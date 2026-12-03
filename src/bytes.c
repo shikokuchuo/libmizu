@@ -67,16 +67,13 @@ static int bytes_decline(mizu_read_ctx *ctx, const char *what) {
    transport consumes); a torn header (a length past its bound) is
    declined and consumed likewise, never retried against the same
    bytes. */
-static int bytes_resolve(const mizu_slot_hdr *hdr_in, const uint8_t *payload,
+static int bytes_resolve(const mizu_slot_hdr *hdr, const uint8_t *payload,
                          size_t limit, mizu_read_ctx *ctx,
                          const unsigned char **src_out, size_t *n_out) {
-  /* one read of the header: the slot is peer-writable, so a bound and
-     the length it bounds must come from the same snapshot */
-  const mizu_slot_hdr hdr = *hdr_in;
   const unsigned char *src = payload;
   size_t n = 0;
 
-  switch (hdr.kind) {
+  switch (hdr->kind) {
   case MIZU_KIND_NIL:
     break;
   case MIZU_KIND_INLINE:
@@ -84,8 +81,8 @@ static int bytes_resolve(const mizu_slot_hdr *hdr_in, const uint8_t *payload,
   case MIZU_KIND_STR1:
     /* resolved or slot-resident bytes; len bounds-checked against the
        validated capacity (STR1's NA marker reads as empty) */
-    if (hdr.len > limit) return bytes_decline(ctx, "torn payload header");
-    n = hdr.len;
+    if (hdr->len > limit) return bytes_decline(ctx, "torn payload header");
+    n = hdr->len;
     break;
   case MIZU_KIND_ARENA:
     /* resolved stream bytes; limit is the arena-validated length */
@@ -96,32 +93,32 @@ static int bytes_resolve(const mizu_slot_hdr *hdr_in, const uint8_t *payload,
       /* pool framing: the region name in the payload, its length and the
          wire type packed in aux (the channel's arena framing of this
          kind is resolved by the transport before the call) */
-      uint32_t name_len = (uint32_t) (hdr.aux >> 8);
+      uint32_t name_len = (uint32_t) (hdr->aux >> 8);
       mizu_shm *shm = mizu_read_region(ctx, payload, name_len);
       if (shm == NULL) return -1;
-      if (hdr.len > shm->size) return bytes_decline(ctx, "torn payload header");
+      if (hdr->len > shm->size) return bytes_decline(ctx, "torn payload header");
       src = (const unsigned char *) shm->addr;
-      n = hdr.len;
+      n = hdr->len;
       break;
     }
-    if (hdr.len > limit) return bytes_decline(ctx, "torn payload header");
-    n = hdr.len;
+    if (hdr->len > limit) return bytes_decline(ctx, "torn payload header");
+    n = hdr->len;
     break;
   case MIZU_KIND_SHM_RAW: {
-    mizu_shm *shm = mizu_read_region(ctx, payload, hdr.len);
+    mizu_shm *shm = mizu_read_region(ctx, payload, hdr->len);
     if (shm == NULL) return -1;
     /* aux is the exact stream length: a recycled region is larger than
        the stream it carries, and the slack bytes are a previous
        payload's. A length past the region is a torn header, failed like
        the RAWSPILL branch's — never a silent fallback to the slack. */
-    if (hdr.aux > (uint64_t) shm->size)
+    if (hdr->aux > (uint64_t) shm->size)
       return bytes_decline(ctx, "torn payload header");
-    n = (size_t) hdr.aux;
+    n = (size_t) hdr->aux;
     src = (const unsigned char *) shm->addr;
     break;
   }
   case MIZU_KIND_SHM_VEC: {
-    mizu_shm *shm = mizu_read_region(ctx, payload, hdr.len);
+    mizu_shm *shm = mizu_read_region(ctx, payload, hdr->len);
     if (shm == NULL) return -1;
     int type = 0;
     int64_t n_elems = 0, valid[2];

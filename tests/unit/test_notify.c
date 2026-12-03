@@ -481,12 +481,19 @@ static void test_pool_gates(void) {
   assert(mizu_pool_task_notify(wk, &t, 1, 1) == MIZU_ERR);
   mizu_task bad = mizu_task_make(1, 9999);
   assert(mizu_pool_task_notify(ctrl, &bad, 1, 1) == MIZU_ERR);
+  mizu_task both[2] = { t, bad };
+  assert(mizu_pool_task_notify(ctrl, both, 2, 1) == MIZU_ERR);
+  mizu_rs_row rows[8];
+  uint32_t nr = 0;
+  assert(mizu_pool_tasks_get(ctrl, rows, 8, &nr) == MIZU_OK);
+  assert(nr == 1 && rows[0].waiter_slot == -1);
   /* re-sequence the slot (8 per submitter here): the stale handle's
      announce then refuses */
   assert(mizu_pool_step(wk, 1000) == MIZU_STEP_TASK);
   void *obj = NULL;
   assert(mizu_pool_collect(ctrl, &t, &obj, 1000) == MIZU_OK);
   mizu_bytes_free(obj);
+  assert(mizu_pool_task_notify(ctrl, &t, 1, 1) == MIZU_ERR);
   mizu_task w;
   for (int i = 0; i < 8; i++) {
     assert(mizu_pool_submit(ctrl, &b, &w, 1000) == MIZU_OK);

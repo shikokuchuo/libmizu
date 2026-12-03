@@ -636,6 +636,11 @@ static mizu_status chan_read(mizu_channel *c, const unsigned char *sl,
     bytes = c->rx.arena + off;
     limit = len;
   } else {
+    if (hdr.len > c->inline_max) {
+      *rflags_out = MIZU_READ_CONSUME;
+      *err_out = "corrupt payload slot";
+      return MIZU_ERR;
+    }
     bytes = payload;
     limit = c->inline_max;
   }

@@ -29,6 +29,8 @@ Versions carry an ABI contract: any wire-format change bumps
 
 - `read_fn` now receives a stable header snapshot even if the peer changes
   the live slot while the payload is being read.
+- `mizu_pool_task_notify()` rejects an already-collected task before
+  announcing any task in the batch.
 
 ## [0.2.0] - 2026-11-12
 
