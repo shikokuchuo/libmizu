@@ -58,7 +58,7 @@ TEST_STATIC := build/test/libmizu_test.a
 # define MIZU_SHARED for the visibility attribute.
 ifeq ($(UNAME),Darwin)
   override CFLAGS += -fPIC
-  CPPFLAGS += -DMIZU_SHARED
+  override CPPFLAGS += -DMIZU_SHARED
   SHARED  := libmizu.$(VERSION_MAJOR).dylib
   # the install name bakes PREFIX at link time: the .prefix stamp below
   # relinks the dylib when PREFIX changes, so `make install PREFIX=...`
@@ -78,7 +78,7 @@ else
   # non-PIC (TLS slot in err_tls.c) in the shared link. Not MinGW: PE is
   # always PIC and gcc warns on the flag.
   override CFLAGS += -fPIC
-  CPPFLAGS += -DMIZU_SHARED
+  override CPPFLAGS += -DMIZU_SHARED
   SHARED  := libmizu.so.$(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_PATCH)
   SONAME_FLAG := -Wl,-soname,libmizu.so.$(VERSION_MAJOR)
   SHARED_LD := -shared $(SONAME_FLAG)

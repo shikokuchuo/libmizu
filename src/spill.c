@@ -207,6 +207,7 @@ mizu_shm *mizu_spill_region_get(mizu_spill_fl *fl, size_t n) {
 // Staging services (mizu_ext.h) -------------------------------------------------
 
 mizu_status mizu_stage_spill_get(mizu_handle *h, size_t n, mizu_shm **out) {
+  *out = NULL;
   mizu_shm *shm = mizu_spill_region_get(&h->fl, n);
   if (shm == NULL) {
     mizu_err_record(h, mizu_last_error_category(), "%s",

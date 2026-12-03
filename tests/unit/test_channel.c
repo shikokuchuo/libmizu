@@ -1189,7 +1189,7 @@ int main(int argc, char **argv) {
         _exit(21);
       mizu_handle bh;
       memset(&bh, 0, sizeof(bh));
-      mizu_shm *sp = NULL;
+      mizu_shm *sp = (mizu_shm *) &bh;
       if (mizu_stage_spill_get(&bh, 8192, &sp) != MIZU_ERR || sp != NULL)
         _exit(22);
       if (strstr(mizu_last_error_message(),
