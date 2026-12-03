@@ -142,7 +142,8 @@ RngStreams, doxygen-awesome-css).
   comparisons from all three repos, with release-only, identically compiled
   arms. `tools/test_paired_ab.py` validates it on known-neutral and
   known-costly local experiments; synthetic validation is not a benchmark
-  record. Permanent run logs name the real raw JSON path.
+  record. Never add raw JSON paths or other raw-sample references to
+  `bench/notes.md`.
 - `libmizu.pc.in` — pkg-config template; `make install` sed-substitutes it
   into `$(PREFIX)/lib/pkgconfig/libmizu.pc`.
 - `.clang-tidy` / `.clang-format` / `.editorconfig` — diagnostics and style
