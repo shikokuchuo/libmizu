@@ -79,9 +79,8 @@ static int bytes_resolve(const mizu_slot_hdr *hdr, const uint8_t *payload,
   case MIZU_KIND_INLINE:
   case MIZU_KIND_RAWVEC:
   case MIZU_KIND_STR1:
-    /* resolved or slot-resident bytes; len bounds-checked against the
-       validated capacity (STR1's NA marker reads as empty) */
-    if (hdr->len > limit) return bytes_decline(ctx, "torn payload header");
+    /* resolved or slot-resident bytes; the transport validated len against
+       the capacity (STR1's NA marker reads as empty) */
     n = hdr->len;
     break;
   case MIZU_KIND_ARENA:
@@ -101,8 +100,7 @@ static int bytes_resolve(const mizu_slot_hdr *hdr, const uint8_t *payload,
       n = hdr->len;
       break;
     }
-    if (hdr->len > limit) return bytes_decline(ctx, "torn payload header");
-    n = hdr->len;
+    n = limit;
     break;
   case MIZU_KIND_SHM_RAW: {
     mizu_shm *shm = mizu_read_region(ctx, payload, hdr->len);

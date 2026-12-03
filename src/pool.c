@@ -4350,6 +4350,22 @@ mizu_status mizu_pool_notify_arm(mizu_pool *p, int on) {
   return MIZU_OK;
 }
 
+static mizu_rs_hdr *pool_task_notify_rs(mizu_pool *p, const mizu_task *t) {
+  if (mizu_task_rs_index(t) >= p->hdr.result_slots) {
+    mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "invalid task handle");
+    return NULL;
+  }
+  mizu_rs_hdr *rs = pool_rs(p, mizu_task_rs_index(t));
+  const uint64_t cur = rs_load(rs);
+  if (!pool_word_match(cur, mizu_task_seq(t)) ||
+      mizu_rs_st(cur) == MIZU_RS_FREE) {
+    mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
+                   "task handle already collected or invalidated");
+    return NULL;
+  }
+  return rs;
+}
+
 mizu_status mizu_pool_task_notify(mizu_pool *p, const mizu_task *tasks,
                                  size_t n, int on) {
   if (pool_get(p) == NULL) return MIZU_ERR;
@@ -4364,50 +4380,45 @@ mizu_status mizu_pool_task_notify(mizu_pool *p, const mizu_task *tasks,
   }
   const int32_t announce = (int32_t) p->sub_slot | MIZU_WS_NOTIFY;
   if (on) {
-    for (size_t i = 0; i < n; i++) {
-      if (mizu_task_rs_index(&tasks[i]) >= p->hdr.result_slots) {
-        mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "invalid task handle");
-        return MIZU_ERR;
-      }
-      mizu_rs_hdr *rs = pool_rs(p, mizu_task_rs_index(&tasks[i]));
-      const uint64_t cur = rs_load(rs);
-      if (!pool_word_match(cur, mizu_task_seq(&tasks[i])) ||
-          mizu_rs_st(cur) == MIZU_RS_FREE) {
-        mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
-                       "task handle already collected or invalidated");
-        return MIZU_ERR;
+    if (n == 1) {
+      mizu_rs_hdr *rs = pool_task_notify_rs(p, &tasks[0]);
+      if (rs == NULL) return MIZU_ERR;
+      atomic_store_explicit(&rs->waiter_slot, announce, memory_order_relaxed);
+    } else {
+      for (size_t i = 0; i < n; i++)
+        if (pool_task_notify_rs(p, &tasks[i]) == NULL) return MIZU_ERR;
+      for (size_t i = 0; i < n; i++) {
+        mizu_rs_hdr *rs = pool_rs(p, mizu_task_rs_index(&tasks[i]));
+        /* O(1): the submitter owns the slot from submit — one writer, so
+           the announce stays a plain store */
+        atomic_store_explicit(&rs->waiter_slot, announce, memory_order_relaxed);
       }
     }
+    /* one fence for the batch: the caller's terminal probe follows this
+       call, and the fence is the Dekker pairing the publisher's post-CAS
+       waiter_slot read expects — an unfenced announce can still be on its
+       way when a fast worker publishes (reads -1, signals nothing) while
+       the probe reads a live state, and the wake is lost */
+    atomic_thread_fence(memory_order_seq_cst);
+    return MIZU_OK;
   }
   for (size_t i = 0; i < n; i++) {
-    if (!on && mizu_task_rs_index(&tasks[i]) >= p->hdr.result_slots) {
+    if (mizu_task_rs_index(&tasks[i]) >= p->hdr.result_slots) {
       mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "invalid task handle");
       return MIZU_ERR;
     }
     mizu_rs_hdr *rs = pool_rs(p, mizu_task_rs_index(&tasks[i]));
-    if (on) {
-      /* O(1): the submitter owns the slot from submit — one writer, so
-         the announce stays a plain store */
-      atomic_store_explicit(&rs->waiter_slot, announce, memory_order_relaxed);
-    } else {
-      if (!pool_seq_match(rs, mizu_task_seq(&tasks[i]))) {
-        mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
-                       "task handle already collected or invalidated");
-        return MIZU_ERR;
-      }
-      /* withdraw only our own announce: a consumed one (or a fresh
-         blocking waiter's) is left alone */
-      if (atomic_load_explicit(&rs->waiter_slot, memory_order_relaxed) ==
-          announce)
-        atomic_store_explicit(&rs->waiter_slot, -1, memory_order_relaxed);
+    if (!pool_seq_match(rs, mizu_task_seq(&tasks[i]))) {
+      mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
+                     "task handle already collected or invalidated");
+      return MIZU_ERR;
     }
+    /* withdraw only our own announce: a consumed one (or a fresh
+       blocking waiter's) is left alone */
+    if (atomic_load_explicit(&rs->waiter_slot, memory_order_relaxed) ==
+        announce)
+      atomic_store_explicit(&rs->waiter_slot, -1, memory_order_relaxed);
   }
-  /* one fence for the batch: the caller's terminal probe follows this
-     call, and the fence is the Dekker pairing the publisher's post-CAS
-     waiter_slot read expects — an unfenced announce can still be on its
-     way when a fast worker publishes (reads -1, signals nothing) while
-     the probe reads a live state, and the wake is lost */
-  if (on != 0) atomic_thread_fence(memory_order_seq_cst);
   return MIZU_OK;
 }
 

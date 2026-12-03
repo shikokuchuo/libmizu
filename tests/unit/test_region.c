@@ -24,6 +24,10 @@
 #include <time.h>
 #include <unistd.h>
 #endif
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 #include "internal.h"
 
@@ -152,7 +156,11 @@ static int maps_span(void *addr, uintptr_t *lo, uintptr_t *hi) {
 #endif
 
 int main(void) {
-#ifndef _WIN32
+#ifdef _WIN32
+  SYSTEM_INFO sys_info;
+  GetSystemInfo(&sys_info);
+  const size_t page = (size_t) sys_info.dwPageSize;
+#else
   const long page_size = sysconf(_SC_PAGESIZE);
   assert(page_size > 0);
   const size_t page = (size_t) page_size;
