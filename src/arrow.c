@@ -1262,7 +1262,7 @@ static void arrow_size_col(mizu_arrow *a, int col, arrow_scol *c) {
     if (pc->u64_verbatim) c->blob = (int64_t) arrow_blob_u64(NULL);
     break;
   case MIZU_ARROW_STR:
-    c->body = mizu_mizs_geometry(a->rows).data + pc->str_bytes;
+    c->body = MIZU_MIZS_DATA_OFF(a->rows) + pc->str_bytes;
     break;
   case MIZU_ARROW_DICT:
     c->body = a->rows * 4;
@@ -1955,7 +1955,7 @@ size_t mizu_arrow_size_floor(const mizu_arrow *a) {
       cur += rows * (size_t) pc->row->w_out;
       break;
     case MIZU_ARROW_STR:
-      cur += (size_t) mizu_mizs_geometry(a->rows).data;
+      cur += (size_t) MIZU_MIZS_DATA_OFF(a->rows);
       break;
     case MIZU_ARROW_DICT:
       cur += rows * 4;

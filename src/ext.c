@@ -85,12 +85,7 @@ void mizu_mizh_validity_set(void *base, int64_t off, int64_t count) {
 }
 
 mizu_mizs_geom mizu_mizs_geometry(int64_t n) {
-  mizu_mizs_geom g;
-  g.validity = 0;
-  g.offsets  = (int64_t) MIZU_ALIGN64((uint64_t) (n + 7) / 8);
-  g.encoding = g.offsets + (int64_t) MIZU_ALIGN64(8 * ((uint64_t) n + 1));
-  g.data     = g.encoding + (int64_t) MIZU_ALIGN64((uint64_t) n);
-  return g;
+  return mizu_ext_mizs_geometry_impl(n);
 }
 
 int mizu_mizs_check(const void *base, size_t size, int64_t *n,

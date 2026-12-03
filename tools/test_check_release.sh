@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SCRATCH="${PA_SCRATCH_DIR:-${TMPDIR:-/tmp}}"
+[ -d "$SCRATCH" ] || { echo "test_check_release.sh: missing scratch directory $SCRATCH" >&2; exit 1; }
+WORK=$(mktemp -d "$SCRATCH/libmizu-check-release.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
+trap 'exit 1' HUP INT TERM
+
+CC=${CC:-cc}
+AR=${AR:-ar}
+
+fail() {
+  echo "test_check_release.sh: $*" >&2
+  exit 1
+}
+
+cat > "$WORK/valid.c" <<'EOF'
+void mizu_arrow_write(void) {}
+EOF
+cat > "$WORK/undefined.c" <<'EOF'
+extern void mizu_arrow_write(void);
+void (*release_check_probe(void))(void) { return mizu_arrow_write; }
+EOF
+cat > "$WORK/forbidden.c" <<'EOF'
+void mizu_arrow_write(void) {}
+void mizu_assert_fail(void) {}
+EOF
+
+for unit in valid undefined forbidden; do
+  "$CC" -c "$WORK/$unit.c" -o "$WORK/$unit.o"
+  "$AR" rcs "$WORK/$unit.a" "$WORK/$unit.o"
+done
+
+expect_failure() {
+  local archive=$1 message=$2 log
+  log="$WORK/$(basename "$archive" .a).log"
+  if "$ROOT/tools/check-release.sh" "$archive" >"$log" 2>&1; then
+    fail "$(basename "$archive") passed unexpectedly"
+  fi
+  if ! grep -q "$message" "$log"; then
+    cat "$log" >&2
+    fail "$(basename "$archive") failed for the wrong reason"
+  fi
+}
+
+"$ROOT/tools/check-release.sh" "$WORK/valid.a" >/dev/null
+expect_failure "$WORK/undefined.a" "production mizu_arrow_write missing"
+expect_failure "$WORK/forbidden.a" "debug/test-only symbol"
+
+echo "check-release regression tests: ok"

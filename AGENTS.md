@@ -162,7 +162,8 @@ RngStreams, doxygen-awesome-css).
   compile-time equality guards. `tools/test_amalgamation_stale.sh` proves each
   deliberate stale-file mixture fails and all three consumer forms still run.
 - `tools/check-release.sh` — proves the release archive excludes debug/test
-  helpers and retains the production Arrow writer; run by `make check-release`.
+  helpers and defines the production Arrow writer; run by `make check-release`.
+  `tools/test_check_release.sh` covers its synthetic-archive regressions.
 - `tools/check-exports.sh` — diffs the shared library's exported `mizu_*`
   symbols against `tools/exports.txt` (no leaks, no missing = ABI break);
   `--write` regenerates after an intended change. Run in CI.
@@ -184,7 +185,7 @@ The Makefile is the only build system (on Unix):
 make                  # libmizu.a + shared library
 make test             # unit + ext tiers (per-PR)
 make test-unit        # unit tier only
-make test-tools       # paired A/B driver + interop corpus tool validation
+make test-tools       # paired A/B, interop corpus and release-check tool validation
 make test-ext         # ext surface tier (EXT_PROBE_EXPORTS mode)
 make test-integration # fork/spawn tier
 make test-soak        # soak tier (on demand; SOAK_SECONDS / MIZU_SOAK_SECONDS)

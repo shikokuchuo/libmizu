@@ -102,10 +102,15 @@ BENCH_BIN     := $(BENCH_SRC:.c=)
 # short fixed-seed bursts (deterministic given seed and run count).
 FUZZ_SRC  := $(wildcard tests/fuzz/*.c)
 FUZZ_BIN  := $(FUZZ_SRC:.c=)
+FUZZ_OBJ  := $(patsubst src/%.c,build/fuzz/%.o,$(SRC))
+FUZZ_STATIC := build/fuzz/libmizu_fuzz.a
 FUZZ_CC   ?= clang
 FUZZ_SAN  ?= -fsanitize=fuzzer,address,undefined
 FUZZ_RUNS ?= 100000
 FUZZ_SEED ?= 1
+FUZZ_CPPFLAGS = -Iinclude -Isrc $(FEATURE_CPPFLAGS) $(TEST_CPPFLAGS)
+FUZZ_CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Werror \
+              -g -O1 $(FUZZ_SAN) -fno-omit-frame-pointer
 
 .PHONY: all static shared test test-unit test-tools test-ext test-integration \
         test-soak test-fuzz test-amalgamation check-release bench coverage \
@@ -176,6 +181,7 @@ test: test-unit test-ext
 test-tools:
 	python3 tools/test_paired_ab.py
 	python3 tools/test_interop_corpus.py
+	tools/test_check_release.sh
 
 test-unit: $(TEST_UNIT_BIN)
 	@for t in $(TEST_UNIT_BIN); do echo "== $$t"; ./$$t || exit 1; done
@@ -197,14 +203,18 @@ test-soak: $(TEST_SOAK_BIN)
 	done
 
 # Fuzz: libFuzzer harnesses for the parsers a crashed peer can leave
-# torn (preamble validate, pool header, REF/SHM_RAW identifier). The
-# library sources compile into each binary — the static lib's objects
-# carry no sanitizer instrumentation.
-tests/fuzz/%: tests/fuzz/%.c $(SRC)
-	$(FUZZ_CC) -Iinclude -Isrc $(FEATURE_CPPFLAGS) $(TEST_CPPFLAGS) \
-	  -std=c11 -Wall -Wextra -Wpedantic -Werror \
-	  -g -O1 $(FUZZ_SAN) -fno-omit-frame-pointer \
-	  -o $@ $< $(SRC) $(LDLIBS)
+# torn. A dedicated archive retains the sanitizer and coverage
+# instrumentation while sharing the core compilation across harnesses.
+build/fuzz/%.o: src/%.c include/mizu.h include/mizu_ext.h src/internal.h src/mizu_attr.h
+	@mkdir -p $(@D)
+	$(FUZZ_CC) $(FUZZ_CPPFLAGS) $(FUZZ_CFLAGS) -c -o $@ $<
+
+$(FUZZ_STATIC): $(FUZZ_OBJ)
+	$(AR) rcs $@ $(FUZZ_OBJ)
+
+tests/fuzz/%: tests/fuzz/%.c $(FUZZ_STATIC)
+	$(FUZZ_CC) $(FUZZ_CPPFLAGS) $(FUZZ_CFLAGS) \
+	  -o $@ $< $(FUZZ_STATIC) $(LDLIBS)
 
 test-fuzz: $(FUZZ_BIN)
 	@for f in $(FUZZ_BIN); do \
@@ -267,28 +277,21 @@ coverage-export: coverage-run
 amalgamation:
 	tools/amalgamate.sh
 
-# Unit coverage over the amalgamation uses the same debug + hook defines as
-# the dedicated archive. The public and ext consumers intentionally receive
-# no defines: mizu.c's source prologue must supply its own Linux features.
+# Unit coverage over the amalgamation shares one debug + hook object. The
+# stale-mixture script builds the no-defines object once for all three public
+# consumer forms, whose source prologue must supply its own Linux features.
 test-amalgamation:
 	tools/amalgamate.sh
 	@mkdir -p build/amalgamation
+	$(CC) -I. -Isrc $(FEATURE_CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) \
+	  $(LDFLAGS) -c mizu.c -o build/amalgamation/mizu_test.o
 	@for t in $(filter-out tests/unit/test_go_live.c,$(TEST_UNIT_SRC)); do \
 	  b=build/amalgamation/$$(basename $$t .c); \
 	  echo "== $$t (amalgamation)"; \
 	  $(CC) -I. -Isrc $(FEATURE_CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) \
-	    $(LDFLAGS) -o $$b $$t mizu.c $(LDLIBS) || exit 1; \
+	    $(LDFLAGS) -o $$b $$t build/amalgamation/mizu_test.o $(LDLIBS) || exit 1; \
 	  ./$$b || exit 1; \
 	done
-	@printf '%s\n' '#include "mizu.h"' \
-	  'int main(void) { return mizu_version() == 0; }' \
-	  > build/amalgamation/public_only.c
-	$(CC) -I. $(CFLAGS) $(LDFLAGS) -o build/amalgamation/public_only \
-	  build/amalgamation/public_only.c mizu.c $(LDLIBS)
-	./build/amalgamation/public_only
-	$(CC) -I. $(CFLAGS) $(LDFLAGS) -o build/amalgamation/ext_surface \
-	  tests/ext_surface.c mizu.c $(LDLIBS)
-	./build/amalgamation/ext_surface
 	tools/test_amalgamation_stale.sh
 
 build/release/%: tests/unit/%.c $(STATIC)

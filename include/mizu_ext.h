@@ -1175,18 +1175,22 @@ MIZU_STATIC_ASSERT(offsetof(mizu_mizl_entry, data_offset) ==
                    offsetof(mizu_mizl_entry, valid) == MIZU_MIZL_ENTRY_SIZE,
                    "mizu_mizl_entry prefixes the wire directory entry");
 
+MIZU_EXT_INLINE mizu_mizs_geom mizu_ext_mizs_geometry_impl(int64_t n) {
+  mizu_mizs_geom g;
+  g.validity = 0;
+  g.offsets  = MIZU_MIZS_OFFSETS_OFF(n);
+  g.encoding = g.offsets + (int64_t) MIZU_ALIGN64(8 * ((uint64_t) n + 1));
+  g.data     = g.encoding + (int64_t) MIZU_ALIGN64((uint64_t) n);
+  return g;
+}
+
 /** The string block's section offsets for n strings (each section 64-byte
    aligned from the block start). Dual form, like the helpers below. */
 #ifdef MIZU_EXT_NO_INLINES
 MIZU_API mizu_mizs_geom mizu_mizs_geometry(int64_t n);
 #else
 MIZU_EXT_INLINE mizu_mizs_geom mizu_mizs_geometry(int64_t n) {
-  mizu_mizs_geom g;
-  g.validity = 0;
-  g.offsets  = MIZU_MIZS_OFFSETS_OFF(n);
-  g.encoding = MIZU_MIZS_ENCODING_OFF(n);
-  g.data     = MIZU_MIZS_DATA_OFF(n);
-  return g;
+  return mizu_ext_mizs_geometry_impl(n);
 }
 #endif
 
@@ -1303,11 +1307,7 @@ MIZU_EXT_INLINE void mizu_ext_na_store(int type, void *dst, uint64_t i) {
 MIZU_EXT_INLINE int mizu_ext_mizl_ent(const void *base, size_t size,
                                      int64_t i, mizu_mizl_entry *e) {
   const unsigned char *dir = (const unsigned char *) base + MIZU_MIZL_ENTRY_OFF(i);
-  memcpy(&e->data_offset, dir + MIZU_MIZL_DATA_OFFSET_OFF, 8);
-  memcpy(&e->data_size, dir + MIZU_MIZL_DATA_SIZE_OFF, 8);
-  memcpy(&e->sexptype, dir + MIZU_MIZL_SEXPTYPE_OFF, 4);
-  memcpy(&e->attrs_size, dir + MIZU_MIZL_ENTRY_ATTRS_SIZE_OFF, 4);
-  memcpy(&e->length, dir + MIZU_MIZL_LENGTH_OFF, 8);
+  memcpy(e, dir, MIZU_MIZL_ENTRY_SIZE);
   if (e->data_offset < 0 || (e->data_offset & 63) != 0 ||
       e->data_size < 0 ||
       (uint64_t) e->data_offset > (uint64_t) size ||
@@ -1330,7 +1330,7 @@ MIZU_EXT_INLINE int mizu_ext_mizl_ent(const void *base, size_t size,
     if (e->length < 0 || e->length > body / (int64_t) elt) return -1;
   } else if (tag == MIZU_TYPE_STR) {
     if (e->length < 0 || e->length > ((int64_t) 1 << 50) ||
-        mizu_mizs_geometry(e->length).data > body)
+        MIZU_MIZS_DATA_OFF(e->length) > body)
       return -1;
   } else if (tag == MIZU_TYPE_VEC) {
     if (e->length < 0) return -1;
@@ -1387,7 +1387,7 @@ MIZU_EXT_INLINE int mizu_ext_mizs_check_impl(const void *base, size_t size,
   if (attrs < 0 || count < 0 || count > ((int64_t) 1 << 50) || block < 0)
     return -1;
   if (!mizu_ext_flags_known(base)) return -1;
-  const int64_t fixed = mizu_mizs_geometry(count).data;
+  const int64_t fixed = MIZU_MIZS_DATA_OFF(count);
   if (fixed > block ||
       block > (int64_t) size - (int64_t) MIZU_HEADER_SIZE ||
       (int64_t) attrs >

@@ -264,6 +264,19 @@ int main(void) {
          ((uint64_t) 14 | ((uint64_t) (1u << 20) << 8)));
   assert(mizu_aux_type(mizu_aux_shm_vec(MIZU_TYPE_REAL, 1u << 20)) == 14);
   assert(mizu_aux_hi(mizu_aux_rawspill_pool(MIZU_TYPE_INT64, 27)) == 27);
+  static const struct {
+    int64_t n, offsets, encoding, data;
+  } geometry[] = {
+    { 0, 0, 64, 64 },     { 1, 64, 128, 192 },
+    { 8, 64, 192, 256 },  { 9, 64, 192, 256 },
+    { 64, 64, 640, 704 }, { 65, 64, 640, 768 }
+  };
+  for (size_t i = 0; i < sizeof geometry / sizeof geometry[0]; i++) {
+    mizu_mizs_geom g = mizu_mizs_geometry(geometry[i].n);
+    assert(g.validity == 0 && g.offsets == geometry[i].offsets &&
+           g.encoding == geometry[i].encoding && g.data == geometry[i].data);
+    assert(MIZU_MIZS_DATA_OFF(geometry[i].n) == g.data);
+  }
   unsigned char mizh[MIZU_HEADER_SIZE + 24];
   memset(mizh, 0xAA, sizeof mizh);
   mizu_mizh_write(mizh, MIZU_TYPE_REAL, 3);

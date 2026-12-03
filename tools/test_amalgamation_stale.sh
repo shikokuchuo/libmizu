@@ -92,21 +92,26 @@ cat > "$WORK/public_only.c" <<'EOF'
 int main(void) { return mizu_version() == 0; }
 EOF
 
+"$CC" -I"$PRISTINE" "${CFLAGS[@]}" \
+  -c "$PRISTINE/mizu.c" -o "$WORK/mizu.o"
+
 echo "== no-defines public consumer"
 "$CC" -I"$PRISTINE" "${CFLAGS[@]}" \
-  -o "$WORK/public_only" "$WORK/public_only.c" "$PRISTINE/mizu.c" ${LDLIBS[@]+"${LDLIBS[@]}"}
+  -o "$WORK/public_only" "$WORK/public_only.c" "$WORK/mizu.o" ${LDLIBS[@]+"${LDLIBS[@]}"}
 "$WORK/public_only"
 
 echo "== no-defines inline ext consumer"
 "$CC" -I"$PRISTINE" "${CFLAGS[@]}" \
-  -o "$WORK/ext_inline" "$ROOT/tests/ext_surface.c" "$PRISTINE/mizu.c" \
+  -o "$WORK/ext_inline" "$ROOT/tests/ext_surface.c" "$WORK/mizu.o" \
   ${LDLIBS[@]+"${LDLIBS[@]}"}
 "$WORK/ext_inline"
 
+"$CC" -I"$PRISTINE" "${CFLAGS[@]}" \
+  -c "$PRISTINE/mizu_ext.c" -o "$WORK/mizu_ext.o"
 echo "== exported ext consumer"
 "$CC" -I"$PRISTINE" "${CFLAGS[@]}" -DEXT_PROBE_EXPORTS \
   -o "$WORK/ext_exported" "$ROOT/tests/ext_surface.c" \
-  "$PRISTINE/mizu.c" "$PRISTINE/mizu_ext.c" ${LDLIBS[@]+"${LDLIBS[@]}"}
+  "$WORK/mizu.o" "$WORK/mizu_ext.o" ${LDLIBS[@]+"${LDLIBS[@]}"}
 "$WORK/ext_exported"
 
 for file in mizu.c mizu.h mizu_ext.h mizu_ext.c; do
@@ -122,12 +127,12 @@ for file in mizu.c mizu.h mizu_ext.h mizu_ext.c; do
     label="stale-$file-$target"
     if [ "$target" = core ]; then
       expect_digest_failure "$label" \
-        "$CC" -I"$CURRENT" "${CFLAGS[@]}" -c "$CURRENT/mizu.c" \
-        -o "$WORK/$label.o"
+        "$CC" -I"$CURRENT" "${CFLAGS[@]}" -E "$CURRENT/mizu.c" \
+        -o /dev/null
     else
       expect_digest_failure "$label" \
-        "$CC" -I"$CURRENT" "${CFLAGS[@]}" -c "$CURRENT/mizu_ext.c" \
-        -o "$WORK/$label.o"
+        "$CC" -I"$CURRENT" "${CFLAGS[@]}" -E "$CURRENT/mizu_ext.c" \
+        -o /dev/null
     fi
   done
 done
