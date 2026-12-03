@@ -33,6 +33,8 @@ jobs:
         run: |
           tools/amalgamate.sh
           for t in tests/unit/*.c; do
+            # pool.c is already linked into this test for CAS instrumentation.
+            [ "$t" != tests/unit/test_go_live.c ] || continue
             cc -std=c11 -Wall -Wextra -Wpedantic -Werror \
               -I. -Isrc "$t" mizu.c -o test_amalg
             ./test_amalg
