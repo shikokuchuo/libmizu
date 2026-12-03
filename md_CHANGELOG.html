@@ -110,11 +110,13 @@ Changed</h2>
 <ul>
 <li><span class="tt"><a class="el" href="mizu__ext_8h.html#a1f9d5027f855f2e05b26065d18459800" title="A null-free utf8 or large_utf8 column&#39;s strings over every batch, concatenated for a binding&#39;s own st...">mizu_arrow_col_utf8</a></span> (binding-author tier) also concatenates a null-free <span class="tt">large_utf8</span> column, narrowing its offsets, where it declined before.</li>
 <li>A batch submit wakes at most one idle worker per task: a short batch no longer wakes every idle worker in the pool, and no worker is woken twice for the same batch.</li>
+<li>Single-task <span class="tt">mizu_pool_task_notify()</span> announcements and built-in bytes payload reads have lower overhead.</li>
 </ul>
 <h2 class="doxsection"><a class="anchor" id="autotoc_md36"></a>
 Fixed</h2>
 <ul>
 <li><span class="tt">read_fn</span> now receives a stable header snapshot even if the peer changes the live slot while the payload is being read.</li>
+<li><span class="tt">mizu_pool_task_notify()</span> rejects an already-collected task before announcing any task in the batch.</li>
 </ul>
 <h1 class="doxsection"><a class="anchor" id="autotoc_md37"></a>
 [0.2.0] - 2026-11-12</h1>
