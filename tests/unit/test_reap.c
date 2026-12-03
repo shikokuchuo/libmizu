@@ -8,12 +8,6 @@
    binary (argv mode "child") so a threaded parent never forks. Run via
    `make test`. */
 
-/* _GNU_SOURCE: glibc hides O_CLOEXEC, MAP_POPULATE, pidfd_open, ...
-   under strict -std=c11; define before any system header. */
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#  define _GNU_SOURCE
-#endif
-
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

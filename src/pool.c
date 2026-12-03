@@ -24,7 +24,7 @@ struct mizu_reap_ctx_s {
 };
 
 struct mizu_pool_s {
-  struct mizu_handle_s h;         /* first member: the seam view */
+  struct mizu_handle_s h;
   mizu_shm shm;                   /* our mapping; unmapped only in release */
   mizu_pool_hdr hdr;
   unsigned char *base;
@@ -163,6 +163,9 @@ struct mizu_pool_s {
                                            plain increment */
 };
 
+MIZU_STATIC_ASSERT(offsetof(struct mizu_pool_s, h) == 0,
+                   "the generic handle view prefixes a pool handle");
+
 // Layout ----------------------------------------------------------------------------
 
 static uint64_t pool_ring_bytes(const mizu_pool_hdr *h) {
@@ -176,6 +179,16 @@ static uint64_t pool_ring_bytes(const mizu_pool_hdr *h) {
 static uint64_t pool_align128(uint64_t off) {
   return (off + 127) & ~(uint64_t) 127;
 }
+
+MIZU_STATIC_ASSERT(sizeof(mizu_wk_slot) % 128 == 0 &&
+                   sizeof(mizu_sub_slot) % 128 == 0,
+                   "registry slots preserve 128-byte alignment");
+MIZU_STATIC_ASSERT(MIZU_TIER_SIZE % 128 == 0,
+                   "the pool tier preserves 128-byte alignment");
+MIZU_STATIC_ASSERT(MIZU_INJ_META_SIZE % 128 == 0,
+                   "injection metadata preserves 128-byte alignment");
+MIZU_STATIC_ASSERT(MIZU_CTRL_SIZE % 128 == 0,
+                   "the pool control block preserves 128-byte alignment");
 
 /* Region size implied by a header; the create sizes with it and the attach
    validator checks against it, so both sides share one piece of offset math. */
@@ -283,7 +296,7 @@ const char *mizu_pool_hdr_validate(const void *region, size_t region_size,
       (h.deque_cap & (h.deque_cap - 1)) != 0 || h.deque_cap < 2 ||
       (h.slot & (h.slot - 1)) != 0 || h.slot < 128 || h.slot > (1u << 20))
     return "queue capacities or slot size are not valid powers of two";
-  if (h.result_slots == 0 || h.result_slots > (1u << 24) ||
+  if (h.result_slots == 0 || h.result_slots > (1u << MIZU_TASK_RS_BITS) ||
       h.result_slots % h.max_submitters != 0)
     return "result slots are out of range or not a multiple of the "
            "submitter capacity";
@@ -683,7 +696,7 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
                        "slot_size must be a power of two between 128 and 2^20");
     return MIZU_ERR;
   }
-  if (rslots < maxs || rslots > ((uint64_t) 1 << 24)) {
+  if (rslots < maxs || rslots > ((uint64_t) 1 << MIZU_TASK_RS_BITS)) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                        "result_slots must be between max_submitters and 2^24");
     return MIZU_ERR;
@@ -692,7 +705,7 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
   /* the task handle's 24-bit rs_index bounds the rounded count too: a
      partition carry past 2^24 rounds down (maxs <= 64 keeps the floor a
      positive multiple) */
-  if (rslots > ((uint64_t) 1 << 24)) rslots = ((uint64_t) 1 << 24) / maxs * maxs;
+  if (rslots > ((uint64_t) 1 << MIZU_TASK_RS_BITS)) rslots = ((uint64_t) 1 << MIZU_TASK_RS_BITS) / maxs * maxs;
   const char *livedir = mizu_live_dir();
   if (livedir == NULL) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
@@ -4711,7 +4724,9 @@ int mizu_pool_deque_pull(mizu_pool *p, uint32_t n) {
 
 // Stop ---------------------------------------------------------------------------------
 
+#ifdef MIZU_TEST_HOOKS
 void (*mizu_pool_stop_test_hook)(mizu_pool *, uint32_t, uint32_t, int) = NULL;
+#endif
 
 mizu_status mizu_pool_stop(mizu_pool *p, double timeout_ms) {
   if (p == NULL || p->released) return MIZU_OK;   /* stop is idempotent */
@@ -4743,14 +4758,18 @@ mizu_status mizu_pool_stop(mizu_pool *p, double timeout_ms) {
           st == MIZU_WK_CLAIMING)
         clean = 0;
     }
+#ifdef MIZU_TEST_HOOKS
     if (!clean && mizu_pool_stop_test_hook != NULL)
       mizu_pool_stop_test_hook(p, 0, 0, 0);
+#endif
     if (clean || (deadline >= 0 && mizu_now() >= deadline)) break;
     for (uint32_t i = 0; i < p->hdr.max_workers; i++)
       mizu_unpark(pool_wk_pk(p, i));
+#ifdef MIZU_TEST_HOOKS
     if (mizu_pool_stop_test_hook != NULL)
       mizu_pool_stop_test_hook(p, e,
                                mizu_parker_snapshot(pool_sub_pk(p, 0)), 1);
+#endif
     mizu_park_bracket(&p->h.binding, 1);
     mizu_park(pool_sub_pk(p, 0), e, 50);
     mizu_park_bracket(&p->h.binding, 0);

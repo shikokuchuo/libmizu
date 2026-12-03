@@ -2,12 +2,6 @@
    ledger, the zc producer-loan release, the SHM_RAW consumer mapping
    cache, and the per-slot retain table. */
 
-/* _GNU_SOURCE: glibc hides MADV_COLLAPSE behind __USE_MISC under strict
-   -std=c11; define before any system header. */
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#  define _GNU_SOURCE
-#endif
-
 #include <stdlib.h>
 #if defined(__linux__)
 #include <sys/mman.h>

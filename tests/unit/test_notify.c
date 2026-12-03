@@ -3,12 +3,6 @@
    in-process as channel and pool pairs staging through the built-in bytes
    binding. Assert-based; run via `make test`. */
 
-/* _GNU_SOURCE: glibc hides nanosleep and other POSIX declarations under
-   strict -std=c11; define before any system header. */
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#  define _GNU_SOURCE
-#endif
-
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

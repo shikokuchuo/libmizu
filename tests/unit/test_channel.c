@@ -5,12 +5,6 @@
    scenario execs this binary (argv mode "peer") so a threaded parent
    never forks. Assert-based; run via `make test`. */
 
-/* _GNU_SOURCE: glibc hides flock and other POSIX declarations under
-   strict -std=c11; define before any system header. */
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#  define _GNU_SOURCE
-#endif
-
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -959,8 +953,9 @@ int main(int argc, char **argv) {
     snprintf(name, sizeof(name), MIZU_PREFIX_LITERAL "%s", token);
     assert(mizu_shm_open_rw(&shm, name, 0) == MIZU_OK);
     uint64_t bad_off = 64u << 20;                 /* past the arena */
-    memcpy((char *) mizu_shm_addr(shm) + MIZU_FIXED_LAYOUT_SIZE + 8,
-           &bad_off, 8);                          /* slot 0's hdr.aux */
+    memcpy((char *) mizu_shm_addr(shm) + MIZU_FIXED_LAYOUT_SIZE +
+             offsetof(mizu_slot_hdr, aux),
+           &bad_off, sizeof(bad_off));
     mizu_shm_close(shm, 0);
     void *obj = NULL;
     assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_ERR);
@@ -1018,7 +1013,8 @@ int main(int argc, char **argv) {
     snprintf(name, sizeof(name), MIZU_PREFIX_LITERAL "%s", token);
     assert(mizu_shm_open_rw(&shm, name, 0) == MIZU_OK);
     uint64_t zero = 0;
-    memcpy((char *) mizu_shm_addr(shm) + 56, &zero, 8);   /* livedir_size */
+    memcpy((char *) mizu_shm_addr(shm) + offsetof(mizu_preamble, livedir_size),
+           &zero, sizeof(zero));
     mizu_shm_close(shm, 0);
     mizu_channel *tp = NULL;
     assert(mizu_channel_attach(&tp, token, &bytesb) == MIZU_ERR);

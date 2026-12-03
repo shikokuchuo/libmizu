@@ -16,6 +16,15 @@ Versions carry an ABI contract: any wire-format change bumps
 - `mizu_arrow_open_lazy`, `mizu_arrow_validate` and `mizu_arrow_size_floor`
   (binding-author tier): open an Arrow frame without walking its string
   columns, so a column registered as a remote leaf is never walked.
+- Core test builds now enable file/line debug assertions through `MIZU_DEBUG`.
+- The binding-author tier adds named MIZH/MIZS/MIZL field and directory
+  offsets, MIZS geometry and MIZL entry macros, aux packing, task-stream peek
+  offsets and kinds, and morsel CLAIM-word helpers. These additive source-level
+  helpers are carried by the next ext-tier minor release: they add
+  no exported symbols, change no wire bytes, and do not bump
+  `MIZU_ABI_VERSION`. The new `mizu_entity`, `MIZU_TASK_RS_BITS`, and
+  result-state width names stay in `mizu.h` because they describe its existing
+  public channel and task/result-slot wire structures.
 
 ### Changed
 
@@ -26,6 +35,18 @@ Versions carry an ABI contract: any wire-format change bumps
   for the same batch.
 - Single-task `mizu_pool_task_notify()` announcements and built-in bytes
   payload reads have lower overhead.
+- Release libraries no longer contain the deterministic pool-stop test hook
+  or the test-only Arrow row-count helper. Test and release builds now use
+  separate objects, while benchmarks remain release-only.
+- Controlled Linux builds supply `_GNU_SOURCE` uniformly. The four-file
+  amalgamation remains self-contained and still needs no consumer defines.
+- Channel, pool, layout and interchange wire constants and struct offsets now
+  have compile-time pins in both release and debug builds. Header readers and
+  the Arrow writer use the same direct offset and geometry macros, with no new
+  run-time checks or indirect calls on their hot paths.
+- Mixing files from different four-file amalgamations now fails at compile
+  time with a digest mismatch. `make test-amalgamation` checks deliberate stale
+  mixtures as well as the public, header-inline and exported-ext consumers.
 
 ### Fixed
 

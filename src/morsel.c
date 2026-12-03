@@ -31,7 +31,7 @@ static MIZU_ATOMIC(uint32_t) *morsel_claim_word(void *base,
                                                uint32_t r) {
   return (MIZU_ATOMIC(uint32_t) *)
     ((unsigned char *) base + h->state_off + MIZU_MORSEL_CLAIM_OFF +
-     (uint64_t) r * 4);
+     (uint64_t) r * sizeof(uint32_t));
 }
 
 // Header layout and validation -----------------------------------------------------
@@ -71,7 +71,7 @@ uint64_t mizu_morsel_layout(mizu_morsel_hdr *h, uint64_t n,
      cursor and every CLAIM word ((0 << 2) | IDLE) start armed for
      generation 0 */
   h->state_off = off;
-  off = MIZU_ALIGN64(off + MIZU_MORSEL_CLAIM_OFF + (uint64_t) claim_n * 4);
+  off = MIZU_ALIGN64(off + MIZU_MORSEL_CLAIM_OFF + (uint64_t) claim_n * sizeof(uint32_t));
   /* the out-area guard subtracts off from the 2^46 cap: reject past it
      first — a huge x section puts off over the cap while every input
      stays in range, and the subtraction would underflow */
@@ -130,10 +130,10 @@ const char *mizu_morsel_hdr_check(const void *base, size_t size,
   if (h.claim_n == 0 || h.claim_n > (1u << 16) ||
       h.state_off != end || (h.state_off & 63) != 0 ||
       h.state_off > size ||
-      MIZU_MORSEL_CLAIM_OFF + (uint64_t) h.claim_n * 4 > size - h.state_off)
+      MIZU_MORSEL_CLAIM_OFF + (uint64_t) h.claim_n * sizeof(uint32_t) > size - h.state_off)
     return "morsel state section lies outside the region";
   end = MIZU_ALIGN64(h.state_off + MIZU_MORSEL_CLAIM_OFF +
-                    (uint64_t) h.claim_n * 4);
+                    (uint64_t) h.claim_n * sizeof(uint32_t));
   if (h.out_type != 0) {
     size_t elt = mizu_type_elt_size((int) h.out_type);
     if (elt == 0 || h.out_elt != elt || h.out_m == 0 ||
@@ -175,9 +175,9 @@ int mizu_morsel_next(void *base, const mizu_morsel_hdr *h,
      later transitions — and a run resumed through an aliased ctx — fall
      straight through. */
   MIZU_ATOMIC(uint32_t) *cw = morsel_claim_word(base, h, r);
-  uint32_t running = (gen << 2) | MIZU_MORSEL_RUNNING;
+  uint32_t running = MIZU_MORSEL_WORD(gen, MIZU_MORSEL_RUNNING);
   uint32_t w = atomic_load_explicit(cw, memory_order_acquire);
-  if (w == ((gen << 2) | MIZU_MORSEL_IDLE) &&
+  if (w == (MIZU_MORSEL_WORD(gen, MIZU_MORSEL_IDLE)) &&
       atomic_compare_exchange_strong_explicit(cw, &w, running,
                                               memory_order_seq_cst,
                                               memory_order_acquire))
@@ -256,7 +256,7 @@ uint32_t mizu_morsel_reset(void *base, const mizu_morsel_hdr *h) {
     MIZU_MORSEL_GEN_MASK;
   for (uint32_t r = 0; r < h->claim_n; r++)
     atomic_store_explicit(morsel_claim_word(base, h, r),
-                          (gen << 2) | MIZU_MORSEL_IDLE,
+                          MIZU_MORSEL_WORD(gen, MIZU_MORSEL_IDLE),
                           memory_order_seq_cst);
   atomic_store_explicit(morsel_cursor_word(base, h), 0,
                         memory_order_seq_cst);
@@ -280,12 +280,12 @@ int mizu_morsel_abandon(void *base, const mizu_morsel_hdr *h, uint32_t r,
                          memory_order_acquire) != 0;
   uint32_t w = atomic_load_explicit(cw, memory_order_acquire);
   if (armed)
-    while (w == ((gen << 2) | MIZU_MORSEL_IDLE))
+    while (w == (MIZU_MORSEL_WORD(gen, MIZU_MORSEL_IDLE)))
       if (atomic_compare_exchange_strong_explicit(
-            cw, &w, (gen << 2) | MIZU_MORSEL_ABANDONED,
+            cw, &w, MIZU_MORSEL_WORD(gen, MIZU_MORSEL_ABANDONED),
             memory_order_seq_cst, memory_order_acquire))
         return MIZU_MORSEL_ABANDONED;
-  return (int) (w & 3u);
+  return (int) MIZU_MORSEL_STATE(w);
 }
 
 void mizu_morsel_cancel_set(void *base, const mizu_morsel_hdr *h) {

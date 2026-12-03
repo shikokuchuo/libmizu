@@ -23,6 +23,7 @@ rem /W4, not -Wall: clang-cl maps -Wall to /Wall (-Weverything), which
 rem misfires -Wpre-c11-compat on C11 constructs even with the standard
 rem set; /W4 maps to clang's -Wall -Wextra.
 set CFLAGS=-nologo /std:c11 -O2 /W4 -Werror -Iinclude -Isrc -D_CRT_SECURE_NO_WARNINGS
+set TESTCFLAGS=%CFLAGS% -DMIZU_DEBUG -DMIZU_TEST_HOOKS
 set DLLFLAGS=-nologo /std:c11 -O2 /W4 -Werror -Iinclude -Isrc -DMIZU_SHARED -DMIZU_BUILDING -D_CRT_SECURE_NO_WARNINGS
 rem Every TU is platform-guarded internally; a foreign platform's file
 rem compiles empty — so the source set is the src\*.c glob, as in the
@@ -48,8 +49,16 @@ for %%f in (src\*.c) do (
 clang-cl -nologo -LD build\dll\*.obj -Fe:build\mizu.dll -link -IMPLIB:build\mizu-dll.lib || goto :fail
 
 if "%~1"=="test" (
+  rem Unit tests use their own debug + hook objects. test_go_live.c's direct
+  rem pool.c inclusion receives the same defines; the archive's pool.obj is
+  rem not pulled because that TU already resolves the pool symbols.
+  mkdir build\test
+  for %%f in (src\*.c) do (
+    clang-cl %TESTCFLAGS% -c %%f -Fobuild\test\ || goto :fail
+  )
+  lib -nologo -out:build\mizu-test.lib build\test\*.obj || goto :fail
   for %%t in (tests\unit\*.c) do (
-    clang-cl %CFLAGS% %%t build\mizu.lib -Fe:build\%%~nt.exe || goto :fail
+    clang-cl %TESTCFLAGS% %%t build\mizu-test.lib -Fe:build\%%~nt.exe || goto :fail
     build\%%~nt.exe || goto :fail
   )
   rem The ext surface in its exported-symbol form, linked against the

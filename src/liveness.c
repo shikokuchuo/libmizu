@@ -2,12 +2,6 @@
    unlinked path changes nothing — both fds still reference the same
    inode. */
 
-/* _GNU_SOURCE: glibc hides O_CLOEXEC, MAP_POPULATE, pidfd_open, ...
-   under strict -std=c11; define before any system header. */
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#  define _GNU_SOURCE
-#endif
-
 #include <stdlib.h>
 #include <stdio.h>
 #include "internal.h"

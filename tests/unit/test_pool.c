@@ -7,12 +7,6 @@
    reaper runs synchronously off the collect/stop probe paths.
    Assert-based; run via `make test`. */
 
-/* _GNU_SOURCE: glibc hides nanosleep and other POSIX declarations under
-   strict -std=c11; define before any system header. */
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#  define _GNU_SOURCE
-#endif
-
 #include <assert.h>
 #include <setjmp.h>
 #include <stdio.h>
@@ -3728,7 +3722,7 @@ static void test_rawspill_pool(void) {
   memcpy(&head, base + rings_off + MIZU_INJ_HEAD_OFF, 8);
   unsigned char *e0 = base + rings_off + MIZU_INJ_META_SIZE +
     (uint64_t) head % h.inj_cap * h.slot;
-  memcpy(e0 + 16, &bad_idx, 4);   /* a torn rs_index never claims */
+  memcpy(e0 + offsetof(mizu_entry_hdr, rs_index), &bad_idx, sizeof(bad_idx));
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_IDLE);   /* skips, head held */
   assert(strstr(mizu_pool_error(wk), "corrupt pool entry") != NULL);
 
@@ -3736,30 +3730,37 @@ static void test_rawspill_pool(void) {
      an INLINE entry past the budget, an unknown kind, a RAWSPILL name
      past the wire cap — the same guard still catches it */
   uint32_t kind = MIZU_KIND_INLINE, badlen = 0xFFFFu;
-  memcpy(e0 + 24, &kind, 4);
-  memcpy(e0 + 28, &badlen, 4);
+  memcpy(e0 + offsetof(mizu_entry_hdr, ph) + offsetof(mizu_slot_hdr, kind),
+         &kind, sizeof(kind));
+  memcpy(e0 + offsetof(mizu_entry_hdr, ph) + offsetof(mizu_slot_hdr, len),
+         &badlen, sizeof(badlen));
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_IDLE);
   kind = 99;
-  memcpy(e0 + 24, &kind, 4);
+  memcpy(e0 + offsetof(mizu_entry_hdr, ph) + offsetof(mizu_slot_hdr, kind),
+         &kind, sizeof(kind));
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_IDLE);
   kind = MIZU_KIND_RAWSPILL;
   uint64_t badaux = 255ull << 8;
-  memcpy(e0 + 24, &kind, 4);
-  memcpy(e0 + 32, &badaux, 8);
+  memcpy(e0 + offsetof(mizu_entry_hdr, ph) + offsetof(mizu_slot_hdr, kind),
+         &kind, sizeof(kind));
+  memcpy(e0 + offsetof(mizu_entry_hdr, ph) + offsetof(mizu_slot_hdr, aux),
+         &badaux, sizeof(badaux));
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_IDLE);
   assert(strstr(mizu_pool_error(wk), "corrupt pool entry") != NULL);
 
   mizu_bytes nb = { (void *) "n", 1 };
   mizu_task n1;
   assert(mizu_pool_submit(wk, &nb, &n1, 0) == MIZU_OK);   /* wk's deque */
-  memcpy(base + deques_off + 16, &bad_idx, 4);
+  memcpy(base + deques_off + offsetof(mizu_entry_hdr, rs_index), &bad_idx,
+         sizeof(bad_idx));
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_IDLE);   /* the pop refuses */
   assert(strstr(mizu_pool_error(wk), "corrupt pool entry") != NULL);
 
   mizu_task n2;
   assert(mizu_pool_submit(wk2, &nb, &n2, 0) == MIZU_OK);   /* wk2's deque */
-  memcpy(base + deques_off + (size_t) h.deque_cap * h.slot + 16, &bad_idx,
-         4);
+  memcpy(base + deques_off + (size_t) h.deque_cap * h.slot +
+           offsetof(mizu_entry_hdr, rs_index),
+         &bad_idx, sizeof(bad_idx));
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_IDLE);   /* the steal aborts */
   assert(strstr(mizu_pool_error(wk), "corrupt pool entry") != NULL);
 

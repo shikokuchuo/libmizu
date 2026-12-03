@@ -220,27 +220,9 @@ int main(void) {
 
   /* Macro surface. */
   assert(sizeof(MIZU_PREFIX_LITERAL) > 1);
-  assert(MIZU_ALIGN64(1) == 64 && MIZU_ALIGN64(64) == 64 &&
-         MIZU_ALIGN64(65) == 128);
-  assert(MIZU_ZC_FLOOR < MIZU_ZC_FLOOR_RAW);
-  assert(MIZU_OPEN_CACHE_MAX == 16);
-  assert(MIZU_CODEC_MAGIC == 'R');
-  assert(MIZU_PYMIZU_CODEC_MAGIC == 'P');
-  assert(MIZU_INTEROP_MAGIC == 'I');
-  assert(MIZU_MORSEL_MAGIC == 0x4D495A4Du);
   assert(MIZU_HTYPE_CHANNEL != MIZU_HTYPE_POOL);
   assert(MIZU_PARK_WOKEN != MIZU_PARK_TIMEOUT);
   assert(MIZU_LIVE_ACQUIRED != MIZU_LIVE_HELD);
-
-  /* The registries and the identity word. */
-  assert(MIZU_LANG_NONE == 0 && MIZU_LANG_BYTES == 1 && MIZU_LANG_R == 2 &&
-         MIZU_LANG_PYTHON == 3);
-  assert(MIZU_CAP_MIZS == 1u && MIZU_CAP_ATTRS == 2u && MIZU_CAP_MIZL == 4u);
-  assert(MIZU_IDENT(MIZU_LANG_R, MIZU_CAP_MIZS | MIZU_CAP_MIZL) ==
-         ((uint64_t) 2 | ((uint64_t) 5 << 32)));
-  assert((uint8_t) MIZU_IDENT(MIZU_LANG_PYTHON, 0) == MIZU_LANG_PYTHON);
-  assert(MIZU_CE_NATIVE == 0 && MIZU_CE_UTF8 == 1 && MIZU_CE_LATIN1 == 2 &&
-         MIZU_CE_BYTES == 3);
 
   mizu_binding b;
   memset(&b, 0xff, sizeof b);

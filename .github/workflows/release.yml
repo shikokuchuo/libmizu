@@ -32,13 +32,16 @@ jobs:
         run: tools/amalgamate.sh dist
 
       # The artifact's contract: mizu.c + mizu.h + mizu_ext.h alone, no
-      # defines.
+      # defines. The separate test TU gets the controlled Linux feature flag.
       - name: smoke test
         run: |
           mkdir smoke
           cp dist/mizu.c dist/mizu.h dist/mizu_ext.h dist/mizu_ext.c smoke/
-          cc -std=c11 -Wall -Wextra -Wpedantic -Werror -Ismoke -Isrc \
-            tests/unit/test_region.c smoke/mizu.c -o test_amalg
+          cc -std=c11 -Wall -Wextra -Wpedantic -Werror -D_GNU_SOURCE \
+            -Ismoke -Isrc -c tests/unit/test_region.c -o smoke/test_region.o
+          cc -std=c11 -Wall -Wextra -Wpedantic -Werror -Ismoke \
+            -c smoke/mizu.c -o smoke/mizu.o
+          cc smoke/test_region.o smoke/mizu.o -o test_amalg
           ./test_amalg
           printf '#include "mizu.h"\nint main(void){return mizu_version()==0;}\n' \
             > smoke/public_only.c

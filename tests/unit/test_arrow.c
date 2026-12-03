@@ -2917,13 +2917,11 @@ static void test_stage(void) {
   assert(mizu_shm_open_view(&got, rname) == MIZU_OK);
   assert(mizu_shm_size(got) >= total);
   /* the zc band [24-31]: the producer loan plus this open's counted add */
-  assert(memcmp(mizu_shm_addr(got), exp, 24) == 0);
-  assert(memcmp((const uint8_t *) mizu_shm_addr(got) + 32, exp + 32,
-                total - 32) == 0);
-  const uint8_t *rc = (const uint8_t *) mizu_shm_addr(got) + 24;
-  uint32_t rcword;
-  memcpy(&rcword, rc, 4);
-  assert(rcword == 2);
+  assert(memcmp(mizu_shm_addr(got), exp, MIZU_ZC_REFCOUNT_OFF) == 0);
+  assert(memcmp((const uint8_t *) mizu_shm_addr(got) + MIZU_HDR_FLAGS_OFF,
+                exp + MIZU_HDR_FLAGS_OFF, total - MIZU_HDR_FLAGS_OFF) == 0);
+  assert(atomic_load_explicit(mizu_zc_rc(mizu_shm_addr(got)),
+                              memory_order_acquire) == 2);
   mizu_shm_close(got, 0);
   free(exp);
 

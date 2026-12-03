@@ -529,7 +529,7 @@ static size_t arrow_ixe_vec_begin(uint8_t *dst, int tag, uint64_t n) {
     dst[0] = (uint8_t) tag;
     memcpy(dst + 1, &n, 8);
   }
-  return 9;
+  return MIZU_IX_TAG8_SIZE;
 }
 
 /* A strv value, or the 0x04 scalar at length 1 (the corpus's scalar-form
@@ -1291,7 +1291,7 @@ static void arrow_size_col(mizu_arrow *a, int col, arrow_scol *c) {
 /* Infallible — the batch vetting and the string walks ran at open. */
 static void arrow_size_pass(mizu_arrow *a) {
   const int ncols = a->ncols;
-  size_t cur = MIZU_ALIGN64(MIZU_HEADER_SIZE + 32 * (size_t) ncols);
+  size_t cur = MIZU_ALIGN64(MIZU_HEADER_SIZE + MIZU_MIZL_ENTRY_SIZE * (size_t) ncols);
   int any_atomic_nulls = 0;
   int any_remote_unknown = 0;
   for (int i = 0; i < ncols; i++) {
@@ -1587,8 +1587,14 @@ typedef struct {
   int64_t length;
 } arrow_elem;
 
-MIZU_STATIC_ASSERT(sizeof(arrow_elem) == 32,
-                   "the MIZL directory entry is 32 bytes");
+MIZU_STATIC_ASSERT(sizeof(arrow_elem) == MIZU_MIZL_ENTRY_SIZE &&
+                   offsetof(arrow_elem, data_offset) == MIZU_MIZL_DATA_OFFSET_OFF &&
+                   offsetof(arrow_elem, data_size) == MIZU_MIZL_DATA_SIZE_OFF &&
+                   offsetof(arrow_elem, sexptype) == MIZU_MIZL_SEXPTYPE_OFF &&
+                   offsetof(arrow_elem, attrs_size) ==
+                     MIZU_MIZL_ENTRY_ATTRS_SIZE_OFF &&
+                   offsetof(arrow_elem, length) == MIZU_MIZL_LENGTH_OFF,
+                   "arrow_elem prefixes the MIZL wire directory entry");
 
 void mizu_arrow_write(mizu_arrow *a, void *base_, mizu_arrow_warn *warn) {
   if (!a->sized) arrow_size_pass(a);
@@ -1598,7 +1604,7 @@ void mizu_arrow_write(mizu_arrow *a, void *base_, mizu_arrow_warn *warn) {
   /* the reserved header band [24-63]: a recycled region carries stale
      words — the zc refcount included, which retain_zc stores after */
   memset(base + MIZU_ZC_REFCOUNT_OFF, 0, MIZU_HEADER_SIZE - MIZU_ZC_REFCOUNT_OFF);
-  size_t cur = MIZU_ALIGN64(MIZU_HEADER_SIZE + 32 * (size_t) ncols);
+  size_t cur = MIZU_ALIGN64(MIZU_HEADER_SIZE + MIZU_MIZL_ENTRY_SIZE * (size_t) ncols);
   int64_t *tab = a->tab;
   for (int i = 0; i < ncols; i++) {
     const arrow_pcol *pc = &a->cols[i];
@@ -1683,8 +1689,7 @@ void mizu_arrow_write(mizu_arrow *a, void *base_, mizu_arrow_warn *warn) {
       }
       entry.data_size = c->body + c->blob;
     }
-    memcpy(base + MIZU_HEADER_SIZE + 32 * (size_t) i, &entry,
-           sizeof(entry));
+    memcpy(base + MIZU_MIZL_ENTRY_OFF(i), &entry, sizeof(entry));
     cur += MIZU_ALIGN64((size_t) entry.data_size);
   }
 
@@ -1741,15 +1746,17 @@ void mizu_arrow_write(mizu_arrow *a, void *base_, mizu_arrow_warn *warn) {
     int64_t ao64 = (int64_t) a->attrs_off;
     int64_t as64 = (int64_t) a->root_size;
     memcpy(base, &magic, 4);
-    memcpy(base + 4, &n32, 4);
-    memcpy(base + 8, &ao64, 8);
-    memcpy(base + 16, &as64, 8);
+    memcpy(base + MIZU_MIZL_COUNT_OFF, &n32, 4);
+    memcpy(base + MIZU_MIZL_ATTRS_OFF, &ao64, 8);
+    memcpy(base + MIZU_MIZL_ATTRS_SIZE_OFF, &as64, 8);
   }
 }
 
+#ifdef MIZU_TEST_HOOKS
 int64_t mizu_arrow_rows(const mizu_arrow *a) {
   return a->rows;
 }
+#endif
 
 // The writer's public surface --------------------------------------------------------------
 
@@ -1815,6 +1822,11 @@ done:
   }
   return st;
 }
+
+MIZU_STATIC_ASSERT(sizeof(mizu_arrow) % 8 == 0 && sizeof(arrow_pcol) % 8 == 0 &&
+                   sizeof(arrow_scol) % 8 == 0 && sizeof(arrow_remote) % 8 == 0 &&
+                   _Alignof(max_align_t) >= 8,
+                   "the Arrow allocation carve preserves 8-byte alignment");
 
 static mizu_status arrow_open(mizu_arrow **out, const ArrowSchema *schema,
                               const ArrowArray *const *batches,
@@ -1935,7 +1947,7 @@ mizu_status mizu_arrow_validate(mizu_arrow *a) {
 
 size_t mizu_arrow_size_floor(const mizu_arrow *a) {
   const size_t rows = (size_t) a->rows;
-  size_t cur = MIZU_HEADER_SIZE + 32 * (size_t) a->ncols;
+  size_t cur = MIZU_HEADER_SIZE + MIZU_MIZL_ENTRY_SIZE * (size_t) a->ncols;
   for (int i = 0; i < a->ncols; i++) {
     const arrow_pcol *pc = &a->cols[i];
     switch (pc->kind) {

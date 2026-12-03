@@ -24,29 +24,13 @@ jobs:
       # regenerating must be a clean diff, so a case edit and its
       # fixtures arrive together.
       - run: python3 tools/interop_corpus.py --check
-      # The consumer contract: mizu.c + mizu.h + mizu_ext.h alone, no
-      # defines — the public-only program and the ext-surface proof must
-      # link and run, not just compile. The stamp check guards the
-      # bare-file skew case (all three files must carry the identical
-      # Version line).
+      # The consumer contract: the four files alone, no defines — public and
+      # both ext-form programs must link and run, and deliberate stale-file
+      # mixtures must fail on their digest guards. Version stamps stay an
+      # additional provenance check.
       - name: amalgamation
         run: |
-          tools/amalgamate.sh
-          for t in tests/unit/*.c; do
-            # pool.c is already linked into this test for CAS instrumentation.
-            [ "$t" != tests/unit/test_go_live.c ] || continue
-            cc -std=c11 -Wall -Wextra -Wpedantic -Werror \
-              -I. -Isrc "$t" mizu.c -o test_amalg
-            ./test_amalg
-          done
-          printf '#include "mizu.h"\nint main(void){return mizu_version()==0;}\n' \
-            > public_only.c
-          cc -std=c11 -Wall -Wextra -Wpedantic -Werror -I. \
-            public_only.c mizu.c -o public_only
-          ./public_only
-          cc -std=c11 -Wall -Wextra -Wpedantic -Werror -I. \
-            tests/ext_surface.c mizu.c -o ext_surface_amalg
-          ./ext_surface_amalg
+          make test-amalgamation
           cmp <(grep -m1 'Version:' mizu.c) <(grep -m1 'Version:' mizu.h)
           cmp <(grep -m1 'Version:' mizu.c) <(grep -m1 'Version:' mizu_ext.h)
           cmp <(grep -m1 'Version:' mizu.c) <(grep -m1 'Version:' mizu_ext.c)
@@ -79,6 +63,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: make
       - run: tools/check-exports.sh
+      - run: make check-release
 
   # The Codecov upload: the unit tier's instrumented run as an lcov
   # export (make coverage-export). The llvm-cov/llvm-profdata version

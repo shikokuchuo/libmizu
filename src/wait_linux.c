@@ -5,12 +5,6 @@
    (kernel >= 5.3): no periodic work, asleep until a death event or
    teardown. */
 
-/* _GNU_SOURCE: glibc hides O_CLOEXEC, MAP_POPULATE, pidfd_open, ...
-   under strict -std=c11; define before any system header. */
-#if defined(__linux__) && !defined(_GNU_SOURCE)
-#  define _GNU_SOURCE
-#endif
-
 #include "internal.h"
 
 #ifdef __linux__
@@ -118,6 +112,10 @@ struct mizu_notify_watch_s {
   void *cb_arg;
   struct mizu_notify_watch_s *prev, *next;
 };
+
+MIZU_STATIC_ASSERT(offsetof(struct mizu_death_watch_s, kind) == 0 &&
+                   offsetof(struct mizu_notify_watch_s, kind) == 0,
+                   "epoll records share their dispatch tag prefix");
 
 static pthread_mutex_t mizu_dl_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t mizu_dl_thread;

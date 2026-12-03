@@ -18,10 +18,14 @@ RngStreams, doxygen-awesome-css).
 ## Layout
 
 - `include/mizu.h` — the public API contract. Documents ownership, threading,
-  and `mizu_status` returns per verb. The pinned API surface.
+  and `mizu_status` returns per verb. Wire struct sizes, field offsets,
+  enumerators and state-word geometry have compile-time pins.
 - `include/mizu_ext.h` — dual-form accessors over the wire structs: C
   consumers get `static inline`s, FFI consumers bind the exported symbols
   from `src/ext.c` (`MIZU_EXT_NO_INLINES` keeps the inlines out of that TU).
+  Its named layout offsets, geometry, aux, task-peek and morsel-word macros are
+  additive binding-author source contract carried by the next minor release,
+  not wire-format or exported-ABI additions.
 - `CHANGELOG.md` — Keep a Changelog; versions carry the ABI contract.
 - `CONTRIBUTING.md` — contributor notes: bug reports, the per-PR checks,
   conventions, and the repo layout.
@@ -37,7 +41,8 @@ RngStreams, doxygen-awesome-css).
   `err_tls.c` — the thread-local error slot for handle-free entry points
   and the per-thread shadow of every handle record (the handle error
   getters read the calling thread's own last record first);
-  `shm.c` + `err_tls.c` vendor as a unit and depend only on `mizu.h`),
+  `shm.c` + `err_tls.c` + `mizu_attr.h` vendor as a region-layer unit;
+  `mizu_attr.h` owns the shared cold annotation),
   parker (`parker.c`), liveness lock (`liveness.c`), spill/ledger/zc
   machinery (`spill.c`), channel transport (`channel.c`), bytes binding
   (`bytes.c`), pool transport (`pool.c` — full verb surface: vectored
@@ -108,10 +113,11 @@ RngStreams, doxygen-awesome-css).
   submitters); `mizu_channel_destroy` waits (bounded, verdict-gated) for
   the peer to drain our tx ring before teardown unlinks any payload
   region, so nothing in flight references a lent region at unlink.
-- `src/internal.h` — internals; unit tests may include it, integration tests
-  must not.
+- `src/internal.h` — internals, including the pure-C `MIZU_ASSERT`; unit tests
+  may include it, integration tests must not.
 - `tests/unit/` — in-process, deterministic tier (one binary per `.c` file),
-  linked against `libmizu.a`. `test_consume.c` mutates the live channel and
+  linked against `build/test/libmizu_test.a`, whose dedicated objects carry
+  `MIZU_DEBUG` and `MIZU_TEST_HOOKS`. `test_consume.c` mutates the live channel and
   pool headers to prove the core passes a stable snapshot to binding reads.
 - `tests/ext_surface.c` — ext tier: includes only `mizu.h` + `mizu_ext.h`,
   references every ext symbol and runs functional checks. Default mode
@@ -150,7 +156,13 @@ RngStreams, doxygen-awesome-css).
   configs. clang-format matches the existing style but the tree isn't fully
   conformant; use it for new code, no whole-tree reformat, no CI gate.
 - `tools/amalgamate.sh` — generates the four-file distribution `mizu.c` +
-  `mizu.h` + `mizu_ext.h` + `mizu_ext.c` (the exported ext surface).
+  `mizu.h` + `mizu_ext.h` + `mizu_ext.c` (the exported ext surface), folding
+  `mizu_attr.h` into `mizu.c`, retaining its Linux feature-macro prologue, and
+  stamping distinct per-file macros with one payload digest plus cross-file
+  compile-time equality guards. `tools/test_amalgamation_stale.sh` proves each
+  deliberate stale-file mixture fails and all three consumer forms still run.
+- `tools/check-release.sh` — proves the release archive excludes debug/test
+  helpers and retains the production Arrow writer; run by `make check-release`.
 - `tools/check-exports.sh` — diffs the shared library's exported `mizu_*`
   symbols against `tools/exports.txt` (no leaks, no missing = ABI break);
   `--write` regenerates after an intended change. Run in CI.
@@ -177,6 +189,8 @@ make test-ext         # ext surface tier (EXT_PROBE_EXPORTS mode)
 make test-integration # fork/spawn tier
 make test-soak        # soak tier (on demand; SOAK_SECONDS / MIZU_SOAK_SECONDS)
 make test-fuzz        # fuzz bursts (clang; FUZZ_CC/FUZZ_SAN/FUZZ_RUNS/FUZZ_SEED)
+make test-amalgamation # debug+hook units, all consumer forms, stale-file guards
+make check-release    # release wire/assert tests + internal symbol proof
 make bench            # benchmark suite (report-only)
 make coverage         # llvm-cov report over the unit tier (report-only)
 make tidy             # clang-tidy over src/ (report-only; TIDY overrides the
@@ -190,6 +204,9 @@ make docs             # doxygen API reference into docs/html (gitignored)
 ```
 
 Compile flags: `-std=c11 -Wall -Wextra -Wpedantic -Werror -fvisibility=hidden`.
+Controlled Linux core, test and fuzz compiles uniformly add `-D_GNU_SOURCE`;
+the generated amalgamation instead supplies it in its own top-of-source
+prologue, so downstream consumers need no feature define.
 
 Local caveats on this Mac: the fuzz tier needs Homebrew LLVM —
 `FUZZ_CC=/opt/homebrew/opt/llvm/bin/clang` (Xcode clang lacks the
@@ -201,10 +218,14 @@ bench. Integration still compiles only against the public headers by design
 on the unit tier because its runtime refuses the integration tier's forked
 threaded children.
 
-Defines: none for static/vendored/amalgamated builds (`MIZU_API` empty);
-`MIZU_SHARED` when building/using the shared library; also `MIZU_BUILDING` when
-compiling the library itself on Windows. The Makefile and build-win.bat set
-these.
+Defines: none for release static/vendored/amalgamated builds (`MIZU_API`
+empty); `MIZU_SHARED` when building/using the shared library; also
+`MIZU_BUILDING` when compiling the library itself on Windows. The Makefile and
+build-win.bat set these. Unit, integration, soak, fuzz and amalgamated test
+builds use `MIZU_DEBUG` + `MIZU_TEST_HOOKS`; the Makefile and clang-cl driver
+compile separate test objects for them. Release libraries and benchmarks never
+use those defines. `MIZU_ASSERT` evaluates its condition only in debug builds;
+its file/line failure helper and the test hooks compile out of release objects.
 
 ## Conventions
 
@@ -214,10 +235,11 @@ these.
 - Terminal transport states are `mizu_status` values (`MIZU_FULL`,
   `MIZU_TIMEOUT`, `MIZU_CLOSED`, `MIZU_PEER_GONE`), not errors. `MIZU_ERR` is a
   real error with a portable `mizu_errcat` category plus message on the handle.
-- Structs in `mizu.h` are the wire format: sizes static-asserted, 64-byte
-  alignment, one shared hot word per cache line. `mizu_task` packs into 8
-  bytes. `MIZU_ABI_VERSION` gates mixed builds; bump it on any
-  wire-format change.
+- Structs in `mizu.h` are the wire format: sizes and field offsets
+  static-asserted, 64-byte alignment, one shared hot word per cache line.
+  `mizu_task` packs into 8 bytes. `MIZU_ABI_VERSION` gates mixed builds; bump
+  it on any wire-format change. Both the release library and the debug+hook
+  test archive compile the same static wire pins.
 - Concurrent region creation from threads is a supported consumer pattern
   (`tests/unit/test_registry.c`).
 - The core moves opaque frames and never sees a language object; bindings
@@ -274,9 +296,9 @@ these.
 - `.github/workflows/ci.yml` — legs: `build-test` (matrix: ubuntu-latest,
   ubuntu-24.04-arm, macos-latest, macos-15-intel) runs `make`, `make test`,
   `make test-tools`, `make test-integration`, the interop-corpus `--check` (regenerating must
-  be a clean diff), and the amalgamation smoke test (compiles unit tests
-  against `mizu.c`, then links and runs a public-only program plus
-  `tests/ext_surface.c` against `mizu.c`/`mizu.h` with no defines);
+  be a clean diff), and the amalgamation test (compiles unit tests against
+  `mizu.c`, runs public and both ext-form consumers with no defines, and proves
+  deliberate stale-file mixtures fail on the digest guards);
   `exports` runs `tools/check-exports.sh`; `coverage` runs
   `make coverage-export` and uploads the lcov to Codecov; `fuzz` runs the
   fixed-seed bursts on ubuntu; `sanitizers` covers ASan/UBSan on the unit and

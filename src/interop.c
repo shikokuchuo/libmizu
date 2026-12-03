@@ -86,7 +86,15 @@ static mizu_status ix_push(mizu_ix *cur, uint32_t kind, uint64_t n) {
 /* The task kind registry's arity column (DESIGN.md): kinds 0 and 1
    (qualified name, source) and 2 (runner) all carry three fields. Kind
    values are append-only. */
-static const uint64_t ix_task_arity[] = { 3, 3, 3 };
+static const uint64_t ix_task_arity[] = {
+  [MIZU_IX_TASK_NAME] = 3,
+  [MIZU_IX_TASK_SOURCE] = 3,
+  [MIZU_IX_TASK_RUNNER] = 3
+};
+
+MIZU_STATIC_ASSERT(sizeof ix_task_arity / sizeof ix_task_arity[0] ==
+                     MIZU_IX_TASK_KIND_N,
+                   "the task arity table covers every registered kind");
 
 // The cursor ---------------------------------------------------------------------
 

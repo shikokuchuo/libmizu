@@ -35,12 +35,23 @@ endif
 
 UNAME := $(shell uname -s)
 
+# Controlled Linux builds supply the feature macro before every system
+# header; the amalgamation keeps its own self-contained source prologue.
+FEATURE_CPPFLAGS :=
+ifeq ($(UNAME),Linux)
+  FEATURE_CPPFLAGS := -D_GNU_SOURCE
+  override CPPFLAGS += $(FEATURE_CPPFLAGS)
+endif
+
 # Every TU is platform-guarded internally, so all sources compile
 # everywhere (a foreign platform's file is empty).
 SRC := $(wildcard src/*.c)
 OBJ := $(SRC:.c=.o)
+TEST_OBJ := $(patsubst src/%.c,build/test/%.o,$(SRC))
+TEST_CPPFLAGS := -DMIZU_DEBUG -DMIZU_TEST_HOOKS
 
 STATIC := libmizu.a
+TEST_STATIC := build/test/libmizu_test.a
 
 # MIZU_API defaults to empty (static linkage — vendored, amalgamated,
 # MinGW — needs no macro); the object sets feeding the shared library
@@ -97,8 +108,8 @@ FUZZ_RUNS ?= 100000
 FUZZ_SEED ?= 1
 
 .PHONY: all static shared test test-unit test-tools test-ext test-integration \
-        test-soak test-fuzz bench coverage coverage-run coverage-export \
-        install uninstall clean amalgamation tidy docs
+        test-soak test-fuzz test-amalgamation check-release bench coverage \
+        coverage-run coverage-export install uninstall clean amalgamation tidy docs
 
 all: static shared
 
@@ -122,30 +133,40 @@ $(SHARED): $(OBJ) .prefix
 	$(CC) $(SHARED_LD) $(LDFLAGS) -o $@ $(OBJ) $(LDLIBS)
 endif
 
-src/%.o: src/%.c include/mizu.h include/mizu_ext.h src/internal.h
+src/%.o: src/%.c include/mizu.h include/mizu_ext.h src/internal.h src/mizu_attr.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-# Test tiers: unit (in-process, per-PR), integration (real fork/spawn
+$(TEST_STATIC): $(TEST_OBJ)
+	$(AR) rcs $@ $(TEST_OBJ)
+
+build/test/%.o: src/%.c include/mizu.h include/mizu_ext.h src/internal.h src/mizu_attr.h
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+# Test tiers link a separate debug + test-hook archive, so release objects
+# and benchmarks never share flag-contaminated objects with test builds.
+# Unit (in-process, per-PR), integration (real fork/spawn
 # children), soak (minutes-long contention runs; on demand). Integration
 # tests compile against the installed headers (mizu.h + mizu_ext.h) only
 # (-Isrc filtered out) — the API's compile-time contract check; unit
 # tests may include internal.h. Every tier carries CFLAGS (integration
 # also LDFLAGS), so the sanitizer and coverage builds link the
-# instrumented static lib.
-tests/unit/%: tests/unit/%.c $(STATIC)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $< $(STATIC) $(LDLIBS)
+# instrumented test archive.
+tests/unit/%: tests/unit/%.c $(TEST_STATIC)
+	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) \
+	  -o $@ $< $(TEST_STATIC) $(LDLIBS)
 
-tests/integration/%: tests/integration/%.c $(STATIC)
-	$(CC) $(filter-out -Isrc,$(CPPFLAGS)) $(CFLAGS) $(LDFLAGS) \
-	  -o $@ $< $(STATIC) $(LDLIBS)
+tests/integration/%: tests/integration/%.c $(TEST_STATIC)
+	$(CC) $(filter-out -Isrc,$(CPPFLAGS)) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) \
+	  -o $@ $< $(TEST_STATIC) $(LDLIBS)
 
 # The ext-tier contract proof: references every mizu_ext.h symbol with
 # internal.h absent from the include path (-Isrc filtered out), probing
 # the exported dual-form symbols (EXT_PROBE_EXPORTS) against the static
 # lib.
-tests/ext_surface: tests/ext_surface.c $(STATIC)
-	$(CC) $(filter-out -Isrc,$(CPPFLAGS)) $(CFLAGS) $(LDFLAGS) \
-	  -DEXT_PROBE_EXPORTS -o $@ $< $(STATIC) $(LDLIBS)
+tests/ext_surface: tests/ext_surface.c $(TEST_STATIC)
+	$(CC) $(filter-out -Isrc,$(CPPFLAGS)) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) \
+	  -DEXT_PROBE_EXPORTS -o $@ $< $(TEST_STATIC) $(LDLIBS)
 
 test-ext: tests/ext_surface
 	@./tests/ext_surface
@@ -165,8 +186,9 @@ test-integration: $(TEST_INT_BIN)
 # Duration in seconds per binary; MIZU_SOAK_SECONDS overrides.
 SOAK_SECONDS ?= 120
 
-tests/soak/%: tests/soak/%.c $(STATIC)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $< $(STATIC) $(LDLIBS)
+tests/soak/%: tests/soak/%.c $(TEST_STATIC)
+	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) \
+	  -o $@ $< $(TEST_STATIC) $(LDLIBS)
 
 test-soak: $(TEST_SOAK_BIN)
 	@for t in $(TEST_SOAK_BIN); do \
@@ -179,7 +201,8 @@ test-soak: $(TEST_SOAK_BIN)
 # library sources compile into each binary — the static lib's objects
 # carry no sanitizer instrumentation.
 tests/fuzz/%: tests/fuzz/%.c $(SRC)
-	$(FUZZ_CC) -Iinclude -Isrc -std=c11 -Wall -Wextra -Wpedantic -Werror \
+	$(FUZZ_CC) -Iinclude -Isrc $(FEATURE_CPPFLAGS) $(TEST_CPPFLAGS) \
+	  -std=c11 -Wall -Wextra -Wpedantic -Werror \
 	  -g -O1 $(FUZZ_SAN) -fno-omit-frame-pointer \
 	  -o $@ $< $(SRC) $(LDLIBS)
 
@@ -243,6 +266,39 @@ coverage-export: coverage-run
 # internal.h, so it cannot serve as that proof).
 amalgamation:
 	tools/amalgamate.sh
+
+# Unit coverage over the amalgamation uses the same debug + hook defines as
+# the dedicated archive. The public and ext consumers intentionally receive
+# no defines: mizu.c's source prologue must supply its own Linux features.
+test-amalgamation:
+	tools/amalgamate.sh
+	@mkdir -p build/amalgamation
+	@for t in $(filter-out tests/unit/test_go_live.c,$(TEST_UNIT_SRC)); do \
+	  b=build/amalgamation/$$(basename $$t .c); \
+	  echo "== $$t (amalgamation)"; \
+	  $(CC) -I. -Isrc $(FEATURE_CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) \
+	    $(LDFLAGS) -o $$b $$t mizu.c $(LDLIBS) || exit 1; \
+	  ./$$b || exit 1; \
+	done
+	@printf '%s\n' '#include "mizu.h"' \
+	  'int main(void) { return mizu_version() == 0; }' \
+	  > build/amalgamation/public_only.c
+	$(CC) -I. $(CFLAGS) $(LDFLAGS) -o build/amalgamation/public_only \
+	  build/amalgamation/public_only.c mizu.c $(LDLIBS)
+	./build/amalgamation/public_only
+	$(CC) -I. $(CFLAGS) $(LDFLAGS) -o build/amalgamation/ext_surface \
+	  tests/ext_surface.c mizu.c $(LDLIBS)
+	./build/amalgamation/ext_surface
+	tools/test_amalgamation_stale.sh
+
+build/release/%: tests/unit/%.c $(STATIC)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(STATIC) $(LDLIBS)
+
+check-release: build/release/test_assert build/release/test_wire
+	./build/release/test_assert
+	./build/release/test_wire
+	tools/check-release.sh $(STATIC)
 
 # API reference: Doxygen over the two installed headers (the Doxyfile adds
 # the markdown pages). MIZU_VERSION feeds the Doxyfile's PROJECT_NUMBER.
