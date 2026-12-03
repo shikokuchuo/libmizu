@@ -1,8 +1,8 @@
 # Recorded benchmark notes
 
 Dated performance records for libmizu's C bench suite (`make bench` —
-`bench_channel`, `bench_pool` and `bench_arrow`). Report-only: nothing
-here is asserted against — runner timing is too variable for thresholds.
+`bench_channel`, `bench_pool`, `bench_notify` and `bench_arrow`). Report-only:
+nothing here is asserted against — runner timing is too variable for thresholds.
 
 Two parts: the best-known table below is the headline — swap a row's
 value in only when a run beats it, with the date of that measurement
@@ -53,6 +53,8 @@ compute-scaling curve.
 | `spill_recycle_1MiB` | 0.03 us per free-list pop+insert (n=100k) | 2026-08-22 |
 | `pool_submit_collect_NIL` | 0.21 us (n=20k) | 2026-11-13 |
 | `pool_submit_collect_4KiB` | 0.79 us (n=10k; SHM_RAW both ways) | 2026-11-13 |
+| `pool_notify_announce_1` | 2.93 ns (n=2k x 256) | 2026-12-03 |
+| `pool_notify_announce_8` | 9.11 ns (n=2k x 256) | 2026-12-03 |
 | `pool_steal_w1` | 18.4M tasks/s | 2026-11-13 |
 | `pool_steal_w2` | 12.5M tasks/s | 2026-11-13 |
 | `pool_steal_w4` | 9.9M tasks/s | 2026-11-13 |
@@ -276,3 +278,48 @@ Best-known swaps: `channel_roundtrip_NIL` 0.37 -> 0.21,
 `pool_submit_collect_NIL` 0.37 -> 0.21, `pool_submit_collect_4KiB` 1.04 ->
 0.79, `pool_steal_w1` / `w2` / `w4` 10.3M / 11.4M / 7.7M -> 18.4M / 12.5M /
 9.9M. `bench_arrow` ran three times and is unchanged from its last entry.
+
+## 2026-12-03 — preliminary snapshot, notify and create-order fixes
+
+A/B isolation, log only: `90659b6` against the preliminary working tree.
+Apple M4 Pro, clang 21, `-O2` without LTO, freshly built identical arms. The
+focused rows use the existing C channel / pool benches with one raw result per
+invocation. The first 20-pair NIL-channel run had a half-tick candidate median
+difference; the independent 40-pair repeat below was exactly neutral, so there
+is no repeatable regression and no best-known update.
+
+| row | baseline median | candidate median | paired difference median (IQR) | paired ratio median |
+|---|---:|---:|---:|---:|
+| `channel_roundtrip_NIL` (40-pair repeat) | 0.4167 us | 0.4167 us | 0.0000 (0.0417) us | 1.000 |
+| `channel_roundtrip_64B` | 0.4167 us | 0.4583 us | 0.0000 (0.0833) us | 1.000 |
+| `pool_submit_collect_NIL` | 0.2500 us | 0.2083 us | 0.0000 (0.0104) us | 1.000 |
+| `pool_submit_collect_4KiB` | 0.8333 us | 0.7917 us | 0.0000 (0.0521) us | 1.000 |
+
+Raw samples: `bench/raw/2026-12-03-preliminary-channel-NIL.json`,
+`bench/raw/2026-12-03-preliminary-channel-NIL-repeat.json`,
+`bench/raw/2026-12-03-preliminary-channel-64B.json`,
+`bench/raw/2026-12-03-preliminary-pool-NIL.json`, and
+`bench/raw/2026-12-03-preliminary-pool-4KiB.json`.
+
+Status: unit + ext + integration green; the create go-live and collected-slot
+notify regressions are green on the fix and fail on `90659b6`.
+
+## 2026-12-03 — bytes reads and notify announce fast path (234e73a + working tree)
+
+A/B isolation: `234e73a` plus the new `bench_notify` against the final working
+tree. Apple M4 Pro, Apple clang 21, `-O2` without LTO, freshly built identical
+arms, 40 pairs per row. Single-task announce validates and stores in one pass;
+batches retain their full preflight and one fence. Splitting announce from
+withdrawal also removes the per-task direction branches, leaving the eight-task
+control's median unchanged.
+
+| row | baseline median | candidate median | paired difference median (IQR) | paired ratio median |
+|---|---:|---:|---:|---:|
+| `pool_notify_announce_1` | 3.4180 ns | 2.9297 ns | -0.4883 (0.1628) ns | 0.850 |
+| `pool_notify_announce_8` | 9.1146 ns | 9.1146 ns | -0.1628 (0.6510) ns | 0.982 |
+
+Raw samples: `bench/raw/2026-12-03-notify-split-announce-1.json` and
+`bench/raw/2026-12-03-notify-split-announce-8.json`.
+
+Status: unit + ext + integration + tools + full bench green; clang-tidy has no
+new findings in the changed files. Windows was not run locally.

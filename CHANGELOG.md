@@ -24,11 +24,15 @@ Versions carry an ABI contract: any wire-format change bumps
 - A batch submit wakes at most one idle worker per task: a short batch no
   longer wakes every idle worker in the pool, and no worker is woken twice
   for the same batch.
+- Single-task `mizu_pool_task_notify()` announcements and built-in bytes
+  payload reads have lower overhead.
 
 ### Fixed
 
 - `read_fn` now receives a stable header snapshot even if the peer changes
   the live slot while the payload is being read.
+- `mizu_pool_task_notify()` rejects an already-collected task before
+  announcing any task in the batch.
 
 ## [0.2.0] - 2026-11-12
 

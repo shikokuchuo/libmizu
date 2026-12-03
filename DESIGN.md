@@ -626,6 +626,8 @@ Four of them carry the correctness guarantees:
   A binding can abandon mid-stage (a longjmp) and leave the handle consistent.
 - The header passed to `read_fn` is one stable snapshot of the peer-writable slot.
   The transport's validation and the binding's length/kind decisions therefore cannot observe different headers.
+  The snapshot is valid only for the callback and must not be retained; the payload remains peer-writable.
+  A worker's `exec_fn` instead receives a separate claim-stable scratch header, outside this live-slot snapshot contract.
 - A failed `read_fn` (a NULL return) consumes nothing — the slot stays for a retry.
   Setting `MIZU_READ_CONSUME` first flips that: the transport consumes exactly as on success (the channel head advance and its batched publication; the pool FREE transition, task-keeper drop, and producer-keeper wake) while the verb still returns `MIZU_ERR`.
   This is the foreign/corrupt-payload contract: an unreadable slot must not wedge the ring behind it.

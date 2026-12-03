@@ -49,8 +49,8 @@ clang-cl -nologo -LD build\dll\*.obj -Fe:build\mizu.dll -link -IMPLIB:build\mizu
 
 if "%~1"=="test" (
   for %%t in (tests\unit\*.c) do (
-    clang-cl %CFLAGS% %%t build\mizu.lib -Fe:build\%%~nf.exe || goto :fail
-    build\%%~nf.exe || goto :fail
+    clang-cl %CFLAGS% %%t build\mizu.lib -Fe:build\%%~nt.exe || goto :fail
+    build\%%~nt.exe || goto :fail
   )
   rem The ext surface in its exported-symbol form, linked against the
   rem DLL's import library and run against the DLL: every mizu_ext.h

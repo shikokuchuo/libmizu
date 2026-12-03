@@ -326,7 +326,10 @@ typedef struct mizu_read_ctx_s {
 } mizu_read_ctx;
 
 /** Materialize one frame. The header is the core's stable snapshot of the
-   peer-writable slot, shared with the transport's own validation. */
+   peer-writable slot, shared with the transport's own validation. It is
+   valid only for this call; do not retain it. A worker's exec_fn instead
+   receives its own claim-stable scratch header, outside this snapshot
+   contract. */
 typedef void *(*mizu_read_fn)(const mizu_slot_hdr *, const uint8_t *payload,
                              size_t limit, mizu_read_ctx *);
 
@@ -651,9 +654,12 @@ MIZU_API void mizu_death_listener_teardown(void);
    mizu_pool_notify_arm is the submitter-half arm (the coalescing word),
    with the same cycle discipline; mizu_pool_task_notify announces
    (on != 0) or withdraws (on == 0) the MIZU_WS_NOTIFY gate on each
-   task's result slot. Announce before arming the word, then re-check the
-   tasks' terminal states (the sync scan resolves whatever was already
-   published). Under a standing arm cycle a caller may skip the re-arm
+   task's result slot. An announce validates every handle, including that
+   its slot has not already been collected, before announcing any: an
+   invalid later handle leaves the whole array unannounced. Announce before
+   arming the word, then re-check the tasks' terminal states (the sync scan
+   resolves whatever was already published). Under a standing arm cycle a
+   caller may skip the re-arm
    and issue the seq_cst fence itself: the announce -> re-check pairing
    needs only the fence, and a publish that cleared the word has its
    signal in flight, whose drain re-arms. Withdrawing restores -1 on

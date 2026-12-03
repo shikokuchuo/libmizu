@@ -149,7 +149,7 @@ difftime-mins | rt | R | attr(realv[1.5,na], class=str("difftime"), units=str("m
 py-difftime-mins | dec | PY | attr(realv[1.5,na], class=str("difftime"), units=str("mins")) => attr(realv[90,na], class=str("difftime"), units=str("secs")) | NaT for NA, the read homes seconds as timedelta64[us]
 py-difftime-ms-enc | enc | PY | attr(realv[0.25,2], class=str("difftime"), units=str("secs")) | a timedelta64[ms] writes seconds (units normalize)
 err-difftime-units | read-err | all | attr(realv[1], class=str("difftime"), units=str("fortnights")) | builder: an unknown difftime unit
-wd-difftime-units | write-decline | R | attr(realv[1], class=str("difftime"), units=str("fortnights")) | an unknown unit declines at send
+wd-difftime-units | write-decline | R | attr(realv[1], class=str("difftime"), units=str("fortnights")) | an unknown unit declines at send (binding)
 
 # --- depth ---
 depth-64 | rt | all | list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(nil)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) | at the cap: accepts
@@ -225,8 +225,8 @@ err-taskdec-dict | read-err | all | task(3, 0, 30064771074, str("f"), list(), in
 # --- dtypes live in the bindings' own test files — the notation carries
 # --- no encoding marks and no numpy dtype system) ---
 wd-dup-names | write-decline | all | dict(a=int(1),a=int(2)) | duplicate names
-wd-ordered-factor | write-decline | R | attr(intv[1], levels=strv["x"], class=strv["factor","ordered"]) | an ordered factor
+wd-ordered-factor | write-decline | R | attr(intv[1], levels=strv["x"], class=strv["factor","ordered"]) | an ordered factor (binding)
 wd-nonstr-key | write-decline | PY | dict(1=int(2)) | a non-str dict key
 wd-surrogate | write-decline | PY | str("\uD800") | a lone surrogate
-wd-date-fractional | write-decline | R | attr(realv[1.5], class=str("Date")) | a fractional Date
+wd-date-fractional | write-decline | R | attr(realv[1.5], class=str("Date")) | a fractional Date (binding)
 wd-int-overflow | write-decline | PY | int(1267650600228229401496703205376) | an int past int64 (2^90)

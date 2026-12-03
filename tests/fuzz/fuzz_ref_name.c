@@ -54,8 +54,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   ctx.size = (uint32_t) sizeof(ctx);
   ctx.handle = &h;
   mizu_shm *shm = mizu_read_region(&ctx, name, len);
-  if (shm == NULL)
+  if (shm == NULL) {
+    if (!ctx.gone) __builtin_trap();
     return 0;                 /* vanished/invalid: gone must be set */
+  }
   /* a resolve must be the known region, by name */
-  return strcmp(mizu_shm_name(shm), known_name) == 0 ? 0 : 1;
+  if (strcmp(mizu_shm_name(shm), known_name) != 0) __builtin_trap();
+  return 0;
 }

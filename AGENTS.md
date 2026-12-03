@@ -171,7 +171,7 @@ The Makefile is the only build system (on Unix):
 make                  # libmizu.a + shared library
 make test             # unit + ext tiers (per-PR)
 make test-unit        # unit tier only
-make test-tools       # paired A/B driver's neutral/costly validation
+make test-tools       # paired A/B driver + interop corpus tool validation
 make test-ext         # ext surface tier (EXT_PROBE_EXPORTS mode)
 make test-integration # fork/spawn tier
 make test-soak        # soak tier (on demand; SOAK_SECONDS / MIZU_SOAK_SECONDS)

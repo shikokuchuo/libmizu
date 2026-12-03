@@ -626,6 +626,18 @@ mizu_status mizu_pool_set_trace(mizu_pool *p, mizu_trace_fn fn, void *ctx) {
   return MIZU_OK;
 }
 
+static int pool_sub_go_live(mizu_pool *p, uint32_t j) {
+  mizu_sub_slot *s = &p->sub[j];
+  const uint32_t per = p->hdr.result_slots / p->hdr.max_submitters;
+  s->rs_start = j * per;
+  s->rs_count = per;
+  int32_t expected = MIZU_SUB_FREE;
+  return atomic_compare_exchange_strong_explicit(&s->status, &expected,
+                                                 MIZU_SUB_LIVE,
+                                                 memory_order_seq_cst,
+                                                 memory_order_relaxed);
+}
+
 // Create (controller) -----------------------------------------------------------------
 
 mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
@@ -814,19 +826,13 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
     return MIZU_ERR;
   }
   mizu_sub_slot *s0 = &p->sub[0];
-  int32_t expected = MIZU_SUB_FREE;
-  if (!atomic_compare_exchange_strong_explicit(&s0->status, &expected,
-                                               MIZU_SUB_LIVE,
-                                               memory_order_seq_cst,
-                                               memory_order_relaxed)) {
+  if (!pool_sub_go_live(p, 0)) {
     mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
                    "submitter slot 0 is not free in a fresh region");
     pool_failed(p, 1);
     return MIZU_ERR;
   }
   s0->pid = (int64_t) p->self_pid;
-  s0->rs_start = 0;
-  s0->rs_count = (uint32_t) (rslots / maxs);
   mizu_live_ident(p->live_self, &s0->live_dev, &s0->live_ino);
   p->rs_cursor = 0;
 
@@ -1111,7 +1117,6 @@ static mizu_status pool_owner_check(mizu_pool *p) {
    p->sub_slot, and returns the held lock through *lock_out. */
 static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
   char path[MIZU_PATH_BUF];
-  uint32_t per = p->hdr.result_slots / p->hdr.max_submitters;
   for (uint32_t j = 0; j < p->hdr.max_submitters; j++) {
     if (pool_live_path(p, path, sizeof(path), "sub", j) != 0) {
       mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "liveness file path too long");
@@ -1131,17 +1136,7 @@ static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
          lent regions consumed by the dead submitter force-reclaim (on a
          worker's nested claim the ledger can hold them) */
       mizu_ledger_force(&p->h.fl, MIZU_LED_SUB, (int32_t) j, dead_pid);
-      /* the partition ahead of LIVE: an attach or join validates every
-         non-FREE slot's geometry, so the words must stand before the
-         status flips (deterministic per slot, so a lost CAS below
-         overwrote nothing) */
-      s->rs_start = j * per;
-      s->rs_count = per;
-      int32_t expected = MIZU_SUB_FREE;
-      if (!atomic_compare_exchange_strong_explicit(&s->status, &expected,
-                                                   MIZU_SUB_LIVE,
-                                                   memory_order_seq_cst,
-                                                   memory_order_relaxed)) {
+      if (!pool_sub_go_live(p, j)) {
         mizu_live_unlock(h);        /* another claimant beat us */
         mizu_live_close(h);
         continue;
@@ -1161,13 +1156,7 @@ static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
                        "pool stopped or owner dead");
         return MIZU_ERR;
       }
-      p->sub[j].rs_start = j * per;   /* as above: geometry ahead of LIVE */
-      p->sub[j].rs_count = per;
-      int32_t expected = MIZU_SUB_FREE;
-      if (!atomic_compare_exchange_strong_explicit(&p->sub[j].status,
-                                                   &expected, MIZU_SUB_LIVE,
-                                                   memory_order_seq_cst,
-                                                   memory_order_relaxed)) {
+      if (!pool_sub_go_live(p, j)) {
         mizu_live_close(h);         /* stale FREE reading */
         continue;
       }
@@ -3687,26 +3676,34 @@ static void pool_collect_learn(mizu_pool *p, double t_wait,
                    (uint64_t) MIZU_COLLECT_SPIN_BUDGET_NS);
 }
 
-/* Invoke the binding's read_fn for a terminal slot. OK/ERR carry the
-   slot's payload frame; CANCEL/DIED carry none — a NIL header stands in,
-   and read_fn builds the binding's error object off ctx.outcome (DIED
-   also fills the claimant record). hdr_out, when non-NULL, receives the
-   same snapshot for post-read claim decisions. Returns the product, NULL
-   with the handle's error slot filled on failure. *rflags_out receives
-   the read's flags: a MIZU_READ_CONSUME failure (a foreign/corrupt payload
-   that must not wedge the slot) records no generic handle error — the binding
-   carries its own message — and the caller frees the slot anyway. */
+/* Invoke the binding's read_fn for a terminal slot. OK/ERR pass the
+   claimant's header snapshot; CANCEL/DIED/LOST carry none — a NIL header
+   stands in, and read_fn builds the binding's error object off ctx.outcome
+   (DIED also fills the claimant record). Returns the product, NULL with the
+   handle's error slot filled on failure. *rflags_out receives the read's
+   flags: a MIZU_READ_CONSUME failure (a foreign/corrupt payload that must
+   not wedge the slot) records no generic handle error — the binding carries
+   its own message — and the caller frees the slot anyway. */
 static void *pool_read_outcome(mizu_pool *p, mizu_rs_hdr *rs, int32_t st,
                                int32_t died_slot, int64_t died_pid,
-                               uint32_t *rflags_out, mizu_slot_hdr *hdr_out) {
+                               uint32_t *rflags_out,
+                               const mizu_slot_hdr *snapshot) {
   mizu_read_ctx ctx = p->h.read_tmpl;
   ctx.outcome = st;
   ctx.died_slot = died_slot;
   ctx.died_pid = died_pid;
-  mizu_slot_hdr hdr = { MIZU_KIND_NIL, 0, 0 };
-  if (st == MIZU_RS_OK || st == MIZU_RS_ERR) hdr = rs->ph;
-  if (hdr_out != NULL) *hdr_out = hdr;
-  void *v = p->h.binding.read(&hdr, (unsigned char *) rs + sizeof(mizu_rs_hdr),
+  const mizu_slot_hdr nil = { MIZU_KIND_NIL, 0, 0 };
+  const mizu_slot_hdr *hdr = snapshot != NULL ? snapshot : &nil;
+  if (snapshot != NULL) {
+    uint64_t span = hdr->kind == MIZU_KIND_RAWSPILL ? hdr->aux >> 8 : hdr->len;
+    if (span > p->inline_rs ||
+        (hdr->kind == MIZU_KIND_RAWSPILL && span >= MIZU_NAME_MAX)) {
+      *rflags_out = MIZU_READ_CONSUME;
+      mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "corrupt payload slot");
+      return NULL;
+    }
+  }
+  void *v = p->h.binding.read(hdr, (unsigned char *) rs + sizeof(mizu_rs_hdr),
                               p->inline_rs, &ctx);
   *rflags_out = ctx.flags;
   if (v == NULL && !(ctx.flags & MIZU_READ_CONSUME)) {
@@ -3768,7 +3765,7 @@ static void *pool_rs_claim(mizu_pool *p, mizu_rs_hdr *rs, uint32_t idx,
   case MIZU_RS_OK:
   case MIZU_RS_ERR: {
     uint32_t rflags = 0;
-    mizu_slot_hdr hdr;
+    const mizu_slot_hdr hdr = rs->ph;
     void *v = pool_read_outcome(p, rs, st, -1, 0, &rflags, &hdr);
     if (v == NULL && !(rflags & MIZU_READ_CONSUME)) return NULL;
     /* the framing words ahead of the FREE transition: past it the slot
@@ -4353,6 +4350,22 @@ mizu_status mizu_pool_notify_arm(mizu_pool *p, int on) {
   return MIZU_OK;
 }
 
+static mizu_rs_hdr *pool_task_notify_rs(mizu_pool *p, const mizu_task *t) {
+  if (mizu_task_rs_index(t) >= p->hdr.result_slots) {
+    mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "invalid task handle");
+    return NULL;
+  }
+  mizu_rs_hdr *rs = pool_rs(p, mizu_task_rs_index(t));
+  const uint64_t cur = rs_load(rs);
+  if (!pool_word_match(cur, mizu_task_seq(t)) ||
+      mizu_rs_st(cur) == MIZU_RS_FREE) {
+    mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
+                   "task handle already collected or invalidated");
+    return NULL;
+  }
+  return rs;
+}
+
 mizu_status mizu_pool_task_notify(mizu_pool *p, const mizu_task *tasks,
                                  size_t n, int on) {
   if (pool_get(p) == NULL) return MIZU_ERR;
@@ -4366,6 +4379,29 @@ mizu_status mizu_pool_task_notify(mizu_pool *p, const mizu_task *tasks,
     return MIZU_ERR;
   }
   const int32_t announce = (int32_t) p->sub_slot | MIZU_WS_NOTIFY;
+  if (on) {
+    if (n == 1) {
+      mizu_rs_hdr *rs = pool_task_notify_rs(p, &tasks[0]);
+      if (rs == NULL) return MIZU_ERR;
+      atomic_store_explicit(&rs->waiter_slot, announce, memory_order_relaxed);
+    } else {
+      for (size_t i = 0; i < n; i++)
+        if (pool_task_notify_rs(p, &tasks[i]) == NULL) return MIZU_ERR;
+      for (size_t i = 0; i < n; i++) {
+        mizu_rs_hdr *rs = pool_rs(p, mizu_task_rs_index(&tasks[i]));
+        /* O(1): the submitter owns the slot from submit — one writer, so
+           the announce stays a plain store */
+        atomic_store_explicit(&rs->waiter_slot, announce, memory_order_relaxed);
+      }
+    }
+    /* one fence for the batch: the caller's terminal probe follows this
+       call, and the fence is the Dekker pairing the publisher's post-CAS
+       waiter_slot read expects — an unfenced announce can still be on its
+       way when a fast worker publishes (reads -1, signals nothing) while
+       the probe reads a live state, and the wake is lost */
+    atomic_thread_fence(memory_order_seq_cst);
+    return MIZU_OK;
+  }
   for (size_t i = 0; i < n; i++) {
     if (mizu_task_rs_index(&tasks[i]) >= p->hdr.result_slots) {
       mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "invalid task handle");
@@ -4377,24 +4413,12 @@ mizu_status mizu_pool_task_notify(mizu_pool *p, const mizu_task *tasks,
                      "task handle already collected or invalidated");
       return MIZU_ERR;
     }
-    if (on) {
-      /* O(1): the submitter owns the slot from submit — one writer, so
-         the announce stays a plain store */
-      atomic_store_explicit(&rs->waiter_slot, announce, memory_order_relaxed);
-    } else {
-      /* withdraw only our own announce: a consumed one (or a fresh
-         blocking waiter's) is left alone */
-      if (atomic_load_explicit(&rs->waiter_slot, memory_order_relaxed) ==
-          announce)
-        atomic_store_explicit(&rs->waiter_slot, -1, memory_order_relaxed);
-    }
+    /* withdraw only our own announce: a consumed one (or a fresh
+       blocking waiter's) is left alone */
+    if (atomic_load_explicit(&rs->waiter_slot, memory_order_relaxed) ==
+        announce)
+      atomic_store_explicit(&rs->waiter_slot, -1, memory_order_relaxed);
   }
-  /* one fence for the batch: the caller's terminal probe follows this
-     call, and the fence is the Dekker pairing the publisher's post-CAS
-     waiter_slot read expects — an unfenced announce can still be on its
-     way when a fast worker publishes (reads -1, signals nothing) while
-     the probe reads a live state, and the wake is lost */
-  if (on != 0) atomic_thread_fence(memory_order_seq_cst);
   return MIZU_OK;
 }
 

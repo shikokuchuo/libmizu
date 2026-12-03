@@ -154,6 +154,7 @@ test: test-unit test-ext
 
 test-tools:
 	python3 tools/test_paired_ab.py
+	python3 tools/test_interop_corpus.py
 
 test-unit: $(TEST_UNIT_BIN)
 	@for t in $(TEST_UNIT_BIN); do echo "== $$t"; ./$$t || exit 1; done

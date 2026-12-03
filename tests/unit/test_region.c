@@ -24,6 +24,10 @@
 #include <time.h>
 #include <unistd.h>
 #endif
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 #include "internal.h"
 
@@ -152,6 +156,15 @@ static int maps_span(void *addr, uintptr_t *lo, uintptr_t *hi) {
 #endif
 
 int main(void) {
+#ifdef _WIN32
+  SYSTEM_INFO sys_info;
+  GetSystemInfo(&sys_info);
+  const size_t page = (size_t) sys_info.dwPageSize;
+#else
+  const long page_size = sysconf(_SC_PAGESIZE);
+  assert(page_size > 0);
+  const size_t page = (size_t) page_size;
+#endif
   assert(mizu_version() != NULL);
   assert(mizu_type_elt_size(MIZU_TYPE_REAL) == 8);
   assert(mizu_type_elt_size(MIZU_TYPE_INT) == 4);
@@ -217,12 +230,12 @@ int main(void) {
     mizu_shm *w = NULL;
     assert(mizu_shm_create(&w, n) == MIZU_OK);
     unsigned char *wp = mizu_shm_addr(w);
-    for (size_t i = 0; i < n; i += 4096) wp[i] = (unsigned char) (i >> 12);
+    for (size_t i = 0; i < n; i += page) wp[i] = (unsigned char) (i / page);
     mizu_shm *r = NULL;
     assert(mizu_shm_open(&r, mizu_shm_name(w)) == MIZU_OK);
     const unsigned char *rp = mizu_shm_addr(r);
-    for (size_t i = 0; i < n; i += 4096)
-      assert(rp[i] == (unsigned char) (i >> 12));
+    for (size_t i = 0; i < n; i += page)
+      assert(rp[i] == (unsigned char) (i / page));
     mizu_shm_close(r, 0);
     mizu_shm_close(w, 1);
   }
@@ -279,7 +292,7 @@ int main(void) {
     assert((uintptr_t) mizu_shm_addr(a) % MIZU_HUGE_EXTENT == 0);
     uintptr_t lo, hi;
     assert(maps_span(mizu_shm_addr(a), &lo, &hi));
-    assert(hi - lo == (((size_t) 6 << 20) + 4096));
+    assert(hi - lo == (n + page - 1) / page * page);
     ((unsigned char *) mizu_shm_addr(a))[n - 1] = 0x7E;
     mizu_shm *b = NULL;
     assert(mizu_shm_open(&b, mizu_shm_name(a)) == MIZU_OK);
@@ -298,7 +311,7 @@ int main(void) {
     const size_t n = ((size_t) 6 << 20) + 100;
     mizu_shm *a = NULL;
     assert(mizu_shm_create(&a, n) == MIZU_OK);
-    const size_t pages = (n + 4095) / 4096;
+    const size_t pages = (n + page - 1) / page;
     unsigned char *vec = malloc(pages);
     assert(vec != NULL);
     assert(mincore(mizu_shm_addr(a), n, vec) == 0);
