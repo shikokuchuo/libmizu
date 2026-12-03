@@ -10,6 +10,7 @@ var annotated_dup =
     [ "mizu_channel_info_s", "structmizu__channel__info__s.html", "structmizu__channel__info__s" ],
     [ "mizu_channel_opts_s", "structmizu__channel__opts__s.html", "structmizu__channel__opts__s" ],
     [ "mizu_cvt_row_s", "structmizu__cvt__row__s.html", "structmizu__cvt__row__s" ],
+    [ "mizu_entity_s", "structmizu__entity__s.html", null ],
     [ "mizu_entry_hdr_s", "structmizu__entry__hdr__s.html", "structmizu__entry__hdr__s" ],
     [ "mizu_ix_item_s", "structmizu__ix__item__s.html", "structmizu__ix__item__s" ],
     [ "mizu_ix_s", "structmizu__ix__s.html", "structmizu__ix__s" ],

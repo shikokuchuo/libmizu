@@ -117,6 +117,7 @@ This graph shows which files directly or indirectly include this file:</div>
 <tr class="heading"><td colspan="2"><h2 id="header-nested-classes" class="groupheader"><a id="nested-classes" name="nested-classes"></a>
 Data Structures</h2></td></tr>
 <tr class="memitem:mizu_5Fpreamble_5Fs" id="r_mizu_5Fpreamble_5Fs"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structmizu__preamble__s.html">mizu_preamble_s</a></td></tr>
+<tr class="memitem:mizu_5Fentity_5Fs" id="r_mizu_5Fentity_5Fs"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structmizu__entity__s.html">mizu_entity_s</a></td></tr>
 <tr class="memitem:mizu_5Fslot_5Fhdr_5Fs" id="r_mizu_5Fslot_5Fhdr_5Fs"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structmizu__slot__hdr__s.html">mizu_slot_hdr_s</a></td></tr>
 <tr class="memitem:mizu_5Fpool_5Fhdr_5Fs" id="r_mizu_5Fpool_5Fhdr_5Fs"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structmizu__pool__hdr__s.html">mizu_pool_hdr_s</a></td></tr>
 <tr class="memitem:mizu_5Fwk_5Fslot_5Fs" id="r_mizu_5Fwk_5Fslot_5Fs"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structmizu__wk__slot__s.html">mizu_wk_slot_s</a></td></tr>
@@ -266,14 +267,18 @@ me"; the publisher clears it as it signals, so one signal per idle transition); 
 <tr class="memdesc:af131fb86cf4d98956e2979247a514bc1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Parked-worker bitmask width; also the map CLAIM array bound. <br /></td></tr>
 <tr class="memitem:aa03ce9643a310dc014c4cbd0323c42e9" id="r_aa03ce9643a310dc014c4cbd0323c42e9"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa03ce9643a310dc014c4cbd0323c42e9">MIZU_WS_NOTIFY</a>&#160;&#160;&#160;(INT32_C(1) &lt;&lt; 30)</td></tr>
 <tr class="memdesc:aa03ce9643a310dc014c4cbd0323c42e9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Bit 30 of <a class="el" href="structmizu__rs__hdr__s.html#a724c59bca2c09f54cc7234c802180825" title="submitter slot parked on this (-1; MIZU_WS_NOTIFY OR&#39;d when the wake is a notify signal)">mizu_rs_hdr.waiter_slot</a>: the waiter wants a signal on the submitter's notify endpoint instead of an unpark.  <br /></td></tr>
-<tr class="memitem:a70b52e104121a5995720e3c8dd2291d0" id="r_a70b52e104121a5995720e3c8dd2291d0"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a70b52e104121a5995720e3c8dd2291d0">MIZU_RS_STATE_MASK</a>&#160;&#160;&#160;UINT64_C(0xF)</td></tr>
-<tr class="memdesc:a70b52e104121a5995720e3c8dd2291d0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Result slot header; the payload framing header sits at offset 24 and payload bytes at 40.  <br /></td></tr>
+<tr class="memitem:a613bd39d98325d9922e8eeb44b46e73f" id="r_a613bd39d98325d9922e8eeb44b46e73f"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a613bd39d98325d9922e8eeb44b46e73f">MIZU_RS_STATE_BITS</a>&#160;&#160;&#160;4</td></tr>
+<tr class="memdesc:a613bd39d98325d9922e8eeb44b46e73f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Result slot header; the payload framing header sits at offset 24 and payload bytes at 40.  <br /></td></tr>
+<tr class="memitem:a3f33c69bdaf26a272685e6a94e0c83f7" id="r_a3f33c69bdaf26a272685e6a94e0c83f7"><td class="memItemLeft" align="right" valign="top"><a id="a3f33c69bdaf26a272685e6a94e0c83f7" name="a3f33c69bdaf26a272685e6a94e0c83f7"></a>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_RS_WK_BITS</b>&#160;&#160;&#160;7</td></tr>
+<tr class="memitem:a70b52e104121a5995720e3c8dd2291d0" id="r_a70b52e104121a5995720e3c8dd2291d0"><td class="memItemLeft" align="right" valign="top"><a id="a70b52e104121a5995720e3c8dd2291d0" name="a70b52e104121a5995720e3c8dd2291d0"></a>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_RS_STATE_MASK</b>&#160;&#160;&#160;UINT64_C(0xF)</td></tr>
 <tr class="memitem:a6918cda21742ce53ca60322be91aee66" id="r_a6918cda21742ce53ca60322be91aee66"><td class="memItemLeft" align="right" valign="top"><a id="a6918cda21742ce53ca60322be91aee66" name="a6918cda21742ce53ca60322be91aee66"></a>
-#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_RS_WK_SHIFT</b>&#160;&#160;&#160;4</td></tr>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_RS_WK_SHIFT</b>&#160;&#160;&#160;<a class="el" href="#a613bd39d98325d9922e8eeb44b46e73f">MIZU_RS_STATE_BITS</a></td></tr>
 <tr class="memitem:acbea11ced83f3b908494348ed4361b58" id="r_acbea11ced83f3b908494348ed4361b58"><td class="memItemLeft" align="right" valign="top"><a id="acbea11ced83f3b908494348ed4361b58" name="acbea11ced83f3b908494348ed4361b58"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_RS_WK_MASK</b>&#160;&#160;&#160;UINT64_C(0x7F)</td></tr>
 <tr class="memitem:a7a09c4779adc531bad7f91a34940557c" id="r_a7a09c4779adc531bad7f91a34940557c"><td class="memItemLeft" align="right" valign="top"><a id="a7a09c4779adc531bad7f91a34940557c" name="a7a09c4779adc531bad7f91a34940557c"></a>
-#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_RS_SEQ_SHIFT</b>&#160;&#160;&#160;11</td></tr>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_RS_SEQ_SHIFT</b>&#160;&#160;&#160;(MIZU_RS_WK_SHIFT + MIZU_RS_WK_BITS)</td></tr>
 <tr class="memitem:adb83f206960d5da95c6a60124039afbd" id="r_adb83f206960d5da95c6a60124039afbd"><td class="memItemLeft" align="right" valign="top"><a id="adb83f206960d5da95c6a60124039afbd" name="adb83f206960d5da95c6a60124039afbd"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_ENTRY_RUNNER</b>&#160;&#160;&#160;1u</td></tr>
 <tr class="memitem:a92366f133f6295dd1e8e52317491b2ce" id="r_a92366f133f6295dd1e8e52317491b2ce"><td class="memItemLeft" align="right" valign="top"><a id="a92366f133f6295dd1e8e52317491b2ce" name="a92366f133f6295dd1e8e52317491b2ce"></a>
@@ -303,6 +308,8 @@ me"; the publisher clears it as it signals, so one signal per idle transition); 
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_CHANNEL_SPIN</b>&#160;&#160;&#160;<a class="el" href="#a0678e95ed229b538c2a38e4a220cae30">MIZU_FLAG_SPIN</a></td></tr>
 <tr class="memitem:a14f9406929cb3500e767e2e71ca82acb" id="r_a14f9406929cb3500e767e2e71ca82acb"><td class="memItemLeft" align="right" valign="top"><a id="a14f9406929cb3500e767e2e71ca82acb" name="a14f9406929cb3500e767e2e71ca82acb"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_TASK_SEQ_BITS</b>&#160;&#160;&#160;40</td></tr>
+<tr class="memitem:a00c700a8dc080a7ad9e55da53cf19f6f" id="r_a00c700a8dc080a7ad9e55da53cf19f6f"><td class="memItemLeft" align="right" valign="top"><a id="a00c700a8dc080a7ad9e55da53cf19f6f" name="a00c700a8dc080a7ad9e55da53cf19f6f"></a>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_TASK_RS_BITS</b>&#160;&#160;&#160;(64 - MIZU_TASK_SEQ_BITS)</td></tr>
 <tr class="memitem:a78c225057e1651823deec2509812c48f" id="r_a78c225057e1651823deec2509812c48f"><td class="memItemLeft" align="right" valign="top"><a id="a78c225057e1651823deec2509812c48f" name="a78c225057e1651823deec2509812c48f"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_TASK_SEQ_MAX</b>&#160;&#160;&#160;((UINT64_C(1) &lt;&lt; MIZU_TASK_SEQ_BITS) - 1)</td></tr>
 </table><table class="memberdecls">
@@ -323,6 +330,8 @@ typedef struct <a class="el" href="structmizu__shm__s.html">mizu_shm_s</a>&#160;
 <tr class="memdesc:a45b2d42fa0c3f45254015021ef8f2b0e"><td class="mdescLeft">&#160;</td><td class="mdescRight">The binding callbacks struct, taken by pointer at create/attach/join.  <br /></td></tr>
 <tr class="memitem:a7c5d3a984b1d4c6626d99cc06373a24b" id="r_a7c5d3a984b1d4c6626d99cc06373a24b"><td class="memItemLeft" align="right" valign="top"><a id="a7c5d3a984b1d4c6626d99cc06373a24b" name="a7c5d3a984b1d4c6626d99cc06373a24b"></a>
 typedef struct <a class="el" href="structmizu__preamble__s.html">mizu_preamble_s</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_preamble</b></td></tr>
+<tr class="memitem:a6bb7a6c95da02cd6345221bbe960e92b" id="r_a6bb7a6c95da02cd6345221bbe960e92b"><td class="memItemLeft" align="right" valign="top"><a id="a6bb7a6c95da02cd6345221bbe960e92b" name="a6bb7a6c95da02cd6345221bbe960e92b"></a>
+typedef struct <a class="el" href="structmizu__entity__s.html">mizu_entity_s</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_entity</b></td></tr>
 <tr class="memitem:ad2f0ab9ec1616cbb9cd3f3a8f103c638" id="r_ad2f0ab9ec1616cbb9cd3f3a8f103c638"><td class="memItemLeft" align="right" valign="top">typedef enum <a class="el" href="#ab71de37d5a29fed73d9a74650b442590">mizu_kind_e</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad2f0ab9ec1616cbb9cd3f3a8f103c638">mizu_kind</a></td></tr>
 <tr class="memdesc:ad2f0ab9ec1616cbb9cd3f3a8f103c638"><td class="mdescLeft">&#160;</td><td class="mdescRight">A 16-byte header then payload bytes, shared by channel slots and pool entries / result slots.  <br /></td></tr>
 <tr class="memitem:ab80d530da53099cbee927709d1d134b6" id="r_ab80d530da53099cbee927709d1d134b6"><td class="memItemLeft" align="right" valign="top"><a id="ab80d530da53099cbee927709d1d134b6" name="ab80d530da53099cbee927709d1d134b6"></a>
@@ -412,16 +421,16 @@ Enumerations</h2></td></tr>
 <tr class="memdesc:a42b039cfafe9c8a3d13e0a52ad691d03"><td class="mdescLeft">&#160;</td><td class="mdescRight">Portable failure categories for MIZU_ERR (the platform layer classifies errno / GetLastError).  <a href="#a42b039cfafe9c8a3d13e0a52ad691d03">More...</a><br /></td></tr>
 <tr class="memitem:ab71de37d5a29fed73d9a74650b442590" id="r_ab71de37d5a29fed73d9a74650b442590"><td class="memItemLeft" align="right" valign="top">enum &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab71de37d5a29fed73d9a74650b442590">mizu_kind_e</a> { <br />
 &#160;&#160;<b>MIZU_KIND_INLINE</b> = 0
-, <b>MIZU_KIND_ARENA</b>
-, <b>MIZU_KIND_SHM_RAW</b>
-, <b>MIZU_KIND_RAWVEC</b>
+, <b>MIZU_KIND_ARENA</b> = 1
+, <b>MIZU_KIND_SHM_RAW</b> = 2
+, <b>MIZU_KIND_RAWVEC</b> = 3
 , <br />
-&#160;&#160;<b>MIZU_KIND_SHM_VEC</b>
-, <b>MIZU_KIND_REF</b>
-, <b>MIZU_KIND_NIL</b>
-, <b>MIZU_KIND_STR1</b>
+&#160;&#160;<b>MIZU_KIND_SHM_VEC</b> = 4
+, <b>MIZU_KIND_REF</b> = 5
+, <b>MIZU_KIND_NIL</b> = 6
+, <b>MIZU_KIND_STR1</b> = 7
 , <br />
-&#160;&#160;<b>MIZU_KIND_RAWSPILL</b>
+&#160;&#160;<b>MIZU_KIND_RAWSPILL</b> = 8
 <br />
  }</td></tr>
 <tr class="memdesc:ab71de37d5a29fed73d9a74650b442590"><td class="mdescLeft">&#160;</td><td class="mdescRight">A 16-byte header then payload bytes, shared by channel slots and pool entries / result slots.  <a href="#ab71de37d5a29fed73d9a74650b442590">More...</a><br /></td></tr>
@@ -440,34 +449,34 @@ Enumerations</h2></td></tr>
 <tr class="memdesc:a0ef55225735b8e86f3edaae38da674c1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Wire type tags, fixed by the wire format (RAWVEC aux, MIZU* layout headers).  <a href="#a0ef55225735b8e86f3edaae38da674c1">More...</a><br /></td></tr>
 <tr class="memitem:a64f1d9d60005f0a762d25a73d98aa89c" id="r_a64f1d9d60005f0a762d25a73d98aa89c"><td class="memItemLeft" align="right" valign="top"><a id="a64f1d9d60005f0a762d25a73d98aa89c" name="a64f1d9d60005f0a762d25a73d98aa89c"></a>enum &#160;</td><td class="memItemRight" valign="bottom"><b>mizu_wk_status_e</b> { <br />
 &#160;&#160;<b>MIZU_WK_FREE</b> = 0
-, <b>MIZU_WK_CLAIMING</b>
-, <b>MIZU_WK_LIVE</b>
-, <b>MIZU_WK_LEAVING</b>
+, <b>MIZU_WK_CLAIMING</b> = 1
+, <b>MIZU_WK_LIVE</b> = 2
+, <b>MIZU_WK_LEAVING</b> = 3
 , <br />
-&#160;&#160;<b>MIZU_WK_REAPING</b>
+&#160;&#160;<b>MIZU_WK_REAPING</b> = 4
 <br />
  }</td></tr>
 <tr class="memitem:a2955d12a4eb4bd1ab9855c793c0a65ed" id="r_a2955d12a4eb4bd1ab9855c793c0a65ed"><td class="memItemLeft" align="right" valign="top"><a id="a2955d12a4eb4bd1ab9855c793c0a65ed" name="a2955d12a4eb4bd1ab9855c793c0a65ed"></a>enum &#160;</td><td class="memItemRight" valign="bottom"><b>mizu_sub_status_e</b> { <b>MIZU_SUB_FREE</b> = 0
-, <b>MIZU_SUB_LIVE</b>
-, <b>MIZU_SUB_REAPING</b>
+, <b>MIZU_SUB_LIVE</b> = 1
+, <b>MIZU_SUB_REAPING</b> = 2
  }</td></tr>
 <tr class="memitem:abf6c179b93aeeb3231d892bded1c0404" id="r_abf6c179b93aeeb3231d892bded1c0404"><td class="memItemLeft" align="right" valign="top">enum &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abf6c179b93aeeb3231d892bded1c0404">mizu_rs_status_e</a> { <br />
 &#160;&#160;<b>MIZU_RS_FREE</b> = 0
-, <b>MIZU_RS_PENDING</b>
-, <b>MIZU_RS_RUNNING</b>
-, <b>MIZU_RS_OK</b>
+, <b>MIZU_RS_PENDING</b> = 1
+, <b>MIZU_RS_RUNNING</b> = 2
+, <b>MIZU_RS_OK</b> = 3
 , <br />
-&#160;&#160;<b>MIZU_RS_ERR</b>
-, <b>MIZU_RS_CANCEL</b>
-, <b>MIZU_RS_DIED</b>
-, <b>MIZU_RS_LOST</b>
+&#160;&#160;<b>MIZU_RS_ERR</b> = 4
+, <b>MIZU_RS_CANCEL</b> = 5
+, <b>MIZU_RS_DIED</b> = 6
+, <b>MIZU_RS_LOST</b> = 7
 <br />
  }</td></tr>
 <tr class="memdesc:abf6c179b93aeeb3231d892bded1c0404"><td class="mdescLeft">&#160;</td><td class="mdescRight">PENDING is a submitted, unclaimed task; RUNNING is the claimant's ownership — the claim CAS from PENDING stamps the worker into the state word, and only that worker's publish (or a reap of that worker) moves the slot on, so no second claimant and no recommit can reach it mid-execution.  <a href="#abf6c179b93aeeb3231d892bded1c0404">More...</a><br /></td></tr>
 <tr class="memitem:a2a1c0c88b48822700fcddd1d938455e4" id="r_a2a1c0c88b48822700fcddd1d938455e4"><td class="memItemLeft" align="right" valign="top"><a id="a2a1c0c88b48822700fcddd1d938455e4" name="a2a1c0c88b48822700fcddd1d938455e4"></a>enum &#160;</td><td class="memItemRight" valign="bottom"><b>mizu_park_state_e</b> { <b>MIZU_WPK_RUNNING</b> = 0
-, <b>MIZU_WPK_IDLE</b>
-, <b>MIZU_WPK_PARKED</b>
-, <b>MIZU_WPK_WAKING</b>
+, <b>MIZU_WPK_IDLE</b> = 1
+, <b>MIZU_WPK_PARKED</b> = 2
+, <b>MIZU_WPK_WAKING</b> = 3
  }</td></tr>
 <tr class="memitem:a3493c65ef390a9342732d9fceaf38174" id="r_a3493c65ef390a9342732d9fceaf38174"><td class="memItemLeft" align="right" valign="top">enum &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3493c65ef390a9342732d9fceaf38174">mizu_worker_exit_e</a> { <b>MIZU_EXIT_SHUTDOWN</b> = 0
 , <b>MIZU_EXIT_OWNER_GONE</b>
@@ -949,14 +958,14 @@ me"; the publisher clears it as it signals, so one signal per idle transition); 
 
 </div>
 </div>
-<a id="a70b52e104121a5995720e3c8dd2291d0" name="a70b52e104121a5995720e3c8dd2291d0"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a70b52e104121a5995720e3c8dd2291d0">&#9670;&#160;</a></span>MIZU_RS_STATE_MASK</h2>
+<a id="a613bd39d98325d9922e8eeb44b46e73f" name="a613bd39d98325d9922e8eeb44b46e73f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a613bd39d98325d9922e8eeb44b46e73f">&#9670;&#160;</a></span>MIZU_RS_STATE_BITS</h2>
 
 <div class="memitem">
 <div class="memproto">
       <table class="memname">
         <tr>
-          <td class="memname">#define MIZU_RS_STATE_MASK&#160;&#160;&#160;UINT64_C(0xF)</td>
+          <td class="memname">#define MIZU_RS_STATE_BITS&#160;&#160;&#160;4</td>
         </tr>
       </table>
 </div><div class="memdoc">

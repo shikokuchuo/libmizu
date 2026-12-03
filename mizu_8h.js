@@ -1,6 +1,7 @@
 var mizu_8h =
 [
     [ "mizu_preamble_s", "structmizu__preamble__s.html", "structmizu__preamble__s" ],
+    [ "mizu_entity_s", "structmizu__entity__s.html", null ],
     [ "mizu_slot_hdr_s", "structmizu__slot__hdr__s.html", "structmizu__slot__hdr__s" ],
     [ "mizu_pool_hdr_s", "structmizu__pool__hdr__s.html", "structmizu__pool__hdr__s" ],
     [ "mizu_wk_slot_s", "structmizu__wk__slot__s.html", "structmizu__wk__slot__s" ],
@@ -43,7 +44,7 @@ var mizu_8h =
     [ "MIZU_POOL_MAGIC", "mizu_8h.html#af6e5f6208d976425a468daa84212298c", null ],
     [ "MIZU_MAX_WORKERS", "mizu_8h.html#af131fb86cf4d98956e2979247a514bc1", null ],
     [ "MIZU_WS_NOTIFY", "mizu_8h.html#aa03ce9643a310dc014c4cbd0323c42e9", null ],
-    [ "MIZU_RS_STATE_MASK", "mizu_8h.html#a70b52e104121a5995720e3c8dd2291d0", null ],
+    [ "MIZU_RS_STATE_BITS", "mizu_8h.html#a613bd39d98325d9922e8eeb44b46e73f", null ],
     [ "MIZU_INJ_META_SIZE", "mizu_8h.html#a92366f133f6295dd1e8e52317491b2ce", null ],
     [ "MIZU_OPEN_VIEW_NOCOUNT", "mizu_8h.html#a289d686d058732bf0f065d5e26037118", null ],
     [ "mizu_status", "mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578", null ],
