@@ -626,9 +626,8 @@ mizu_status mizu_pool_set_trace(mizu_pool *p, mizu_trace_fn fn, void *ctx) {
   return MIZU_OK;
 }
 
-static int pool_sub_go_live(mizu_pool *p, uint32_t j) {
+static int pool_sub_go_live(mizu_pool *p, uint32_t j, uint32_t per) {
   mizu_sub_slot *s = &p->sub[j];
-  const uint32_t per = p->hdr.result_slots / p->hdr.max_submitters;
   s->rs_start = j * per;
   s->rs_count = per;
   int32_t expected = MIZU_SUB_FREE;
@@ -826,7 +825,7 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
     return MIZU_ERR;
   }
   mizu_sub_slot *s0 = &p->sub[0];
-  if (!pool_sub_go_live(p, 0)) {
+  if (!pool_sub_go_live(p, 0, (uint32_t) (rslots / maxs))) {
     mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
                    "submitter slot 0 is not free in a fresh region");
     pool_failed(p, 1);
@@ -1117,6 +1116,7 @@ static mizu_status pool_owner_check(mizu_pool *p) {
    p->sub_slot, and returns the held lock through *lock_out. */
 static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
   char path[MIZU_PATH_BUF];
+  const uint32_t per = p->hdr.result_slots / p->hdr.max_submitters;
   for (uint32_t j = 0; j < p->hdr.max_submitters; j++) {
     if (pool_live_path(p, path, sizeof(path), "sub", j) != 0) {
       mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "liveness file path too long");
@@ -1136,7 +1136,7 @@ static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
          lent regions consumed by the dead submitter force-reclaim (on a
          worker's nested claim the ledger can hold them) */
       mizu_ledger_force(&p->h.fl, MIZU_LED_SUB, (int32_t) j, dead_pid);
-      if (!pool_sub_go_live(p, j)) {
+      if (!pool_sub_go_live(p, j, per)) {
         mizu_live_unlock(h);        /* another claimant beat us */
         mizu_live_close(h);
         continue;
@@ -1156,7 +1156,7 @@ static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
                        "pool stopped or owner dead");
         return MIZU_ERR;
       }
-      if (!pool_sub_go_live(p, j)) {
+      if (!pool_sub_go_live(p, j, per)) {
         mizu_live_close(h);         /* stale FREE reading */
         continue;
       }

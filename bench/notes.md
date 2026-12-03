@@ -295,12 +295,6 @@ is no repeatable regression and no best-known update.
 | `pool_submit_collect_NIL` | 0.2500 us | 0.2083 us | 0.0000 (0.0104) us | 1.000 |
 | `pool_submit_collect_4KiB` | 0.8333 us | 0.7917 us | 0.0000 (0.0521) us | 1.000 |
 
-Raw samples: `bench/raw/2026-12-03-preliminary-channel-NIL.json`,
-`bench/raw/2026-12-03-preliminary-channel-NIL-repeat.json`,
-`bench/raw/2026-12-03-preliminary-channel-64B.json`,
-`bench/raw/2026-12-03-preliminary-pool-NIL.json`, and
-`bench/raw/2026-12-03-preliminary-pool-4KiB.json`.
-
 Status: unit + ext + integration green; the create go-live and collected-slot
 notify regressions are green on the fix and fail on `90659b6`.
 
@@ -317,9 +311,6 @@ control's median unchanged.
 |---|---:|---:|---:|---:|
 | `pool_notify_announce_1` | 3.4180 ns | 2.9297 ns | -0.4883 (0.1628) ns | 0.850 |
 | `pool_notify_announce_8` | 9.1146 ns | 9.1146 ns | -0.1628 (0.6510) ns | 0.982 |
-
-Raw samples: `bench/raw/2026-12-03-notify-split-announce-1.json` and
-`bench/raw/2026-12-03-notify-split-announce-8.json`.
 
 Status: unit + ext + integration + tools + full bench green; clang-tidy has no
 new findings in the changed files. Windows was not run locally.
