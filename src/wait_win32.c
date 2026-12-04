@@ -123,6 +123,7 @@ void mizu_death_watch_stop(mizu_death_watch *w) {
 
 /* No fork on Windows: the abandon path is unreachable. */
 void mizu_death_watch_abandon(mizu_death_watch *w) {
+  MIZU_ASSERT(0);
   free(w);
 }
 
@@ -166,6 +167,7 @@ void mizu_notify_watch_stop(mizu_notify_watch *w) {
 }
 
 void mizu_notify_watch_abandon(mizu_notify_watch *w) {
+  MIZU_ASSERT(0);
   free(w);
 }
 

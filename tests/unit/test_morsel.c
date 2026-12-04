@@ -90,8 +90,12 @@ static void check_tests(void) {
                             mizu_now(), &m, &k, &help) == 0);
   }
 
-  /* too small */
+  /* too small, and past the create side's total-region bound */
   assert(mizu_morsel_hdr_check(shm->addr, 127, NULL) != NULL);
+  assert(mizu_morsel_hdr_check(shm->addr, (size_t) 1 << 46, NULL) == NULL);
+  const char *msg = mizu_morsel_hdr_check(shm->addr,
+                                         ((size_t) 1 << 46) + 1, NULL);
+  assert(msg != NULL && strstr(msg, "2^46") != NULL);
 
   mizu_morsel_hdr bad = h;
   bad.magic += 1;
@@ -314,22 +318,58 @@ static void signal_tests(void) {
 }
 
 static void lost_tests(void) {
+  /* exact n + 1 capacity admits the maximum-gap case; one short and zero
+     capacity return before sorting or touching any output byte */
+  {
+    mizu_morsel_span input[] = { {1, 1}, {3, 3}, {5, 5} };
+    const mizu_morsel_span original[] = { {1, 1}, {3, 3}, {5, 5} };
+    struct {
+      mizu_morsel_span before, gaps[4], after;
+    } guarded;
+    memset(&guarded, 0x5A, sizeof guarded);
+    size_t g = mizu_morsel_lost(input, 3, 6, guarded.gaps, 4);
+    assert(g == 4);
+    assert(guarded.gaps[0].lo == 0 && guarded.gaps[0].hi == 1);
+    assert(guarded.gaps[1].lo == 1 && guarded.gaps[1].hi == 3);
+    assert(guarded.gaps[2].lo == 3 && guarded.gaps[2].hi == 5);
+    assert(guarded.gaps[3].lo == 5 && guarded.gaps[3].hi == 6);
+    assert(guarded.before.lo == 0x5a5a5a5a5a5a5a5aULL &&
+           guarded.before.hi == guarded.before.lo &&
+           guarded.after.lo == guarded.before.lo &&
+           guarded.after.hi == guarded.before.lo);
+
+    memcpy(input, original, sizeof input);
+    mizu_morsel_span untouched[4];
+    memset(untouched, 0x5A, sizeof untouched);
+    memcpy(guarded.gaps, untouched, sizeof untouched);
+    g = mizu_morsel_lost(input, 3, 6, guarded.gaps, 3);
+    assert(g == 0 && memcmp(input, original, sizeof input) == 0);
+    assert(memcmp(guarded.gaps, untouched, sizeof untouched) == 0);
+    assert(guarded.before.lo == 0x5a5a5a5a5a5a5a5aULL &&
+           guarded.after.lo == guarded.before.lo);
+
+    g = mizu_morsel_lost(input, 0, 6, guarded.gaps, 0);
+    assert(g == 0 && memcmp(guarded.gaps, untouched, sizeof untouched) == 0);
+    assert(guarded.before.lo == 0x5a5a5a5a5a5a5a5aULL &&
+           guarded.after.lo == guarded.before.lo);
+  }
+
   /* element-space spans, unsorted input */
   mizu_morsel_span spans[] = { {10, 20}, {0, 5}, {40, 50} };
   mizu_morsel_span out[4];
-  size_t g = mizu_morsel_lost(spans, 3, 60, out);
+  size_t g = mizu_morsel_lost(spans, 3, 60, out, sizeof out / sizeof *out);
   assert(g == 3);
   assert(out[0].lo == 5 && out[0].hi == 10);
   assert(out[1].lo == 20 && out[1].hi == 40);
   assert(out[2].lo == 50 && out[2].hi == 60);
 
-  g = mizu_morsel_lost(spans, 0, 30, out);
+  g = mizu_morsel_lost(spans, 0, 30, out, sizeof out / sizeof *out);
   assert(g == 1 && out[0].lo == 0 && out[0].hi == 30);
 
   /* coverage past the bound clamps the scan */
   spans[0].lo = 0;
   spans[0].hi = 100;
-  g = mizu_morsel_lost(spans, 1, 50, out);
+  g = mizu_morsel_lost(spans, 1, 50, out, sizeof out / sizeof *out);
   assert(g == 0);
 
   /* overlapping spans merge */
@@ -337,13 +377,13 @@ static void lost_tests(void) {
   spans[0].hi = 10;
   spans[1].lo = 5;
   spans[1].hi = 15;
-  g = mizu_morsel_lost(spans, 2, 20, out);
+  g = mizu_morsel_lost(spans, 2, 20, out, sizeof out / sizeof *out);
   assert(g == 1 && out[0].lo == 15 && out[0].hi == 20);
 
   /* a span starting past the bound emits the tail gap once */
   spans[0].lo = 100;
   spans[0].hi = 200;
-  g = mizu_morsel_lost(spans, 1, 50, out);
+  g = mizu_morsel_lost(spans, 1, 50, out, sizeof out / sizeof *out);
   assert(g == 1 && out[0].lo == 0 && out[0].hi == 50);
 
   /* a span ending past the bound (a history no claim could produce) is
@@ -353,7 +393,7 @@ static void lost_tests(void) {
   spans[0].hi = 10;
   spans[1].lo = 40;
   spans[1].hi = 10000;
-  g = mizu_morsel_lost(spans, 2, 50, out);
+  g = mizu_morsel_lost(spans, 2, 50, out, sizeof out / sizeof *out);
   assert(g == 1 && out[0].lo == 10 && out[0].hi == 40);
 }
 

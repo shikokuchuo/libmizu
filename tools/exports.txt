@@ -186,6 +186,8 @@ mizu_shm_open_view_flags
 mizu_shm_reap
 mizu_shm_size
 mizu_stage_arena_alloc
+mizu_stage_bytes
+mizu_stage_bytes_spill
 mizu_stage_pin
 mizu_stage_raw
 mizu_stage_raw_spill

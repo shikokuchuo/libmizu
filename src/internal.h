@@ -372,11 +372,14 @@ void mizu_notify_watch_abandon(mizu_notify_watch *w);
 
 // Liveness lock internals (liveness.c) ------------------------------------------
 
-/* Liveness path sizing: a lock path is "<livedir>/mizu_<name>...", and
-   create/attach reject a livedir past MIZU_LIVEDIR_MAX so the full path
-   always fits a MIZU_PATH_BUF buffer. */
+/* Liveness path sizing: a lock path is "<livedir>/mizu_<name>...". */
 #define MIZU_LIVEDIR_MAX 900
 #define MIZU_PATH_BUF    1024
+#define MIZU_LIVE_SUFFIX_MAX (sizeof ".live.host" - 1)
+
+MIZU_STATIC_ASSERT(MIZU_LIVEDIR_MAX + 1 + MIZU_NAME_MAX +
+                     MIZU_LIVE_SUFFIX_MAX <= MIZU_PATH_BUF,
+                   "the longest liveness or notify path fits its buffer");
 
 /* Open without creating: ENOENT reads as "indeterminate, treat as
    alive", never a verdict — the probe-by-path discipline. */
@@ -390,6 +393,22 @@ void mizu_live_unlock(intptr_t h);
 int mizu_live_ident(intptr_t h, uint64_t *dev, uint64_t *ino);
 
 // Preamble internals (preamble.c) --------------------------------------------------
+
+#define MIZU_CHANNEL_SLOT_MIN 64u
+#define MIZU_POOL_SLOT_MIN    128u
+#define MIZU_REGION_TOKEN_MAX (2 * sizeof(uint32_t) * 2 + 1)
+
+MIZU_STATIC_ASSERT(MIZU_CHANNEL_SLOT_MIN - sizeof(mizu_slot_hdr) >=
+                     MIZU_IX_ERR_OVERHEAD,
+                   "the minimum channel payload holds a bounded error stream");
+MIZU_STATIC_ASSERT(MIZU_POOL_SLOT_MIN - sizeof(mizu_rs_hdr) >=
+                     MIZU_IX_ERR_OVERHEAD &&
+                   MIZU_POOL_SLOT_MIN - sizeof(mizu_entry_hdr) >=
+                     MIZU_IX_ERR_OVERHEAD,
+                   "the minimum pool payloads hold a bounded error stream");
+MIZU_STATIC_ASSERT(MIZU_POOL_SLOT_MIN - sizeof(mizu_rs_hdr) >= MIZU_NAME_MAX &&
+                   MIZU_POOL_SLOT_MIN - sizeof(mizu_entry_hdr) >= MIZU_NAME_MAX,
+                   "the minimum pool payloads hold a spill region name");
 
 /* The join-token charset check shared by the channel and pool attach
    paths ("<pid hex>_<counter hex>"; NULL and empty are malformed). */
@@ -414,6 +433,8 @@ const char *mizu_pool_hdr_validate(const void *region, size_t region_size,
    a non-clean scan, stage 1 immediately before park with its snapshot and
    the current epoch. NULL outside the deterministic regression test. */
 extern void (*mizu_pool_stop_test_hook)(mizu_pool *, uint32_t, uint32_t, int);
+/* Force the byte-stream reservation's post-arena spill failure. */
+extern int mizu_stage_bytes_test_fail;
 #endif
 
 // Payload-policy helpers ------------------------------------------------------------

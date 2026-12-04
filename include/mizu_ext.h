@@ -22,7 +22,8 @@
    consumers see the full tier.
 
    Dual-form fast paths (the CPython Py_INCREF pattern):
-   mizu_parker_snapshot, mizu_zc_rc, mizu_zc_flags_, mizu_stage_raw, the
+   mizu_parker_snapshot, mizu_zc_rc, mizu_zc_flags_, mizu_stage_bytes,
+   mizu_stage_raw, the
    wire helpers (mizu_timeout_ms, mizu_store_na_real,
    mizu_aux_rawspill_pool, mizu_aux_shm_vec, mizu_aux_type, mizu_aux_hi,
    mizu_mizh_write, mizu_mizh_check, mizu_mizh_validity_set,
@@ -418,7 +419,8 @@ MIZU_API uint64_t mizu_pool_worker_ident(const mizu_pool *);
      to the free list at the consumer-done release point; ZC runs the
      zero-copy refcount protocol (the producer-loan store happens here)
      and lends to the ledger while views are outstanding. `region` must
-     be the current checkout.
+     be the current, not-yet-retained checkout; retain exactly once per
+     checkout.
    - pin: attach an opaque token to the staging entry, handed to the
      drop hook at the entry's release (a binding pins the staged object,
      whose serialized stream may carry hook-emitted identifiers).
@@ -437,6 +439,45 @@ MIZU_API void mizu_stage_retain_zc(mizu_handle *, mizu_shm *region);
 MIZU_API void mizu_stage_pin(mizu_handle *, void *pin);
 MIZU_API void mizu_stage_reap(mizu_handle *);
 MIZU_API void mizu_stage_rollback(mizu_handle *);
+
+/** Byte-stream reservation (stage_bytes.c), valid only during stage_fn:
+   reserve n > 0 bytes on the INLINE / ARENA / SHM_RAW tiers and return the
+   writable destination with hdr stamped. The caller writes exactly n bytes
+   directly (there is no writer callback) and verifies its own write count.
+   NULL records a core error and leaves hdr and payload unchanged; an arena
+   miss that proceeds to spill is not a failure. No new reservation or retain
+   stands after a failure. A short write or nonlocal exit follows the binding's
+   ordinary stage rollback and publishes nothing.
+   n <= inline_max -> INLINE (len = n, neutral aux = 0, destination = payload).
+   Otherwise a channel arena hit -> ARENA (len = 0, aux = chunk offset,
+     payload = the exact length as u64, destination = the chunk).
+   Otherwise, after the pre-spill reap -> SHM_RAW (len = region-name length,
+     aux = exact n rather than the region's capacity, payload = region name,
+     ordinary SPILL retain, destination = the region base).
+   INLINE aux becomes MIZU_AUX_F_KEEPERLESS only after the caller's complete
+   write establishes a self-contained stream, never for a reference-bearing
+   one. Empty / NIL policy, pins, error translation and write-mismatch handling
+   stay binding-side. Dual form (see the banner): the inline stamps the INLINE
+   fast path and calls the exported slow path for zero or past-inline n. */
+MIZU_API void *mizu_stage_bytes_spill(mizu_handle *, size_t n,
+                                    mizu_slot_hdr *, uint8_t *payload,
+                                    uint32_t inline_max);
+#ifdef MIZU_EXT_NO_INLINES
+MIZU_API void *mizu_stage_bytes(mizu_handle *, size_t n, mizu_slot_hdr *,
+                              uint8_t *payload, uint32_t inline_max);
+#else
+MIZU_EXT_INLINE void *mizu_stage_bytes(mizu_handle *h, size_t n,
+                                     mizu_slot_hdr *hdr, uint8_t *payload,
+                                     uint32_t inline_max) {
+  if (n != 0 && n <= (size_t) inline_max) {
+    hdr->kind = MIZU_KIND_INLINE;
+    hdr->len = (uint32_t) n;
+    hdr->aux = 0;
+    return payload;
+  }
+  return mizu_stage_bytes_spill(h, n, hdr, payload, inline_max);
+}
+#endif
 
 /** Raw-tier reservation (stage_raw.c), valid only during stage_fn: choose
    the tier for n bare bytes of wire_type and return the destination with
@@ -1008,10 +1049,13 @@ MIZU_API void mizu_morsel_span_of(const mizu_morsel_hdr *h, uint64_t m,
    a dead runner's whole history lands here too, since it publishes only at
    exhaustion. spans (caller-assembled from the histories, element space,
    lo <= hi) is sorted in place; the gaps (at most n + 1) land in out as
-   0-based half-open ranges; returns the gap count. */
+   0-based half-open ranges; returns the gap count. out_cap shall be at
+   least n + 1. A smaller capacity returns 0 before sorting spans or
+   writing out. */
 typedef struct mizu_morsel_span_s { uint64_t lo, hi; } mizu_morsel_span;
 MIZU_API size_t mizu_morsel_lost(mizu_morsel_span *spans, size_t n,
-                               uint64_t bound, mizu_morsel_span *out);
+                               uint64_t bound, mizu_morsel_span *out,
+                               size_t out_cap);
 
 // The result sink and the unwind path (pool.c) ----------------------------------
 
@@ -1855,7 +1899,7 @@ MIZU_API mizu_status mizu_ixt_want_dict(mizu_ix *cur, mizu_ix_item *item);
    authority for the bounded err item: magic + version + tag + flags +
    index + three counted lengths of headroom, and the type span's share
    cap. */
-#define MIZU_IX_ERR_OVERHEAD 25u
+#define MIZU_IX_ERR_OVERHEAD (2u + 1u + 2u + 8u + 3u * 4u)
 #define MIZU_IX_ERR_TYPE_SHARE 128u
 
 MIZU_STATIC_ASSERT(MIZU_IX_ERR_OVERHEAD == 25u,
@@ -2654,7 +2698,8 @@ MIZU_API mizu_status mizu_arrow_open_vector(mizu_arrow **out,
                                             uint32_t peer_caps);
 
 /** The per-column classification, for a binding's own emitters over the
-   same batches (pymizu's inline frame forms). col shall be in range. */
+   same batches (pymizu's inline frame forms). out is zeroed first; a
+   negative or out-of-range col leaves it zeroed. */
 MIZU_API void mizu_arrow_col_info(const mizu_arrow *, int64_t col,
                                   mizu_arrow_col *out);
 
@@ -2700,11 +2745,15 @@ MIZU_API int64_t mizu_arrow_col_utf8(const mizu_arrow *, int64_t col,
 /** One column's 'I' value form (the inline small-table path): the plain
    vectors bare (the cvt tag off the row's wire type; the strv form over
    mizu_arrow_str_at, a malformed record put as NA like a null), the
-   attr-marked forms splicing mizu_arrow_col_blob's bare dict. Returns the
-   byte count; dst NULL sizes. col shall be in range (0 returned otherwise).
+   attr-marked forms splicing mizu_arrow_col_blob's bare dict. dst NULL sizes
+   and ignores cap. Otherwise cap is the destination's byte capacity: an
+   insufficient cap or unrepresentable size returns SIZE_MAX before any write
+   or warning accumulation. Exact fit succeeds, returning the exact byte
+   count. col shall be in range (0 returned otherwise, independently of cap).
    The conversion counts accumulate into warn on the writing pass only. */
 MIZU_API size_t mizu_arrow_write_ix_col(const mizu_arrow *, int64_t col,
-                                        uint8_t *dst, mizu_arrow_warn *warn);
+                                        uint8_t *dst, size_t cap,
+                                        mizu_arrow_warn *warn);
 
 /** One complete 'I' stream of the whole frame (the small-table path):
    the header, the attr mark, the list of the columns' value forms
@@ -2713,11 +2762,13 @@ MIZU_API size_t mizu_arrow_write_ix_col(const mizu_arrow *, int64_t col,
    Arrow buffers, where a below-gate frame previously converted back to a
    language value first. The root dict is always the automatic form (the
    root-blob override is the region writer's); the MIZL-only leaves (the
-   ns INT64 counts, the u64 lanes) never appear. Returns the byte count;
-   dst NULL sizes. The conversion counts accumulate into warn on the
-   writing pass only. */
+   ns INT64 counts, the u64 lanes) never appear. dst NULL sizes and ignores
+   cap. Otherwise cap is the destination's byte capacity: an insufficient cap
+   or unrepresentable size returns SIZE_MAX before any write or warning
+   accumulation. Exact fit succeeds, returning the exact byte count. The
+   conversion counts accumulate into warn on the writing pass only. */
 MIZU_API size_t mizu_arrow_write_ix(const mizu_arrow *, uint8_t *dst,
-                                    mizu_arrow_warn *warn);
+                                    size_t cap, mizu_arrow_warn *warn);
 
 /** A remote-leaf override (pymizu's provenance match): column col crosses
    as directory tag 33: the identifier span, the referenced leaf's attrs

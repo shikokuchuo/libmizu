@@ -32,6 +32,21 @@ typedef void (*mizu_any_fn)(void);
 
 static int sink(mizu_any_fn f) { return f != NULL; }
 
+static uint32_t staged_kinds[3];
+static size_t staged_n;
+
+static int bytes_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
+                       uint32_t inline_max, mizu_handle *h, void *ctx) {
+  (void) ctx;
+  mizu_bytes *b = obj;
+  void *dst = mizu_stage_bytes(h, b->len, hdr, payload, inline_max);
+  if (dst == NULL) return 1;
+  memcpy(dst, b->data, b->len);
+  staged_kinds[staged_n++] = hdr->kind;
+  if (hdr->kind == MIZU_KIND_INLINE) hdr->aux = MIZU_AUX_F_KEEPERLESS;
+  return 0;
+}
+
 int main(void) {
   int refs = 0;
 
@@ -164,6 +179,8 @@ int main(void) {
      exported form under EXT_PROBE_EXPORTS; the slow path is extern-only). */
   refs += sink((mizu_any_fn) &mizu_stage_raw);
   refs += sink((mizu_any_fn) &mizu_stage_raw_spill);
+  refs += sink((mizu_any_fn) &mizu_stage_bytes);
+  refs += sink((mizu_any_fn) &mizu_stage_bytes_spill);
 
   /* The map morsel protocol. */
   refs += sink((mizu_any_fn) &mizu_morsel_layout);
@@ -207,7 +224,7 @@ int main(void) {
   /* A taste of the stable tier: the proof links both headers' surface. */
   refs += sink((mizu_any_fn) &mizu_shm_open_view_flags);
 
-  assert(refs == 141);
+  assert(refs == 143);
 
   /* Every ext-tier type is complete here (internal.h is absent). */
   size_t sizes = sizeof(mizu_binding) + sizeof(mizu_read_ctx) +
@@ -408,6 +425,44 @@ int main(void) {
     tn += mizu_ix_put_nil(tb + tn);
     assert(mizu_ixt_open(&cur, tb, tn, &it, 1) == MIZU_ERR);
     assert(strstr(mizu_last_error_message(), "no task tag") != NULL);
+  }
+
+  /* Byte-stream reservation: both dual forms stage and read every tier. */
+  {
+    mizu_binding hostb, peerb;
+    mizu_binding_bytes(&hostb);
+    hostb.stage = bytes_stage;
+    mizu_binding_bytes(&peerb);
+    mizu_channel_opts opts;
+    mizu_channel_opts_init(&opts);
+    opts.capacity = 8;
+    opts.slot_size = 128;
+    opts.arena_size = 128;
+    mizu_channel *host = NULL, *peer = NULL;
+    assert(mizu_channel_create(&host, &opts, &hostb) == MIZU_OK);
+    char token[64];
+    assert(mizu_channel_token(host, token, sizeof(token)) == MIZU_OK);
+    assert(mizu_channel_attach(&peer, token, &peerb) == MIZU_OK);
+    assert(mizu_channel_ready_set(peer) == MIZU_OK);
+    assert(mizu_channel_ready_wait(host, 5000) == MIZU_OK);
+
+    uint8_t data[512];
+    for (size_t i = 0; i < sizeof(data); i++) data[i] = (uint8_t) i;
+    const size_t sizes[] = { 1, 128, 512 };
+    for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+      mizu_bytes out = { data, sizes[i] };
+      assert(mizu_channel_send(host, &out) == MIZU_OK);
+      void *obj = NULL;
+      assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_OK);
+      mizu_bytes *in = obj;
+      assert(in->len == sizes[i] && memcmp(in->data, data, sizes[i]) == 0);
+      mizu_bytes_free(in);
+    }
+    assert(staged_n == 3 && staged_kinds[0] == MIZU_KIND_INLINE &&
+           staged_kinds[1] == MIZU_KIND_ARENA &&
+           staged_kinds[2] == MIZU_KIND_SHM_RAW);
+    mizu_channel_destroy(host);
+    mizu_channel_destroy(peer);
   }
 
   assert(mizu_version() != NULL);

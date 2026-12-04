@@ -263,6 +263,12 @@ mizu_status mizu_shm_open_view(mizu_shm **out, const char *name) {
 }
 
 void mizu_zc_ref(mizu_shm *shm) {
+#ifdef MIZU_DEBUG
+  uint32_t magic;
+  memcpy(&magic, shm->addr, sizeof magic);
+  MIZU_ASSERT(magic == MIZU_MAGIC_VEC || magic == MIZU_MAGIC_STR ||
+              magic == MIZU_MAGIC_LIST);
+#endif
   atomic_fetch_add_explicit(mizu_zc_rc(shm->addr), 1, memory_order_acq_rel);
 }
 

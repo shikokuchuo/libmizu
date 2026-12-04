@@ -8,6 +8,10 @@ static int mizu_pow2_u32(uint32_t v) {
   return v != 0 && (v & (v - 1)) == 0;
 }
 
+MIZU_STATIC_ASSERT(sizeof(MIZU_PREFIX_LITERAL) - 1 + MIZU_REGION_TOKEN_MAX + 1 <=
+                     MIZU_NAME_MAX,
+                   "the longest generated region name fits its buffer");
+
 void mizu_preamble_write(void *region, const mizu_preamble *p) {
   memcpy(region, p, sizeof(*p));
 }
@@ -26,14 +30,13 @@ const char *mizu_preamble_validate(const void *region, size_t region_size,
   if (p.version != MIZU_ABI_VERSION)
     return "ABI version mismatch: peer and host were built against "
            "different mizu wire formats";
-  if (!mizu_pow2_u32(p.cap) || p.cap < 2)
-    return "ring capacity is not a power of two";
-  /* the create side's range, mirrored: slot < 64 would wrap inline_max
-     (slot - sizeof(mizu_slot_hdr)) into a multi-gigabyte payload bound */
-  if (!mizu_pow2_u32(p.slot) || p.slot < 64 || p.slot > (1u << 20))
+  if (!mizu_pow2_u32(p.cap) || p.cap < 2 || p.cap > (1u << 24))
+    return "ring capacity is not a power of two between 2 and 2^24";
+  if (!mizu_pow2_u32(p.slot) || p.slot < MIZU_CHANNEL_SLOT_MIN ||
+      p.slot > (1u << 20))
     return "slot size is not a power of two between 64 and 2^20";
-  if (p.arena_size % 128 != 0)
-    return "arena size is not a multiple of 128";
+  if (p.arena_size % 128 != 0 || p.arena_size > ((uint64_t) 1.1e12))
+    return "arena size is not a multiple of 128 or exceeds 1.1e12";
 
   /* Extent checks use division/subtraction forms so no sum can wrap. */
   uint64_t ring_bytes = (uint64_t) p.cap * p.slot;

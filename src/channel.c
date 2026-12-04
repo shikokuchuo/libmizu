@@ -462,6 +462,7 @@ static mizu_status chan_send1(mizu_channel *c, void *obj) {
          needs disambiguating */
       return chan_probe_dead(c) ? MIZU_PEER_GONE : MIZU_FULL;
   }
+  MIZU_ASSERT(r->ltail - r->reaped_head < (int64_t) r->cap);
 
   uint64_t idx = (uint64_t) r->ltail & r->mask;
   unsigned char *sl = r->slots + idx * r->slot;
@@ -844,7 +845,8 @@ mizu_status mizu_channel_create(mizu_channel **out,
                        "capacity must be a power of two between 2 and 2^24");
     return MIZU_ERR;
   }
-  if (!mizu_pow2_u64(slot) || slot < 64 || slot > ((uint64_t) 1 << 20)) {
+  if (!mizu_pow2_u64(slot) || slot < MIZU_CHANNEL_SLOT_MIN ||
+      slot > ((uint64_t) 1 << 20)) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                        "slot_size must be a power of two between 64 and 2^20");
     return MIZU_ERR;
@@ -1524,6 +1526,7 @@ static void chan_drain_wait(mizu_channel *c) {
 
 void mizu_channel_destroy(mizu_channel *c) {
   if (c == NULL) return;
+  MIZU_ASSERT(c->self_pid == mizu_self_pid());
   if (!c->released) {
     int unlink_names = 0;
     if (c->base != NULL) {
@@ -1562,6 +1565,7 @@ void mizu_channel_destroy(mizu_channel *c) {
    never runs. */
 void mizu_channel_abandon(mizu_channel *c) {
   if (c == NULL) return;
+  MIZU_ASSERT(c->self_pid != mizu_self_pid());
   if (!c->released) {
     c->released = 1;
     if (c->watch != NULL) {

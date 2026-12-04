@@ -314,3 +314,21 @@ control's median unchanged.
 
 Status: unit + ext + integration + tools + full bench green; clang-tidy has no
 new findings in the changed files. Windows was not run locally.
+
+## 2026-12-04 — Phase 1 release validation (9d74543 + working tree)
+
+A/B isolation, log only: `9d74543` against the current working tree. Apple
+M4 Pro, Apple clang 21, `-O2` without LTO, freshly built identical release
+arms with no debug or test hooks. Twenty alternating AB/BA pairs per row, two
+warmups per arm, with single-measurement harnesses over the built-in bytes
+binding. Every paired difference sits within its spread. No best-known update.
+
+| row | baseline median | candidate median | paired difference median (IQR) | paired ratio median |
+|---|---:|---:|---:|---:|
+| `channel_NIL` | 0.3750 us | 0.3750 us | +0.0000 (0.0104) us | 1.000 |
+| `channel_INLINE` | 0.4167 us | 0.4167 us | +0.0000 (0.0104) us | 1.000 |
+| `channel_ARENA` | 4.6667 us | 4.7500 us | +0.1042 (0.3542) us | 1.022 |
+| `channel_SHM_RAW` | 54.5625 us | 55.3750 us | +0.6042 (2.2396) us | 1.011 |
+| `pool_tiny_shm_raw` | 0.7917 us | 0.7917 us | -0.0417 (0.0521) us | 0.950 |
+
+Status: all five focused transport rows completed; no repeatable slowdown.

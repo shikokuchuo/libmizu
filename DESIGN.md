@@ -649,6 +649,17 @@ A forked child holds a copy of its parent's handles: every verb on one fails `MI
 
 ### Staging policy
 
+`mizu_stage_bytes` (dual-form in `mizu_ext.h`; the slow path is `mizu_stage_bytes_spill` in `stage_bytes.c`) is the core-owned reservation for a nonempty byte stream on the INLINE / ARENA / SHM_RAW tiers.
+The header inline stamps INLINE with neutral aux and returns the payload directly, adding no call to the small-send fast path; zero-length and past-inline calls enter the exported slow path.
+The slow path checks the arena's 64-byte alignment geometry before any wrapping arithmetic.
+An arena hit frames the exact length as a u64 in the payload; an arena miss reaps before checking out a spill region, whose SHM_RAW header carries the region name and exact length and whose checkout takes an ordinary SPILL retain.
+The returned destination has at least the requested number of writable bytes.
+There is no writer callback: the binding writes exactly that many bytes itself, retaining its runtime-specific exceptions and write-count checks.
+A NULL return records a core error, leaves the caller's header and payload unchanged, and publishes no frame; an internal arena miss that proceeds to spill is not such a failure.
+A short write or nonlocal exit follows the ordinary stage-rollback path, so no successful reservation or retain strands and the next send can proceed.
+The caller sets `MIZU_AUX_F_KEEPERLESS` only after a complete write establishes a self-contained INLINE stream, never on a reference-bearing one.
+Empty / NIL policy, pins, error translation, and write-mismatch handling stay binding-side.
+
 `mizu_stage_raw` (dual-form in `mizu_ext.h`; the slow path is `stage_raw.c`) is the core-owned raw-tier reservation: the RAWVEC / arena-RAWSPILL / region-RAWSPILL / flat-SHM_VEC cascade both first-party bindings stage by the same rules.
 It composes the stager services and is valid only during `stage_fn`.
 The churn signal is read at most once per stage, gated behind the zero-copy size gate.

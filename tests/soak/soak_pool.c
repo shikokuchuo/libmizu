@@ -60,6 +60,7 @@ static size_t pick_len(void) {
 
 /* bytes [0-7]: the task's sequence number, LE; the rest its low byte */
 static void fill(uint8_t *buf, size_t len, uint64_t seq) {
+  assert(len >= 8);
   for (int i = 0; i < 8; i++) buf[i] = (uint8_t) (seq >> (8 * i));
   memset(buf + 8, (uint8_t) seq, len - 8);
 }

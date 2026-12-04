@@ -10,6 +10,8 @@ Versions carry an ABI contract: any wire-format change bumps
 
 ### Added
 
+- `mizu_stage_bytes` (binding-author tier): reserve a writable INLINE,
+  ARENA or SHM_RAW destination for a nonempty byte stream.
 - `mizu_pool_submit_wake` (binding-author tier): the batch submit's
   closing worker wake, for a binding that abandons a batch midway and keeps
   the tasks already accepted.
@@ -28,6 +30,8 @@ Versions carry an ABI contract: any wire-format change bumps
 
 ### Changed
 
+- `mizu_morsel_lost`, `mizu_arrow_write_ix` and `mizu_arrow_write_ix_col`
+  (binding-author tier) now validate their output capacities before writing.
 - `mizu_arrow_col_utf8` (binding-author tier) also concatenates a null-free
   `large_utf8` column, narrowing its offsets, where it declined before.
 - A batch submit wakes at most one idle worker per task: a short batch no
@@ -50,6 +54,10 @@ Versions carry an ABI contract: any wire-format change bumps
 
 ### Fixed
 
+- Channel, pool and morsel validators now reject oversized geometries
+  consistently with creation.
+- `mizu_arrow_col_info` now clears its output when rejecting an invalid
+  column.
 - `read_fn` now receives a stable header snapshot even if the peer changes
   the live slot while the payload is being read.
 - `mizu_pool_task_notify()` rejects an already-collected task before

@@ -10,6 +10,11 @@
 #ifdef __linux__
 #include <sys/utsname.h>
 #endif
+#if defined(MIZU_DEBUG) && !defined(_WIN32)
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 #include "internal.h"
 
@@ -30,6 +35,120 @@ static void handle_reset(void) {
   drops = 0;
   last_drop = NULL;
 }
+
+static void retain_zc(mizu_shm *region) {
+  mizu_mizh_write(region->addr, MIZU_TYPE_RAW, 0);
+  mizu_stage_retain_zc(&h, region);
+}
+
+#if defined(MIZU_DEBUG) && !defined(_WIN32)
+static void expect_abort(pid_t pid) {
+  int status;
+  assert(waitpid(pid, &status, 0) == pid);
+  assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+}
+#endif
+
+static void staging_misuse_tests(void) {
+  handle_reset();
+  mizu_shm *checkout = mizu_spill_region_get(&h.fl, 100);
+  mizu_shm *other = NULL;
+  mizu_keeper tab[1];
+  memset(tab, 0, sizeof tab);
+  assert(checkout != NULL);
+  assert(mizu_shm_create_heap(&other, 4096) == MIZU_ERRCAT_NONE);
+#if defined(MIZU_DEBUG) && !defined(_WIN32)
+#  define EXPECT_ABORT(call)                                                   \
+    do {                                                                       \
+      pid_t pid = fork();                                                      \
+      assert(pid >= 0);                                                        \
+      if (pid == 0) {                                                          \
+        call;                                                                  \
+        _exit(0);                                                              \
+      }                                                                        \
+      expect_abort(pid);                                                       \
+    } while (0)
+  EXPECT_ABORT(mizu_spill_region_get(&h.fl, 100));
+  EXPECT_ABORT(mizu_stage_retain(&h, other));
+  EXPECT_ABORT(mizu_stage_retain_zc(&h, other));
+  EXPECT_ABORT((mizu_stage_retain(&h, checkout),
+                mizu_stage_retain(&h, checkout)));
+  EXPECT_ABORT((mizu_stage_retain_zc(&h, checkout),
+                mizu_stage_retain_zc(&h, checkout)));
+  EXPECT_ABORT((mizu_stage_retain(&h, checkout),
+                mizu_stage_retain_zc(&h, checkout)));
+  EXPECT_ABORT((mizu_stage_retain(&h, checkout),
+                mizu_keeper_commit(&h, tab, 0),
+                mizu_keeper_commit(&h, tab, 0)));
+#  undef EXPECT_ABORT
+#elif !defined(MIZU_DEBUG)
+  mizu_stage_retain(&h, other);
+  mizu_stage_retain_zc(&h, other);
+  assert(h.fl.staging == checkout && h.fl.staging_kind == MIZU_KEEP_FREE);
+  mizu_stage_retain(&h, checkout);
+  mizu_stage_retain_zc(&h, checkout);
+  assert(h.fl.staging_kind == MIZU_KEEP_SPILL &&
+         mizu_zc_refcount(checkout) == 0);
+  mizu_stage_rollback(&h);
+  checkout = mizu_spill_region_get(&h.fl, 100);
+  mizu_stage_retain_zc(&h, checkout);
+  mizu_stage_retain_zc(&h, checkout);
+  assert(h.fl.staging_kind == MIZU_KEEP_ZC &&
+         mizu_zc_refcount(checkout) == 1);
+  mizu_stage_rollback(&h);
+  checkout = mizu_spill_region_get(&h.fl, 100);
+  mizu_shm *second = mizu_spill_region_get(&h.fl, 100);
+  assert(second != NULL && h.fl.staging == second);
+#endif
+  mizu_stage_rollback(&h);
+  mizu_shm_close(other, 1);
+  mizu_spill_fl_teardown(&h, &h.fl);
+}
+
+static void pin_before_retain_tests(void) {
+  handle_reset();
+  int pin;
+  mizu_shm *region = mizu_spill_region_get(&h.fl, 100);
+  mizu_stage_pin(&h, &pin);
+  mizu_stage_retain(&h, region);
+  assert(h.fl.staging_kind == MIZU_KEEP_SPILL);
+  mizu_stage_rollback(&h);
+  assert(drops == 1);
+
+  region = mizu_spill_region_get(&h.fl, 100);
+  mizu_stage_pin(&h, &pin);
+  retain_zc(region);
+  assert(h.fl.staging_kind == MIZU_KEEP_ZC && mizu_zc_refcount(region) == 1);
+  mizu_stage_rollback(&h);
+  assert(drops == 2);
+  mizu_spill_fl_teardown(&h, &h.fl);
+}
+
+#if defined(MIZU_DEBUG) && !defined(_WIN32)
+static void lent_accounting_assert_test(void) {
+  handle_reset();
+  mizu_keeper tab[1];
+  memset(tab, 0, sizeof tab);
+  mizu_shm *z = mizu_spill_region_get(&h.fl, 100);
+  assert(z != NULL);
+  retain_zc(z);
+  mizu_keeper_commit(&h, tab, 0);
+  mizu_zc_ref(z);
+  mizu_keeper_release(&h, tab, 0);
+  assert(h.fl.led_n == 1 && h.fl.lent_bytes == z->size);
+
+  pid_t pid = fork();
+  assert(pid >= 0);
+  if (pid == 0) {
+    h.fl.lent_bytes++;
+    mizu_zc_unref(z);
+    mizu_ledger_sweep(&h.fl, MIZU_LEDGER_MAX);
+    _exit(0);
+  }
+  expect_abort(pid);
+  mizu_spill_fl_teardown(&h, &h.fl);
+}
+#endif
 
 int main(void) {
   handle_reset();
@@ -96,7 +215,7 @@ int main(void) {
   assert(drops == 4 && h.fl.n == 1 && h.fl.staging == NULL);
 
   mizu_shm *z = mizu_spill_region_get(&h.fl, 100);
-  mizu_stage_retain_zc(&h, z);
+  retain_zc(z);
   assert(mizu_zc_refcount(z) == 1 && mizu_zc_flags(z) == 0);
   mizu_keeper_commit(&h, tab, 6);
   mizu_zc_ref(z);                       /* the consumer's view wrap */
@@ -114,7 +233,7 @@ int main(void) {
   /* ZC with no view outstanding: straight to the free list (z was
      popped for this checkout, so only z2 returns) */
   mizu_shm *z2 = mizu_spill_region_get(&h.fl, 100);
-  mizu_stage_retain_zc(&h, z2);
+  retain_zc(z2);
   mizu_keeper_commit(&h, tab, 7);
   mizu_keeper_release(&h, tab, 7);
   assert(h.fl.n == 1 && h.fl.led_n == 0);
@@ -122,12 +241,12 @@ int main(void) {
   /* the death backstop: unflagged lent regions rejoin; REFHELD leak +
      unlink (never force-reclaimed) */
   mizu_shm *z3 = mizu_spill_region_get(&h.fl, 100);
-  mizu_stage_retain_zc(&h, z3);
+  retain_zc(z3);
   mizu_keeper_commit(&h, tab, 0);
   mizu_zc_ref(z3);
   mizu_keeper_release(&h, tab, 0);
   mizu_shm *z4 = mizu_spill_region_get(&h.fl, 100);
-  mizu_stage_retain_zc(&h, z4);
+  retain_zc(z4);
   mizu_keeper_commit(&h, tab, 1);
   mizu_zc_ref(z4);
   mizu_zc_flag_refheld(z4);
@@ -142,7 +261,7 @@ int main(void) {
   /* keyed force touches only that consumer's entries — kind-tagged, so
      a same-numbered slot of the other namespace never matches */
   mizu_shm *z5 = mizu_spill_region_get(&h.fl, 100);
-  mizu_stage_retain_zc(&h, z5);
+  retain_zc(z5);
   mizu_keeper_commit(&h, tab, 2);
   mizu_zc_ref(z5);
   tab[2].key = MIZU_LED_KEY(MIZU_LED_WK, 7);   /* the pool's keying */
@@ -162,14 +281,14 @@ int main(void) {
      entries of its other occupants (a respawn, a clean departure whose
      process still holds views); 0 matches any occupant */
   mizu_shm *o1 = mizu_spill_region_get(&h.fl, 100);
-  mizu_stage_retain_zc(&h, o1);
+  retain_zc(o1);
   mizu_keeper_commit(&h, tab, 4);
   mizu_zc_ref(o1);
   tab[4].key = MIZU_LED_KEY(MIZU_LED_WK, 7);
   tab[4].pid = 100;
   mizu_keeper_release(&h, tab, 4);
   mizu_shm *o2 = mizu_spill_region_get(&h.fl, 100);
-  mizu_stage_retain_zc(&h, o2);
+  retain_zc(o2);
   mizu_keeper_commit(&h, tab, 5);
   mizu_zc_ref(o2);
   tab[5].key = MIZU_LED_KEY(MIZU_LED_WK, 7);
@@ -186,7 +305,7 @@ int main(void) {
      producer loan drops) never recycles: leaked + unlinked, so no view
      that still maps it is overwritten */
   mizu_shm *o3 = mizu_spill_region_get(&h.fl, 100);
-  mizu_stage_retain_zc(&h, o3);
+  retain_zc(o3);
   mizu_keeper_commit(&h, tab, 4);
   atomic_store(mizu_zc_rc(o3->addr), 0);   /* the stray unref */
   occ_n = h.fl.n;
@@ -196,7 +315,7 @@ int main(void) {
   /* a REFHELD force clears churn like any reclaim: every drop path runs
      the budget check */
   mizu_shm *z6 = mizu_spill_region_get(&h.fl, 100);
-  mizu_stage_retain_zc(&h, z6);
+  retain_zc(z6);
   mizu_keeper_commit(&h, tab, 3);
   mizu_zc_ref(z6);
   mizu_zc_flag_refheld(z6);
@@ -211,7 +330,7 @@ int main(void) {
   mizu_shm *r[4];
   for (int i = 0; i < 4; i++) {
     r[i] = mizu_spill_region_get(&h.fl, 100);
-    mizu_stage_retain_zc(&h, r[i]);
+    retain_zc(r[i]);
     mizu_keeper_commit(&h, tab, (uint32_t) i);
     mizu_zc_ref(r[i]);                      /* held: stays lent */
     mizu_keeper_release(&h, tab, (uint32_t) i);
@@ -397,7 +516,7 @@ int main(void) {
      whose last view released rejoins and serves the checkout */
   handle_reset();
   mizu_shm *lz = mizu_spill_region_get(&h.fl, 100);
-  mizu_stage_retain_zc(&h, lz);
+  retain_zc(lz);
   mizu_keeper_commit(&h, tab, 0);
   mizu_zc_ref(lz);
   mizu_keeper_release(&h, tab, 0);    /* lent: rc 1 on the ledger */
@@ -417,7 +536,7 @@ int main(void) {
 #ifdef __linux__
   handle_reset();
   mizu_shm *bz = mizu_spill_region_get(&h.fl, 100);
-  mizu_stage_retain_zc(&h, bz);
+  retain_zc(bz);
   mizu_keeper_commit(&h, tab, 0);
   mizu_zc_ref(bz);
   mizu_keeper_release(&h, tab, 0);
@@ -433,6 +552,7 @@ int main(void) {
   h.fl.lent_bytes = MIZU_ZC_LENT_BUDGET + bz->size;
   mizu_shm *bz3 = mizu_spill_region_get(&h.fl, 100);
   assert(bz3 != NULL && !h.fl.last_reused && h.fl.churn == 1);
+  h.fl.lent_bytes = bz->size;
   mizu_stage_retain(&h, bz3);
   mizu_keeper_commit(&h, tab, 2);
   /* a sweep that reclaims nothing keeps it (the volume is unmoved) */
@@ -440,7 +560,7 @@ int main(void) {
   assert(h.fl.churn == 1 && h.fl.led_n == 1);
   mizu_zc_unref(bz);
   mizu_ledger_sweep(&h.fl, MIZU_LEDGER_MAX);
-  assert(h.fl.led_n == 0 && h.fl.lent_bytes == MIZU_ZC_LENT_BUDGET);
+  assert(h.fl.led_n == 0 && h.fl.lent_bytes == 0);
   assert(h.fl.churn == 0 && h.fl.n == 1);
   mizu_keepers_teardown(&h, tab, 8);
   mizu_spill_fl_teardown(&h, &h.fl);
@@ -452,14 +572,14 @@ int main(void) {
   handle_reset();
   for (uint32_t i = 0; i < MIZU_LEDGER_MAX; i++) {
     mizu_shm *g = mizu_spill_region_get(&h.fl, 100);
-    mizu_stage_retain_zc(&h, g);
+    retain_zc(g);
     mizu_keeper_commit(&h, tab, 0);
     mizu_zc_ref(g);
     mizu_keeper_release(&h, tab, 0);
   }
   assert(h.fl.led_n == MIZU_LEDGER_MAX);
   mizu_shm *g64 = mizu_spill_region_get(&h.fl, 100);
-  mizu_stage_retain_zc(&h, g64);
+  retain_zc(g64);
   mizu_keeper_commit(&h, tab, 0);
   mizu_zc_ref(g64);
   mizu_keeper_release(&h, tab, 0);
@@ -507,6 +627,12 @@ int main(void) {
   ctx2.handle = &h;
   assert(mizu_read_region(&ctx2, (const uint8_t *) "/mizu_1_1", 0) == NULL);
   assert(ctx2.gone == 1);
+
+  staging_misuse_tests();
+  pin_before_retain_tests();
+#if defined(MIZU_DEBUG) && !defined(_WIN32)
+  lent_accounting_assert_test();
+#endif
 
   puts("test_spill: ok");
   return 0;

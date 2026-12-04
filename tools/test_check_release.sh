@@ -28,8 +28,12 @@ cat > "$WORK/forbidden.c" <<'EOF'
 void mizu_arrow_write(void) {}
 void mizu_assert_fail(void) {}
 EOF
+cat > "$WORK/forbidden_stage.c" <<'EOF'
+void mizu_arrow_write(void) {}
+int mizu_stage_bytes_test_fail;
+EOF
 
-for unit in valid undefined forbidden; do
+for unit in valid undefined forbidden forbidden_stage; do
   "$CC" -c "$WORK/$unit.c" -o "$WORK/$unit.o"
   "$AR" rcs "$WORK/$unit.a" "$WORK/$unit.o"
 done
@@ -49,5 +53,6 @@ expect_failure() {
 "$ROOT/tools/check-release.sh" "$WORK/valid.a" >/dev/null
 expect_failure "$WORK/undefined.a" "production mizu_arrow_write missing"
 expect_failure "$WORK/forbidden.a" "debug/test-only symbol"
+expect_failure "$WORK/forbidden_stage.a" "mizu_stage_bytes_test_fail"
 
 echo "check-release regression tests: ok"

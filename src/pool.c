@@ -279,6 +279,8 @@ const char *mizu_pool_hdr_validate(const void *region, size_t region_size,
                                   mizu_pool_hdr *out) {
   if (region_size < 64)
     return "region is smaller than a pool header";
+  if (region_size > ((uint64_t) 1 << 46))
+    return "pool region exceeds the 2^46-byte layout bound";
   mizu_pool_hdr h;
   /* the memcpy covers worker_ident: a plain read racing a joiner's CAS,
      harmless — nothing reads the copied word; the getter and the join
@@ -293,8 +295,11 @@ const char *mizu_pool_hdr_validate(const void *region, size_t region_size,
       h.max_submitters == 0 || h.max_submitters > 64)
     return "registry capacities out of range";
   if ((h.inj_cap & (h.inj_cap - 1)) != 0 || h.inj_cap < 2 ||
+      h.inj_cap > (1u << 24) ||
       (h.deque_cap & (h.deque_cap - 1)) != 0 || h.deque_cap < 2 ||
-      (h.slot & (h.slot - 1)) != 0 || h.slot < 128 || h.slot > (1u << 20))
+      h.deque_cap > (1u << 24) ||
+      (h.slot & (h.slot - 1)) != 0 || h.slot < MIZU_POOL_SLOT_MIN ||
+      h.slot > (1u << 20))
     return "queue capacities or slot size are not valid powers of two";
   if (h.result_slots == 0 || h.result_slots > (1u << MIZU_TASK_RS_BITS) ||
       h.result_slots % h.max_submitters != 0)
@@ -689,9 +694,8 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
                        "per_worker_cap must be a power of two between 2 and 2^24");
     return MIZU_ERR;
   }
-  /* floor 128: a result slot's inline budget (slot - 40) must hold a
-     region name (up to 27 bytes on Windows) for an SHM_RAW spill */
-  if (!mizu_pow2_u64(slot) || slot < 128 || slot > ((uint64_t) 1 << 20)) {
+  if (!mizu_pow2_u64(slot) || slot < MIZU_POOL_SLOT_MIN ||
+      slot > ((uint64_t) 1 << 20)) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                        "slot_size must be a power of two between 128 and 2^20");
     return MIZU_ERR;
@@ -934,6 +938,7 @@ mizu_status mizu_pool_retire(mizu_pool *p, uint32_t slot) {
    pool that went away, then unlink everything. */
 void mizu_pool_destroy(mizu_pool *p) {
   if (p == NULL) return;
+  MIZU_ASSERT(p->self_pid == mizu_self_pid());
   if (!p->released && p->role == MIZU_ROLE_CONTROLLER && p->base != NULL) {
     pool_shutdown_broadcast(p);
     pool_unlink_names(p);
@@ -956,6 +961,7 @@ void mizu_pool_destroy(mizu_pool *p) {
    platform-local release. */
 void mizu_pool_abandon(mizu_pool *p) {
   if (p == NULL) return;
+  MIZU_ASSERT(p->self_pid != mizu_self_pid());
   if (!p->released) {
     p->released = 1;
     if (p->watch != NULL) {
@@ -1937,6 +1943,7 @@ static void pool_commit_rs(mizu_pool *p, mizu_keeper *keepers, uint32_t local,
   p->rs_cursor = local + 1;
   atomic_store_explicit(&rs->waiter_slot, -1, memory_order_relaxed);
   uint64_t cur = atomic_load_explicit(&rs->state, memory_order_relaxed);
+  MIZU_ASSERT(mizu_rs_st(cur) == MIZU_RS_FREE);
   atomic_store_explicit(&rs->state,
                         mizu_rs_pack(mizu_rs_seq(cur) + 1, -1,
                                      MIZU_RS_PENDING),
@@ -3468,6 +3475,7 @@ enum { POOL_RUN_TASK = 1, POOL_RUN_IDLE = 0, POOL_RUN_SHUTDOWN = -1,
    never outrun a missing evaluator. The interrupt check after each
    execute is a binding run loop's back-edge check. */
 static int pool_step_impl(mizu_pool *p, double timeout_ms, int single) {
+  MIZU_ASSERT(single || timeout_ms < 0);
   if (p->h.binding.exec == NULL) {
     mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
                    "no evaluator registered on this worker handle");
@@ -4670,7 +4678,9 @@ int mizu_pool_help_once(mizu_pool *p) {
            below cannot fail */
         uint64_t tid = eh->task_id;
         pool_announce_clear(p);
-        pool_deque_push(p, p->scratch);
+        int ok = pool_deque_push(p, p->scratch);
+        (void) ok;
+        MIZU_ASSERT(ok);
         if (b <= t) pool_unpark_one_worker(p);   /* empty -> non-empty */
         pool_trace_emit(p, MIZU_TRACE_REHOME, tid);
       } else {
@@ -4713,7 +4723,9 @@ int mizu_pool_deque_pull(mizu_pool *p, uint32_t n) {
       break;
     if (!pool_claim_rings(p, 1)) break;
     pool_announce_clear(p);
-    pool_deque_push(p, p->scratch);
+    int ok = pool_deque_push(p, p->scratch);
+    (void) ok;
+    MIZU_ASSERT(ok);
     moved++;
   }
   /* the nested-submit wake rule: a push taking the deque from empty to

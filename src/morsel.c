@@ -94,6 +94,8 @@ const char *mizu_morsel_hdr_check(const void *base, size_t size,
                                  mizu_morsel_hdr *out) {
   if (size < sizeof(mizu_morsel_hdr))
     return "region is smaller than a map header";
+  if (size > ((uint64_t) 1 << 46))
+    return "map region exceeds the 2^46-byte layout bound";
   mizu_morsel_hdr h;
   memcpy(&h, base, sizeof h);
   if (h.magic != MIZU_MORSEL_MAGIC)
@@ -332,7 +334,8 @@ static int morsel_span_cmp(const void *a, const void *b) {
 }
 
 size_t mizu_morsel_lost(mizu_morsel_span *spans, size_t n, uint64_t bound,
-                       mizu_morsel_span *out) {
+                       mizu_morsel_span *out, size_t out_cap) {
+  if (out_cap <= n) return 0;
   if (n > 0) qsort(spans, n, sizeof *spans, morsel_span_cmp);
   size_t g = 0;
   uint64_t pos = 0;

@@ -341,20 +341,19 @@ static void test_spill(void) {
 /* A churned submitter sweeps at submit time: the busy-path quota sweep
    is worker-loop-only, and a churned submitter's pops stop missing once
    the copy tiers take over — the submit-side sweep is what lets the
-   fallback lift here. Field-simulated past-budget state (256 MB of real
-   regions has no place in a unit test). */
+   fallback lift here. */
 static void test_submit_sweep_churn(void) {
   pool_pair(1, 1, 8, 64, 64, 64, 512);
   mizu_handle *h = (mizu_handle *) ctrl;
   mizu_keeper tab[1];
   memset(tab, 0, sizeof(tab));
   mizu_shm *z = mizu_spill_region_get(&h->fl, 100);
+  mizu_mizh_write(z->addr, MIZU_TYPE_RAW, 0);
   mizu_stage_retain_zc(h, z);
   mizu_keeper_commit(h, tab, 0);
   mizu_zc_ref(z);
   mizu_keeper_release(h, tab, 0);      /* lent: rc 1 on the ledger */
   mizu_zc_unref(z);                    /* views gone: reclaimable */
-  h->fl.lent_bytes = MIZU_ZC_LENT_BUDGET + z->size;
   h->fl.churn = 1;
   mizu_task t = submit_bytes(ctrl, "x", 1);
   assert(h->fl.churn == 0);
@@ -1395,6 +1394,7 @@ static int zc_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
   }
   mizu_shm *shm;
   if (mizu_stage_spill_get(h, 64 + b->len, &shm) != MIZU_OK) return 1;
+  mizu_mizh_write(shm->addr, MIZU_TYPE_RAW, 0);
   memcpy((unsigned char *) shm->addr + 64, b->data, b->len);
   mizu_stage_retain_zc(h, shm);          /* an SHM_VEC-style zc loan */
   hdr->kind = MIZU_KIND_SHM_RAW;
@@ -1600,8 +1600,61 @@ static void test_lost_task(void) {
 }
 
 #if !defined(_WIN32)
+#include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#ifdef MIZU_DEBUG
+static void test_owning_abandon_assert(void) {
+  int ready[2];
+  assert(pipe(ready) == 0);
+  pid_t pid = fork();
+  assert(pid >= 0);
+  if (pid == 0) {
+    close(ready[0]);
+    mizu_pool_opts opts;
+    mizu_pool_opts_init(&opts);
+    opts.max_workers = 1;
+    opts.max_submitters = 1;
+    opts.injection_cap = 8;
+    opts.per_worker_cap = 8;
+    opts.result_slots = 8;
+    opts.slot_size = 512;
+    mizu_binding b;
+    make_binding(&b, 0);
+    mizu_pool *own = NULL;
+    if (mizu_pool_create(&own, &opts, &b) != MIZU_OK) _exit(2);
+    char token[64];
+    if (mizu_pool_token(own, token, sizeof token) != MIZU_OK) _exit(3);
+    if (write(ready[1], token, sizeof token) != sizeof token) _exit(4);
+    mizu_pool_abandon(own);
+    _exit(0);
+  }
+  close(ready[1]);
+  char token[64];
+  assert(read(ready[0], token, sizeof token) == sizeof token);
+  close(ready[0]);
+  int status;
+  assert(waitpid(pid, &status, 0) == pid);
+  assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+
+  char name[64];
+  int n = snprintf(name, sizeof name, MIZU_PREFIX_LITERAL "%s", token);
+  assert(n > 0 && (size_t) n < sizeof name);
+  mizu_shm *orphan = mizu_shm_open_rw_heap(name, 0);
+  assert(orphan != NULL);
+  mizu_shm_close(orphan, 1);
+  const char *dir = mizu_live_dir();
+  assert(dir != NULL);
+  const char *suffixes[] = { ".owner", ".wk.0", ".sub.0" };
+  for (size_t i = 0; i < sizeof suffixes / sizeof *suffixes; i++) {
+    char path[MIZU_PATH_BUF];
+    n = snprintf(path, sizeof path, "%s/mizu_%s%s", dir, token, suffixes[i]);
+    assert(n > 0 && (size_t) n < sizeof path);
+    assert(unlink(path) == 0);
+  }
+}
+#endif
 
 /* A worker dying between the announce and the claim CAS leaves its entry
    queued; the reaper fails the slot DIED and the submitter reuses it.
@@ -1934,6 +1987,25 @@ static void test_hdr_validate(void) {
   bad.result_slots = 1u << 24;   /* the cap itself stays admissible */
   msg = mizu_pool_hdr_validate(&bad, region_size, NULL);
   assert(msg == NULL || strstr(msg, "result slots") == NULL);
+  bad = h;
+  bad.inj_cap = 1u << 25;
+  msg = mizu_pool_hdr_validate(&bad, region_size, NULL);
+  assert(msg != NULL && strstr(msg, "queue capacities") != NULL);
+  bad = h;
+  bad.inj_cap = 1u << 24;
+  msg = mizu_pool_hdr_validate(&bad, region_size, NULL);
+  assert(msg == NULL || strstr(msg, "queue capacities") == NULL);
+  bad = h;
+  bad.deque_cap = 1u << 25;
+  msg = mizu_pool_hdr_validate(&bad, region_size, NULL);
+  assert(msg != NULL && strstr(msg, "queue capacities") != NULL);
+  bad = h;
+  bad.deque_cap = 1u << 24;
+  msg = mizu_pool_hdr_validate(&bad, region_size, NULL);
+  assert(msg == NULL || strstr(msg, "queue capacities") == NULL);
+  assert(mizu_pool_hdr_validate(&h, (size_t) 1 << 46, NULL) == NULL);
+  msg = mizu_pool_hdr_validate(&h, ((size_t) 1 << 46) + 1, NULL);
+  assert(msg != NULL && strstr(msg, "2^46") != NULL);
   bad = h;
   assert(mizu_pool_hdr_validate(&bad, 128, NULL) != NULL);   /* too small */
   bad = h;
@@ -3272,6 +3344,17 @@ static void test_abandon_fork(void) {
   int st;
   assert(waitpid(pid, &st, 0) == pid);
   assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+#ifdef MIZU_DEBUG
+  pid = fork();
+  assert(pid >= 0);
+  if (pid == 0) {
+    mizu_pool_destroy(ctrl);
+    _exit(0);
+  }
+  assert(waitpid(pid, &st, 0) == pid);
+  assert(WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT);
+  test_owning_abandon_assert();
+#endif
   mizu_task t = submit_bytes(ctrl, "alive", 5);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &t, "alive", 5);
