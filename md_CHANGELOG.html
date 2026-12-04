@@ -102,6 +102,7 @@ $(function(){initNavTree('md_CHANGELOG.html','',''); });
 <h2 class="doxsection"><a class="anchor" id="autotoc_md34"></a>
 Added</h2>
 <ul>
+<li><span class="tt">mizu_stage_bytes</span> (binding-author tier): reserve a writable INLINE, ARENA or SHM_RAW destination for a nonempty byte stream.</li>
 <li><span class="tt"><a class="el" href="mizu__ext_8h.html#a531c96254e30d5faa0c21cdaf00da7fa" title="The batch submit&#39;s protocol wake, for a binding that abandons mizu_pool_submit_batch_fn mid-burst (a ...">mizu_pool_submit_wake</a></span> (binding-author tier): the batch submit's closing worker wake, for a binding that abandons a batch midway and keeps the tasks already accepted.</li>
 <li><span class="tt"><a class="el" href="mizu__ext_8h.html#a05a7feddd4602d4268f9bfc09a7e50b7" title="The open without the string walks, for a binding that registers remote overrides (mizu_arrow_remote) ...">mizu_arrow_open_lazy</a></span>, <span class="tt"><a class="el" href="mizu__ext_8h.html#a6468da07754ce502f92e42e6ac216279" title="The string walks a lazy open deferred: every string column not yet walked and not registered remote.">mizu_arrow_validate</a></span> and <span class="tt"><a class="el" href="mizu__ext_8h.html#a3297c3f7cffa51c08522da84ed59425f" title="A lower bound on the fully local region span (every remote override ignored), O(columns) and valid st...">mizu_arrow_size_floor</a></span> (binding-author tier): open an Arrow frame without walking its string columns, so a column registered as a remote leaf is never walked.</li>
 <li>Core test builds now enable file/line debug assertions through <span class="tt">MIZU_DEBUG</span>.</li>
@@ -110,6 +111,7 @@ Added</h2>
 <h2 class="doxsection"><a class="anchor" id="autotoc_md35"></a>
 Changed</h2>
 <ul>
+<li><span class="tt">mizu_morsel_lost</span>, <span class="tt"><a class="el" href="mizu__ext_8h.html#a0b1bedde9f157290ccd70ba03569b73f" title="One complete &#39;I&#39; stream of the whole frame (the small-table path): the header, the attr mark,...">mizu_arrow_write_ix</a></span> and <span class="tt"><a class="el" href="mizu__ext_8h.html#ab7cfa93a5f12820e9a07d8264ad40f1a" title="One column&#39;s &#39;I&#39; value form (the inline small-table path): the plain vectors bare (the cvt tag off th...">mizu_arrow_write_ix_col</a></span> (binding-author tier) now validate their output capacities before writing.</li>
 <li><span class="tt"><a class="el" href="mizu__ext_8h.html#a1f9d5027f855f2e05b26065d18459800" title="A null-free utf8 or large_utf8 column&#39;s strings over every batch, concatenated for a binding&#39;s own st...">mizu_arrow_col_utf8</a></span> (binding-author tier) also concatenates a null-free <span class="tt">large_utf8</span> column, narrowing its offsets, where it declined before.</li>
 <li>A batch submit wakes at most one idle worker per task: a short batch no longer wakes every idle worker in the pool, and no worker is woken twice for the same batch.</li>
 <li>Single-task <span class="tt">mizu_pool_task_notify()</span> announcements and built-in bytes payload reads have lower overhead.</li>
@@ -121,6 +123,8 @@ Changed</h2>
 <h2 class="doxsection"><a class="anchor" id="autotoc_md36"></a>
 Fixed</h2>
 <ul>
+<li>Channel, pool and morsel validators now reject oversized geometries consistently with creation.</li>
+<li><span class="tt"><a class="el" href="mizu__ext_8h.html#a9ff09cfb0678b2391f06c0ef7e921b6f" title="The per-column classification, for a binding&#39;s own emitters over the same batches (pymizu&#39;s inline fr...">mizu_arrow_col_info</a></span> now clears its output when rejecting an invalid column.</li>
 <li><span class="tt">read_fn</span> now receives a stable header snapshot even if the peer changes the live slot while the payload is being read.</li>
 <li><span class="tt">mizu_pool_task_notify()</span> rejects an already-collected task before announcing any task in the batch.</li>
 </ul>

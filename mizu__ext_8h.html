@@ -289,7 +289,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 <tr class="memitem:a672cc97f72eae985baa4516b2f9ad81a" id="r_a672cc97f72eae985baa4516b2f9ad81a"><td class="memItemLeft" align="right" valign="top"><a id="a672cc97f72eae985baa4516b2f9ad81a" name="a672cc97f72eae985baa4516b2f9ad81a"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_IX_TASK_OFF_KIND</b>&#160;&#160;&#160;4u</td></tr>
 <tr class="memitem:ae4e04a118d8555a16f1930148c01f6fd" id="r_ae4e04a118d8555a16f1930148c01f6fd"><td class="memItemLeft" align="right" valign="top"><a id="ae4e04a118d8555a16f1930148c01f6fd" name="ae4e04a118d8555a16f1930148c01f6fd"></a>
-#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_IX_ERR_OVERHEAD</b>&#160;&#160;&#160;25u</td></tr>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_IX_ERR_OVERHEAD</b>&#160;&#160;&#160;(2u + 1u + 2u + 8u + 3u * 4u)</td></tr>
 <tr class="memdesc:ae4e04a118d8555a16f1930148c01f6fd"><td class="mdescLeft">&#160;</td><td class="mdescRight">The err framer's budget constants (mizu_ix_write_err below), the wire authority for the bounded err item: magic + version + tag + flags + index + three counted lengths of headroom, and the type span's share cap. <br /></td></tr>
 <tr class="memitem:aa7745faa1690a4a8445689f7282d2dce" id="r_aa7745faa1690a4a8445689f7282d2dce"><td class="memItemLeft" align="right" valign="top"><a id="aa7745faa1690a4a8445689f7282d2dce" name="aa7745faa1690a4a8445689f7282d2dce"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_IX_ERR_TYPE_SHARE</b>&#160;&#160;&#160;128u</td></tr>
@@ -553,6 +553,10 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_stage_pin</b> (<
 void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_stage_reap</b> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *)</td></tr>
 <tr class="memitem:ac0c8812e7c0b6aee95d9f2c9b2e09ac1" id="r_ac0c8812e7c0b6aee95d9f2c9b2e09ac1"><td class="memItemLeft" align="right" valign="top"><a id="ac0c8812e7c0b6aee95d9f2c9b2e09ac1" name="ac0c8812e7c0b6aee95d9f2c9b2e09ac1"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_stage_rollback</b> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *)</td></tr>
+<tr class="memitem:ac4da1c3e26c0d5ddf4ae4bf80bdecb1a" id="r_ac4da1c3e26c0d5ddf4ae4bf80bdecb1a"><td class="memItemLeft" align="right" valign="top">void *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac4da1c3e26c0d5ddf4ae4bf80bdecb1a">mizu_stage_bytes_spill</a> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *, size_t n, mizu_slot_hdr *, uint8_t *payload, uint32_t inline_max)</td></tr>
+<tr class="memdesc:ac4da1c3e26c0d5ddf4ae4bf80bdecb1a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Byte-stream reservation (stage_bytes.c), valid only during stage_fn: reserve n &gt; 0 bytes on the INLINE / ARENA / SHM_RAW tiers and return the writable destination with hdr stamped.  <br /></td></tr>
+<tr class="memitem:a5a2d307aa98c6557d415c234be4adf01" id="r_a5a2d307aa98c6557d415c234be4adf01"><td class="memItemLeft" align="right" valign="top"><a id="a5a2d307aa98c6557d415c234be4adf01" name="a5a2d307aa98c6557d415c234be4adf01"></a>
+static void *&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_stage_bytes</b> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *h, size_t n, mizu_slot_hdr *hdr, uint8_t *payload, uint32_t inline_max)</td></tr>
 <tr class="memitem:aac8828a06782f340d0755d3b2c22066c" id="r_aac8828a06782f340d0755d3b2c22066c"><td class="memItemLeft" align="right" valign="top">void *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aac8828a06782f340d0755d3b2c22066c">mizu_stage_raw_spill</a> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *, uint64_t n, int wire_type, mizu_slot_hdr *, uint8_t *payload, uint32_t inline_max)</td></tr>
 <tr class="memdesc:aac8828a06782f340d0755d3b2c22066c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Raw-tier reservation (stage_raw.c), valid only during stage_fn: choose the tier for n bare bytes of wire_type and return the destination with hdr stamped; the caller memcpys n bytes into it.  <br /></td></tr>
 <tr class="memitem:a136b292a337d90d5be91758509ae2309" id="r_a136b292a337d90d5be91758509ae2309"><td class="memItemLeft" align="right" valign="top"><a id="a136b292a337d90d5be91758509ae2309" name="a136b292a337d90d5be91758509ae2309"></a>
@@ -657,8 +661,8 @@ uint64_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_morsel_curso
 uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_morsel_claim</b> (const void *base, const <a class="el" href="#adb5dbd6cab522615aa1fd18bd092485a">mizu_morsel_hdr</a> *h, uint32_t r)</td></tr>
 <tr class="memitem:a835eb6c076d3daca256981ca3cf78879" id="r_a835eb6c076d3daca256981ca3cf78879"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a835eb6c076d3daca256981ca3cf78879">mizu_morsel_span_of</a> (const <a class="el" href="#adb5dbd6cab522615aa1fd18bd092485a">mizu_morsel_hdr</a> *h, uint64_t m, uint64_t k, uint64_t *lo, uint64_t *hi)</td></tr>
 <tr class="memdesc:a835eb6c076d3daca256981ca3cf78879"><td class="mdescLeft">&#160;</td><td class="mdescRight">A batch's element range, 0-based half-open: [m * morsel_size, min((m + k) morsel_size, n)).  <br /></td></tr>
-<tr class="memitem:aa0d03ae1a4c3a8d50e9215b7ab992c4d" id="r_aa0d03ae1a4c3a8d50e9215b7ab992c4d"><td class="memItemLeft" align="right" valign="top"><a id="aa0d03ae1a4c3a8d50e9215b7ab992c4d" name="aa0d03ae1a4c3a8d50e9215b7ab992c4d"></a>
-size_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_morsel_lost</b> (<a class="el" href="#a9e980f7b259513499a13702fd7445c9e">mizu_morsel_span</a> *spans, size_t n, uint64_t bound, <a class="el" href="#a9e980f7b259513499a13702fd7445c9e">mizu_morsel_span</a> *out)</td></tr>
+<tr class="memitem:a552ae853d141f8d6d1fe1bffc72575fc" id="r_a552ae853d141f8d6d1fe1bffc72575fc"><td class="memItemLeft" align="right" valign="top"><a id="a552ae853d141f8d6d1fe1bffc72575fc" name="a552ae853d141f8d6d1fe1bffc72575fc"></a>
+size_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_morsel_lost</b> (<a class="el" href="#a9e980f7b259513499a13702fd7445c9e">mizu_morsel_span</a> *spans, size_t n, uint64_t bound, <a class="el" href="#a9e980f7b259513499a13702fd7445c9e">mizu_morsel_span</a> *out, size_t out_cap)</td></tr>
 <tr class="memitem:a4448be9e22d2fef49fb7e35cc9c1d2e3" id="r_a4448be9e22d2fef49fb7e35cc9c1d2e3"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4448be9e22d2fef49fb7e35cc9c1d2e3">mizu_pool_eval_mark</a> (mizu_pool *, int in_flight)</td></tr>
 <tr class="memdesc:a4448be9e22d2fef49fb7e35cc9c1d2e3"><td class="mdescLeft">&#160;</td><td class="mdescRight">The eval-in-flight marker a binding sets around its catching = 0 task eval only (R: around Rf_eval, never the decode), so its unwind path can tell a task error from infrastructure failure.  <br /></td></tr>
 <tr class="memitem:acb687374c742d26566f7b0db637fcd99" id="r_acb687374c742d26566f7b0db637fcd99"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#acb687374c742d26566f7b0db637fcd99">mizu_pool_unwind_sink</a> (mizu_pool *, <a class="el" href="#aa630b1ff2ac1b77c324b103e792f6e57">mizu_result_sink</a> *out)</td></tr>
@@ -885,10 +889,10 @@ const mizu_cvt_row *&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_
 <tr class="memdesc:af3245f376d36ff9e312bec156042d59d"><td class="mdescLeft">&#160;</td><td class="mdescRight">One column's validity over every batch, concatenated from bit 0 into dst ((rows + 7) / 8 bytes, Arrow LSB-first; all present when the column has no nulls; the padding bits past the rows are unspecified).  <br /></td></tr>
 <tr class="memitem:a1f9d5027f855f2e05b26065d18459800" id="r_a1f9d5027f855f2e05b26065d18459800"><td class="memItemLeft" align="right" valign="top">int64_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1f9d5027f855f2e05b26065d18459800">mizu_arrow_col_utf8</a> (const <a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *, int64_t col, int32_t *offs, uint8_t *data)</td></tr>
 <tr class="memdesc:a1f9d5027f855f2e05b26065d18459800"><td class="mdescLeft">&#160;</td><td class="mdescRight">A null-free utf8 or large_utf8 column's strings over every batch, concatenated for a binding's own string column: offs takes rows + 1 rebased int32 offsets from 0 (a large_utf8 column's narrowed), data the packed bytes, one memcpy per batch.  <br /></td></tr>
-<tr class="memitem:a7927b5212da7eaf76ac2544ad14a1d1c" id="r_a7927b5212da7eaf76ac2544ad14a1d1c"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7927b5212da7eaf76ac2544ad14a1d1c">mizu_arrow_write_ix_col</a> (const <a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *, int64_t col, uint8_t *dst, <a class="el" href="#ac702c55dbf774692ccc596d1da4b7626">mizu_arrow_warn</a> *warn)</td></tr>
-<tr class="memdesc:a7927b5212da7eaf76ac2544ad14a1d1c"><td class="mdescLeft">&#160;</td><td class="mdescRight">One column's 'I' value form (the inline small-table path): the plain vectors bare (the cvt tag off the row's wire type; the strv form over mizu_arrow_str_at, a malformed record put as NA like a null), the attr-marked forms splicing mizu_arrow_col_blob's bare dict.  <br /></td></tr>
-<tr class="memitem:a87a9744e7df6506871ea9d287e59eaf9" id="r_a87a9744e7df6506871ea9d287e59eaf9"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a87a9744e7df6506871ea9d287e59eaf9">mizu_arrow_write_ix</a> (const <a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *, uint8_t *dst, <a class="el" href="#ac702c55dbf774692ccc596d1da4b7626">mizu_arrow_warn</a> *warn)</td></tr>
-<tr class="memdesc:a87a9744e7df6506871ea9d287e59eaf9"><td class="mdescLeft">&#160;</td><td class="mdescRight">One complete 'I' stream of the whole frame (the small-table path): the header, the attr mark, the list of the columns' value forms (mizu_arrow_write_ix_col), then the root dict {names, class = "data.frame", row.names = c(NA, -n)}: one C write directly off the Arrow buffers, where a below-gate frame previously converted back to a language value first.  <br /></td></tr>
+<tr class="memitem:ab7cfa93a5f12820e9a07d8264ad40f1a" id="r_ab7cfa93a5f12820e9a07d8264ad40f1a"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab7cfa93a5f12820e9a07d8264ad40f1a">mizu_arrow_write_ix_col</a> (const <a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *, int64_t col, uint8_t *dst, size_t cap, <a class="el" href="#ac702c55dbf774692ccc596d1da4b7626">mizu_arrow_warn</a> *warn)</td></tr>
+<tr class="memdesc:ab7cfa93a5f12820e9a07d8264ad40f1a"><td class="mdescLeft">&#160;</td><td class="mdescRight">One column's 'I' value form (the inline small-table path): the plain vectors bare (the cvt tag off the row's wire type; the strv form over mizu_arrow_str_at, a malformed record put as NA like a null), the attr-marked forms splicing mizu_arrow_col_blob's bare dict.  <br /></td></tr>
+<tr class="memitem:a0b1bedde9f157290ccd70ba03569b73f" id="r_a0b1bedde9f157290ccd70ba03569b73f"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0b1bedde9f157290ccd70ba03569b73f">mizu_arrow_write_ix</a> (const <a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *, uint8_t *dst, size_t cap, <a class="el" href="#ac702c55dbf774692ccc596d1da4b7626">mizu_arrow_warn</a> *warn)</td></tr>
+<tr class="memdesc:a0b1bedde9f157290ccd70ba03569b73f"><td class="mdescLeft">&#160;</td><td class="mdescRight">One complete 'I' stream of the whole frame (the small-table path): the header, the attr mark, the list of the columns' value forms (mizu_arrow_write_ix_col), then the root dict {names, class = "data.frame", row.names = c(NA, -n)}: one C write directly off the Arrow buffers, where a below-gate frame previously converted back to a language value first.  <br /></td></tr>
 <tr class="memitem:af2be1285ffcde97080f54dfb74ba01ec" id="r_af2be1285ffcde97080f54dfb74ba01ec"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af2be1285ffcde97080f54dfb74ba01ec">mizu_arrow_remote</a> (<a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *, int64_t col, const char *ident, size_t ident_len, void *ref_base, size_t ref_size, int64_t ref_leaf)</td></tr>
 <tr class="memdesc:af2be1285ffcde97080f54dfb74ba01ec"><td class="mdescLeft">&#160;</td><td class="mdescRight">A remote-leaf override (pymizu's provenance match): column col crosses as directory tag 33: the identifier span, the referenced leaf's attrs size and validity claim read off the referenced region (mizu_mizl_elem), and one REFHELD OR per distinct referenced region at write.  <br /></td></tr>
 <tr class="memitem:adc6731ac7fa73eeead7a5a5fe62d30a2" id="r_adc6731ac7fa73eeead7a5a5fe62d30a2"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adc6731ac7fa73eeead7a5a5fe62d30a2">mizu_arrow_root_blob</a> (<a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *, const void *blob, size_t len)</td></tr>
@@ -923,7 +927,7 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_tune</b> (void)<
 <p>The sanctioned surface for language bindings and the built-in bytes binding: the callback seam, the stager/read/publish services, and the promoted internals the first-party bindings (mizu for R, pymizu for Python) compile against.</p>
 <p>Tier policy: this header is version-pinned per minor release. Any declaration, struct layout, or macro here may change on a minor version bump, without deprecation, including after <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a>'s stable promise starts at 1.0. Consumers rebuild against each libmizu minor release (the first-party bindings vendor the sources at a pinned commit). <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a> carries the stable-ABI promise; src/internal.h stays private. There is no third state: a symbol not here or in <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a> is private.</p>
 <p>Conventions differ from <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a> where the consumers differ: this tier is C-only binding surface, so macros are fine, and the hot accessors plus the small wire-format helpers ship in dual form (below). Every other operation is a real exported function (MIZU_API), so FFI consumers see the full tier.</p>
-<p>Dual-form fast paths (the CPython Py_INCREF pattern): mizu_parker_snapshot, mizu_zc_rc, mizu_zc_flags_, mizu_stage_raw, the wire helpers (mizu_timeout_ms, mizu_store_na_real, mizu_aux_rawspill_pool, mizu_aux_shm_vec, mizu_aux_type, mizu_aux_hi, mizu_mizh_write, mizu_mizh_check, mizu_mizh_validity_set, mizu_mizs_geometry, mizu_mizs_check, mizu_mizl_check, mizu_mizl_elem, mizu_na_build, mizu_na_apply), the interchange byte-shape helpers (mizu_ix_utf8_valid, mizu_ix_tag_of, mizu_ix_attr_reserved, mizu_ix_write_err) and emit helpers (mizu_ix_put_*), and the Arrow accessors (mizu_arrow_valid, mizu_arrow_str_at) ship as <span class="tt">static inline</span> here AND as same-named exported functions (src/ext.c). A C TU inlines its own copy at zero cost, while an FFI binds the exported symbol. This is legal C: internal and external linkage of the same name in different TUs do not clash; taking the address in an ordinary TU yields the local inline's address, which is harmless (the accessors are pure offset math over the wire-format offsets). A TU defining the exported forms defines MIZU_EXT_NO_INLINES before including this header: a static inline and an extern definition of one name cannot coexist in a TU. Single-sourcing: both forms are thin wrappers over the same offset macros / struct definitions below, so the macros, not the bodies, are the one definition. </p>
+<p>Dual-form fast paths (the CPython Py_INCREF pattern): mizu_parker_snapshot, mizu_zc_rc, mizu_zc_flags_, mizu_stage_bytes, mizu_stage_raw, the wire helpers (mizu_timeout_ms, mizu_store_na_real, mizu_aux_rawspill_pool, mizu_aux_shm_vec, mizu_aux_type, mizu_aux_hi, mizu_mizh_write, mizu_mizh_check, mizu_mizh_validity_set, mizu_mizs_geometry, mizu_mizs_check, mizu_mizl_check, mizu_mizl_elem, mizu_na_build, mizu_na_apply), the interchange byte-shape helpers (mizu_ix_utf8_valid, mizu_ix_tag_of, mizu_ix_attr_reserved, mizu_ix_write_err) and emit helpers (mizu_ix_put_*), and the Arrow accessors (mizu_arrow_valid, mizu_arrow_str_at) ship as <span class="tt">static inline</span> here AND as same-named exported functions (src/ext.c). A C TU inlines its own copy at zero cost, while an FFI binds the exported symbol. This is legal C: internal and external linkage of the same name in different TUs do not clash; taking the address in an ordinary TU yields the local inline's address, which is harmless (the accessors are pure offset math over the wire-format offsets). A TU defining the exported forms defines MIZU_EXT_NO_INLINES before including this header: a static inline and an extern definition of one name cannot coexist in a TU. Single-sourcing: both forms are thin wrappers over the same offset macros / struct definitions below, so the macros, not the bodies, are the one definition. </p>
 </div><a name="doc-define-members" id="doc-define-members"></a><h2 id="header-doc-define-members" class="groupheader">Macro Definition Documentation</h2>
 <a id="adb072bb2f7fcb281cd6bfb5b146b9087" name="adb072bb2f7fcb281cd6bfb5b146b9087"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#adb072bb2f7fcb281cd6bfb5b146b9087">&#9670;&#160;</a></span>MIZU_EXT_LOAD_ACQ</h2>
@@ -1132,7 +1136,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><div class="memdoc">
 <b>Value:</b><div class="fragment"><div class="line">  ((uint32_t) ((uint32_t) (gen) &lt;&lt; <a class="code hl_define" href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a> | \</div>
 <div class="line">               (uint32_t) (state)))</div>
-<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:846</div></div>
+<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:887</div></div>
 </div><!-- fragment -->
 </div>
 </div>
@@ -1588,7 +1592,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><div class="memdoc">
 
 <p>Worker-death lost set: issued = [0, bound), lost = issued minus the union of the collected batch histories. </p>
-<p>A batch in no history was issued but never completed (its claimant died, or the map fn errored mid-batch), and a dead runner's whole history lands here too, since it publishes only at exhaustion. spans (caller-assembled from the histories, element space, lo &lt;= hi) is sorted in place; the gaps (at most n + 1) land in out as 0-based half-open ranges; returns the gap count. </p>
+<p>A batch in no history was issued but never completed (its claimant died, or the map fn errored mid-batch), and a dead runner's whole history lands here too, since it publishes only at exhaustion. spans (caller-assembled from the histories, element space, lo &lt;= hi) is sorted in place; the gaps (at most n + 1) land in out as 0-based half-open ranges; returns the gap count. out_cap shall be at least n + 1. A smaller capacity returns 0 before sorting spans or writing out. </p>
 
 </div>
 </div>
@@ -1923,11 +1927,50 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 <p>Staging is single-threaded per handle role, so at most one checkout is in flight per handle:</p><ul>
 <li>arena_alloc: reserve n bytes in the channel's spill arena; *off receives the chunk offset for the frame's aux. NULL when full/disabled. The arena base stays core-private.</li>
 <li>spill_get: check out a region of at least n bytes, recycled from the free list or created fresh. Uncommitted until retained (below) and the frame publishes: rolls back to the free list at the next verb entry or at destroy, so a mid-stage abandon never leaks.</li>
-<li>retain / retain_zc: commit the checkout's kind: SPILL surrenders to the free list at the consumer-done release point; ZC runs the zero-copy refcount protocol (the producer-loan store happens here) and lends to the ledger while views are outstanding. <span class="tt">region</span> must be the current checkout.</li>
+<li>retain / retain_zc: commit the checkout's kind: SPILL surrenders to the free list at the consumer-done release point; ZC runs the zero-copy refcount protocol (the producer-loan store happens here) and lends to the ledger while views are outstanding. <span class="tt">region</span> must be the current, not-yet-retained checkout; retain exactly once per checkout.</li>
 <li>pin: attach an opaque token to the staging entry, handed to the drop hook at the entry's release (a binding pins the staged object, whose serialized stream may carry hook-emitted identifiers).</li>
 <li>reap: the channel's pre-spill consumer-done reap, so a checkout sees the freshest surrenders. A no-op on pool handles.</li>
 <li>rollback: discard the uncommitted checkout (the region rejoins the free list, a pin drops through the binding's hook), for a binding that abandons a stage after a retain and re-stages within the same stage_fn call; a fresh spill_get would otherwise orphan the abandoned region by overwriting the checkout. </li>
 </ul>
+
+</div>
+</div>
+<a id="ac4da1c3e26c0d5ddf4ae4bf80bdecb1a" name="ac4da1c3e26c0d5ddf4ae4bf80bdecb1a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac4da1c3e26c0d5ddf4ae4bf80bdecb1a">&#9670;&#160;</a></span>mizu_stage_bytes_spill()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void * mizu_stage_bytes_spill </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *</td>          <td class="paramname"><span class="paramname"><em></em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t</td>          <td class="paramname"><span class="paramname"><em>n</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">mizu_slot_hdr *</td>          <td class="paramname"><span class="paramname"><em></em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint8_t *</td>          <td class="paramname"><span class="paramname"><em>payload</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint32_t</td>          <td class="paramname"><span class="paramname"><em>inline_max</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Byte-stream reservation (stage_bytes.c), valid only during stage_fn: reserve n &gt; 0 bytes on the INLINE / ARENA / SHM_RAW tiers and return the writable destination with hdr stamped. </p>
+<p>The caller writes exactly n bytes directly (there is no writer callback) and verifies its own write count. NULL records a core error and leaves hdr and payload unchanged; an arena miss that proceeds to spill is not a failure. No new reservation or retain stands after a failure. A short write or nonlocal exit follows the binding's ordinary stage rollback and publishes nothing. n &lt;= inline_max -&gt; INLINE (len = n, neutral aux = 0, destination = payload). Otherwise a channel arena hit -&gt; ARENA (len = 0, aux = chunk offset, payload = the exact length as u64, destination = the chunk). Otherwise, after the pre-spill reap -&gt; SHM_RAW (len = region-name length, aux = exact n rather than the region's capacity, payload = region name, ordinary SPILL retain, destination = the region base). INLINE aux becomes MIZU_AUX_F_KEEPERLESS only after the caller's complete write establishes a self-contained stream, never for a reference-bearing one. Empty / NIL policy, pins, error translation and write-mismatch handling stay binding-side. Dual form (see the banner): the inline stamps the INLINE fast path and calls the exported slow path for zero or past-inline n. </p>
 
 </div>
 </div>
@@ -3987,7 +4030,7 @@ newer format", never a bare corrupt-stream error). </p>
 </div><div class="memdoc">
 
 <p>The per-column classification, for a binding's own emitters over the same batches (pymizu's inline frame forms). </p>
-<p>col shall be in range. </p>
+<p>out is zeroed first; a negative or out-of-range col leaves it zeroed. </p>
 
 </div>
 </div>
@@ -4117,8 +4160,8 @@ newer format", never a bare corrupt-stream error). </p>
 
 </div>
 </div>
-<a id="a7927b5212da7eaf76ac2544ad14a1d1c" name="a7927b5212da7eaf76ac2544ad14a1d1c"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a7927b5212da7eaf76ac2544ad14a1d1c">&#9670;&#160;</a></span>mizu_arrow_write_ix_col()</h2>
+<a id="ab7cfa93a5f12820e9a07d8264ad40f1a" name="ab7cfa93a5f12820e9a07d8264ad40f1a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab7cfa93a5f12820e9a07d8264ad40f1a">&#9670;&#160;</a></span>mizu_arrow_write_ix_col()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -4141,18 +4184,23 @@ newer format", never a bare corrupt-stream error). </p>
         <tr>
           <td class="paramkey"></td>
           <td></td>
+          <td class="paramtype">size_t</td>          <td class="paramname"><span class="paramname"><em>cap</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
           <td class="paramtype"><a class="el" href="#ac702c55dbf774692ccc596d1da4b7626">mizu_arrow_warn</a> *</td>          <td class="paramname"><span class="paramname"><em>warn</em></span>&#160;)</td>
         </tr>
       </table>
 </div><div class="memdoc">
 
 <p>One column's 'I' value form (the inline small-table path): the plain vectors bare (the cvt tag off the row's wire type; the strv form over mizu_arrow_str_at, a malformed record put as NA like a null), the attr-marked forms splicing mizu_arrow_col_blob's bare dict. </p>
-<p>Returns the byte count; dst NULL sizes. col shall be in range (0 returned otherwise). The conversion counts accumulate into warn on the writing pass only. </p>
+<p>dst NULL sizes and ignores cap. Otherwise cap is the destination's byte capacity: an insufficient cap or unrepresentable size returns SIZE_MAX before any write or warning accumulation. Exact fit succeeds, returning the exact byte count. col shall be in range (0 returned otherwise, independently of cap). The conversion counts accumulate into warn on the writing pass only. </p>
 
 </div>
 </div>
-<a id="a87a9744e7df6506871ea9d287e59eaf9" name="a87a9744e7df6506871ea9d287e59eaf9"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a87a9744e7df6506871ea9d287e59eaf9">&#9670;&#160;</a></span>mizu_arrow_write_ix()</h2>
+<a id="a0b1bedde9f157290ccd70ba03569b73f" name="a0b1bedde9f157290ccd70ba03569b73f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0b1bedde9f157290ccd70ba03569b73f">&#9670;&#160;</a></span>mizu_arrow_write_ix()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -4170,13 +4218,18 @@ newer format", never a bare corrupt-stream error). </p>
         <tr>
           <td class="paramkey"></td>
           <td></td>
+          <td class="paramtype">size_t</td>          <td class="paramname"><span class="paramname"><em>cap</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
           <td class="paramtype"><a class="el" href="#ac702c55dbf774692ccc596d1da4b7626">mizu_arrow_warn</a> *</td>          <td class="paramname"><span class="paramname"><em>warn</em></span>&#160;)</td>
         </tr>
       </table>
 </div><div class="memdoc">
 
 <p>One complete 'I' stream of the whole frame (the small-table path): the header, the attr mark, the list of the columns' value forms (mizu_arrow_write_ix_col), then the root dict {names, class = "data.frame", row.names = c(NA, -n)}: one C write directly off the Arrow buffers, where a below-gate frame previously converted back to a language value first. </p>
-<p>The root dict is always the automatic form (the root-blob override is the region writer's); the MIZL-only leaves (the ns INT64 counts, the u64 lanes) never appear. Returns the byte count; dst NULL sizes. The conversion counts accumulate into warn on the writing pass only. </p>
+<p>The root dict is always the automatic form (the root-blob override is the region writer's); the MIZL-only leaves (the ns INT64 counts, the u64 lanes) never appear. dst NULL sizes and ignores cap. Otherwise cap is the destination's byte capacity: an insufficient cap or unrepresentable size returns SIZE_MAX before any write or warning accumulation. Exact fit succeeds, returning the exact byte count. The conversion counts accumulate into warn on the writing pass only. </p>
 
 </div>
 </div>
