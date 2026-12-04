@@ -3570,6 +3570,113 @@ static void test_write_ix_kinds(void) {
   mizu_arrow_close(a);
 }
 
+static void test_write_ix_reuse_wide(void) {
+  enum { NC = 10, NR = 65, NLEV = 33 };
+  ArrowSchema cols[NC], lv, root;
+  ArrowSchema *kids[NC];
+  char names[NC][24];
+  for (int i = 0; i < NC; i++) {
+    int len = snprintf(names[i], sizeof names[i], "column_%d", i);
+    while (len < 8 + i) names[i][len++] = 'n';
+    names[i][len] = '\0';
+    if (i == 0)
+      mk_schema(&cols[i], "c", names[i], NULL, 0, &lv, 0);
+    else
+      mk_schema(&cols[i], i == 1 ? "u" : "i", names[i], NULL, 0, NULL, 0);
+    kids[i] = &cols[i];
+  }
+  mk_schema(&lv, "u", NULL, NULL, 0, NULL, 0);
+  mk_schema(&root, "+s", NULL, kids, NC, NULL, 0);
+
+  char levbytes[NLEV * 6];
+  int32_t levoffs[NLEV + 1];
+  levoffs[0] = 0;
+  for (int i = 0; i < NLEV; i++) {
+    const int len = i % 7;
+    memset(levbytes + levoffs[i], 'A' + i % 26, (size_t) len);
+    levoffs[i + 1] = levoffs[i] + len;
+  }
+  int8_t codes[NR];
+  char strbytes[NR * 10];
+  int32_t stroffs[NR + 1];
+  uint8_t strvalid[(NR + 7) / 8];
+  memset(strvalid, 0xFF, sizeof strvalid);
+  stroffs[0] = 0;
+  int nulls = 0;
+  for (int i = 0; i < NR; i++) {
+    codes[i] = (int8_t) (i % NLEV);
+    const int len = i % 11;
+    if (i % 9 == 8) {
+      test_set_bit(strvalid, (size_t) i, 0);
+      nulls++;
+    } else {
+      memset(strbytes + stroffs[i], 'a' + i % 26, (size_t) len);
+      stroffs[i + 1] = stroffs[i] + len;
+      continue;
+    }
+    stroffs[i + 1] = stroffs[i];
+  }
+  int32_t x[NR];
+  for (int i = 0; i < NR; i++) x[i] = i * 17 - 400;
+
+  const void *db[3] = { NULL, levoffs, levbytes };
+  const void *cb[2] = { NULL, codes };
+  const void *sb[3] = { strvalid, stroffs, strbytes };
+  const void *xb[2] = { NULL, x };
+  ArrowArray dict, arrays[NC], batch;
+  ArrowArray *bkids[NC];
+  mk_array(&dict, NLEV, 0, 0, 3, db, NULL, NULL);
+  for (int i = 0; i < NC; i++) {
+    if (i == 0)
+      mk_array(&arrays[i], NR, 0, 0, 2, cb, NULL, &dict);
+    else if (i == 1)
+      mk_array(&arrays[i], NR, nulls, 0, 3, sb, NULL, NULL);
+    else
+      mk_array(&arrays[i], NR, 0, 0, 2, xb, NULL, NULL);
+    bkids[i] = &arrays[i];
+  }
+  mk_array(&batch, NR, 0, 0, 1, NULL, bkids, NULL);
+  batch.n_children = NC;
+  const ArrowArray *batches[1] = { &batch };
+
+  mizu_arrow *a = NULL;
+  assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_OK);
+  mizu_arrow_warn warn = { 0, 0, 0 };
+  const size_t n = mizu_arrow_write_ix(a, NULL, 0, &warn);
+  assert(n > 12 && n < SIZE_MAX);
+  uint8_t *expected = malloc(n);
+  uint8_t *got = malloc(n);
+  assert(expected != NULL && got != NULL);
+  assert(mizu_arrow_write_ix(a, expected, n, &warn) == n);
+  blob_check(expected, n);
+
+  const size_t total = mizu_arrow_size(a);
+  uint8_t *region = calloc(1, total);
+  assert(region != NULL);
+  mizu_arrow_write(a, region, &warn);
+  int64_t aoff, asz, valid[2];
+  assert(frame_check(region, total, &aoff, &asz, valid) == NC);
+  blob_check(region + aoff, (size_t) asz);
+
+  size_t off = 2 + 1 + MIZU_IX_TAG8_SIZE;
+  for (int64_t i = 0; i < NC; i++) {
+    const size_t cn = mizu_arrow_write_ix_col(a, i, NULL, 0, &warn);
+    check_ix_col_capacity(a, i, cn, expected + off);
+    off += cn;
+  }
+  assert(off < n);
+  assert(asz == (int64_t) (n - off + 2));
+  assert(memcmp(region + aoff + 2, expected + off, n - off) == 0);
+  assert(mizu_arrow_write_ix(a, got, n, &warn) == n);
+  assert(memcmp(got, expected, n) == 0);
+  check_ix_frame_capacity(a, n, expected);
+
+  free(region);
+  free(got);
+  free(expected);
+  mizu_arrow_close(a);
+}
+
 /* The masked convert's NA fill is lane-width aware: a complex64 row
    (16-byte lanes) nulls both parts of the null lane and leaves the
    neighbours exact; a uint8 row fills a zero byte. */
@@ -3647,6 +3754,7 @@ int main(void) {
   test_col_concat();
   test_write_ix();
   test_write_ix_kinds();
+  test_write_ix_reuse_wide();
   printf("test_arrow: OK\n");
   return 0;
 }
