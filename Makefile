@@ -298,9 +298,14 @@ build/release/%: tests/unit/%.c $(STATIC)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(STATIC) $(LDLIBS)
 
-check-release: build/release/test_assert build/release/test_wire
+check-release: build/release/test_assert build/release/test_wire \
+               build/release/test_spill build/release/test_stage_bytes \
+               build/release/test_arrow
 	./build/release/test_assert
 	./build/release/test_wire
+	./build/release/test_spill
+	./build/release/test_stage_bytes
+	./build/release/test_arrow
 	tools/check-release.sh $(STATIC)
 
 # API reference: Doxygen over the two installed headers (the Doxyfile adds

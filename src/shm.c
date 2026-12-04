@@ -218,6 +218,11 @@ int mizu_shm_os_open(const char *name, int flags, mode_t mode) {
 
 #ifdef __APPLE__
 
+#include <sys/posix_shm.h>
+
+MIZU_STATIC_ASSERT(MIZU_NAME_MAX <= PSHMNAMLEN + 1,
+                   "region names fit Darwin's shared-memory name bound");
+
 /* macOS has no enumerable SHM namespace (no /dev/shm), so mizu keeps its
    own registry for reaping: one append-only log per process, "mizu_<pid>"
    under a per-user dir, holding the counter of every region the process

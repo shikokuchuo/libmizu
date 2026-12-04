@@ -29,6 +29,17 @@ double mizu_timeout_ms(double seconds) {
   return mizu_ext_timeout_ms_impl(seconds);
 }
 
+void *mizu_stage_bytes(mizu_handle *h, size_t n, mizu_slot_hdr *hdr,
+                      uint8_t *payload, uint32_t inline_max) {
+  if (n != 0 && n <= (size_t) inline_max) {
+    hdr->kind = MIZU_KIND_INLINE;
+    hdr->len = (uint32_t) n;
+    hdr->aux = 0;
+    return payload;
+  }
+  return mizu_stage_bytes_spill(h, n, hdr, payload, inline_max);
+}
+
 void *mizu_stage_raw(mizu_handle *h, uint64_t n, int wire_type,
                     mizu_slot_hdr *hdr, uint8_t *payload,
                     uint32_t inline_max) {

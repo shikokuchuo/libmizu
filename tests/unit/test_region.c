@@ -602,6 +602,26 @@ int main(void) {
     assert(mizu_preamble_validate(&p2, region_size, NULL) != NULL);
     p2.livedir_offset = 0;
     assert(mizu_preamble_validate(&p2, region_size, NULL) == NULL);
+
+    /* the create side's upper bounds are release validation too */
+    p2.cap = 1u << 24;
+    region_size = (size_t) MIZU_FIXED_LAYOUT_SIZE +
+      2 * (size_t) p2.cap * p2.slot;
+    assert(mizu_preamble_validate(&p2, region_size, NULL) == NULL);
+    p2.cap = 1u << 25;
+    region_size = (size_t) MIZU_FIXED_LAYOUT_SIZE +
+      2 * (size_t) p2.cap * p2.slot;
+    const char *msg = mizu_preamble_validate(&p2, region_size, NULL);
+    assert(msg != NULL && strstr(msg, "capacity") != NULL);
+    p2.cap = 8;
+    p2.arena_size = (uint64_t) 1.1e12;
+    region_size = (size_t) MIZU_FIXED_LAYOUT_SIZE +
+      2 * (size_t) p2.cap * p2.slot + 2 * (size_t) p2.arena_size;
+    assert(mizu_preamble_validate(&p2, region_size, NULL) == NULL);
+    p2.arena_size += 128;
+    region_size += 256;
+    msg = mizu_preamble_validate(&p2, region_size, NULL);
+    assert(msg != NULL && strstr(msg, "arena") != NULL);
   }
 
   /* the death-listener teardown is callable (a no-op where the platform

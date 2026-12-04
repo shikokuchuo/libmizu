@@ -24,6 +24,10 @@ extern int __ulock_wait(uint32_t operation, void *addr, uint64_t value,
 /* NOLINTNEXTLINE(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp) */
 extern int __ulock_wake(uint32_t operation, void *addr, uint64_t wake_value);
 
+MIZU_STATIC_ASSERT(MIZU_PARK_NOMINAL_MS > 0 &&
+                   (uint64_t) MIZU_PARK_NOMINAL_MS * 1000 <= UINT32_MAX,
+                   "the nominal park fits the nonzero microsecond timeout");
+
 #define UL_COMPARE_AND_WAIT_SHARED 3
 #define ULF_NO_ERRNO 0x01000000
 #define ULF_WAKE_ALL 0x00000100

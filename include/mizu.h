@@ -475,11 +475,17 @@ MIZU_STATIC_ASSERT(MIZU_ZC_REFCOUNT_OFF + 4 == MIZU_ZC_FLAGS_OFF &&
 
 #define MIZU_NAME_MAX 30  /**< fits Windows worst case + NUL; Darwin PSHMNAMLEN */
 
+MIZU_STATIC_ASSERT(MIZU_NAME_MAX <= UINT8_MAX,
+                   "the region name length fits its wire-sized byte field");
+
 // Wire format: pool region -------------------------------------------------------
 
 #define MIZU_POOL_MAGIC  0x4D495A50u  /**< "MIZP" */
 /** Parked-worker bitmask width; also the map CLAIM array bound. */
 #define MIZU_MAX_WORKERS 64
+
+MIZU_STATIC_ASSERT(MIZU_MAX_WORKERS <= 64,
+                   "one bit per worker fits the parked-worker mask");
 
 typedef struct mizu_pool_hdr_s {
   uint32_t magic;
@@ -1184,6 +1190,11 @@ typedef struct mizu_pool_info_s {
   uint32_t inj_queued[64];                 /**< unclaimed injection entries */
   int32_t shutdown;
 } mizu_pool_info;
+
+MIZU_STATIC_ASSERT(MIZU_RS_LOST <
+                     sizeof(((mizu_pool_info *) 0)->tasks_by_state) /
+                     sizeof(((mizu_pool_info *) 0)->tasks_by_state[0]),
+                   "every result state has an occupancy counter");
 
 typedef enum mizu_role_e { MIZU_ROLE_CONTROLLER = 0, MIZU_ROLE_WORKER,
                           MIZU_ROLE_SUBMITTER } mizu_role;

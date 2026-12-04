@@ -76,9 +76,8 @@ static void child_binding(mizu_binding *b, int worker) {
 }
 
 /* A worker that keeps a view on every spilled task argument it sees
-   (the uncounted open plus its own mizu_zc_ref — the region is a bare
-   SHM_RAW spill, not a layout, so the counted open's gate refuses it —
-   never released), so the controller's lent-region ledger holds the
+   (the uncounted open plus its own mizu_zc_ref, never released), so the
+   controller's lent-region ledger holds the
    region after the collect — the state a held zero-copy view leaves on a
    worker death. */
 static int child_exec_hold(const mizu_slot_hdr *hdr, const uint8_t *payload,
@@ -115,6 +114,7 @@ static int zc_loan_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
   }
   mizu_shm *shm;
   if (mizu_stage_spill_get(h, 64 + b->len, &shm) != MIZU_OK) return 1;
+  mizu_mizh_write(mizu_shm_addr(shm), MIZU_TYPE_RAW, 0);
   memcpy((unsigned char *) mizu_shm_addr(shm) + 64, b->data, b->len);
   mizu_stage_retain_zc(h, shm);
   hdr->kind = MIZU_KIND_SHM_RAW;

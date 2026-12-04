@@ -32,6 +32,9 @@ static const char *const NAMES[] = { "a", "b", "a", NULL };
 static uint8_t arena[16384];
 #define SLOT 2048
 
+MIZU_STATIC_ASSERT(4 * SLOT <= sizeof arena,
+                   "four crafted columns fit the arena");
+
 enum {
   SLOT_DATA = 0,
   SLOT_DATA_SIZE = 64,
@@ -278,13 +281,16 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   }
   /* the inline small-table form: size pass, write pass, then the
      validating cursor over the stream (the same size/write parity) */
-  size_t ixn = mizu_arrow_write_ix(a, NULL, NULL);
+  size_t ixn = mizu_arrow_write_ix(a, NULL, 0, NULL);
   if (ixn > 0 && ixn < (size_t) 1 << 20) {
     uint8_t *ix = malloc(ixn);
     if (ix != NULL) {
       mizu_arrow_warn warn;
       memset(&warn, 0, sizeof warn);
-      size_t wrote = mizu_arrow_write_ix(a, ix, &warn);
+      if (mizu_arrow_write_ix(a, ix, 0, &warn) != SIZE_MAX ||
+          mizu_arrow_write_ix(a, ix, ixn - 1, &warn) != SIZE_MAX)
+        abort();
+      size_t wrote = mizu_arrow_write_ix(a, ix, ixn, &warn);
       if (wrote == ixn) {
         mizu_ix cur;
         mizu_ix_item item;

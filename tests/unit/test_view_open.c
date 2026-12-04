@@ -7,7 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(__linux__)
+#ifndef _WIN32
+#  include <signal.h>
+#  include <sys/wait.h>
 #  include <unistd.h>
 #endif
 
@@ -26,8 +28,6 @@ int main(void) {
   assert(mizu_shm_open_view_flags(&v1, mizu_shm_name(shm),
                                  MIZU_OPEN_VIEW_NOCOUNT) == MIZU_OK);
   assert(mizu_zc_refcount(shm) == 0);
-  mizu_zc_ref(v1);
-  assert(mizu_zc_refcount(shm) == 1);
 
   /* the default form keeps the fused counted add — behind a layout
      gate: a region without a layout magic (a control region named by a
@@ -35,9 +35,10 @@ int main(void) {
   mizu_shm *v2 = NULL;
   assert(mizu_shm_open_view(&v2, mizu_shm_name(shm)) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "not a layout region") != NULL);
-  assert(mizu_zc_refcount(shm) == 1);
+  assert(mizu_zc_refcount(shm) == 0);
   mizu_mizh_write(mizu_shm_addr(shm), MIZU_TYPE_RAW, 0);
-  atomic_store(mizu_zc_rc(mizu_shm_addr(shm)), 1);   /* the write zeroed it */
+  mizu_zc_ref(v1);
+  assert(mizu_zc_refcount(shm) == 1);
   assert(mizu_shm_open_view(&v2, mizu_shm_name(shm)) == MIZU_OK);
   assert(mizu_zc_refcount(shm) == 2);
 
@@ -106,6 +107,34 @@ int main(void) {
   mizu_shm_close(v1, 0);
   mizu_shm_close(v2, 0);
   mizu_shm_close(shm, 1);
+
+  mizu_shm *counted = NULL;
+  assert(mizu_shm_create(&counted, 4096) == MIZU_OK);
+  const uint32_t layout_magics[] = {
+    MIZU_MAGIC_VEC, MIZU_MAGIC_STR, MIZU_MAGIC_LIST
+  };
+  for (size_t i = 0; i < sizeof layout_magics / sizeof *layout_magics; i++) {
+    memcpy(mizu_shm_addr(counted), &layout_magics[i], sizeof layout_magics[i]);
+    mizu_zc_ref(counted);
+    assert(mizu_zc_refcount(counted) == 1);
+    mizu_zc_unref(counted);
+  }
+#if defined(MIZU_DEBUG) && !defined(_WIN32)
+  mizu_morsel_hdr mh;
+  assert(mizu_morsel_layout(&mh, 1, 1, 1, 0, 0, 0, 0, 1) != 0);
+  memcpy(mizu_shm_addr(counted), &mh, sizeof mh);
+  pid_t pid = fork();
+  assert(pid >= 0);
+  if (pid == 0) {
+    mizu_zc_ref(counted);
+    _exit(0);
+  }
+  int status;
+  assert(waitpid(pid, &status, 0) == pid);
+  assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+  assert(mizu_zc_refcount(counted) == 0);
+#endif
+  mizu_shm_close(counted, 1);
 
   printf("test_view_open: OK\n");
   return 0;

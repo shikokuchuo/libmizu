@@ -74,9 +74,14 @@ static mizu_status ix_string(mizu_ix *cur, mizu_ix_item *it, int key) {
    frame only sequences its bare-string elements: nothing opens under it,
    so it is a leaf for the cap and rides the one slot past it (the stack
    carries MIZU_IX_DEPTH_MAX + 1). */
+MIZU_STATIC_ASSERT(sizeof ((mizu_ix *) 0)->stack /
+                     sizeof ((mizu_ix *) 0)->stack[0] == MIZU_IX_DEPTH_MAX + 1,
+                   "the cursor stack holds the depth cap plus one string leaf");
+
 static mizu_status ix_push(mizu_ix *cur, uint32_t kind, uint64_t n) {
   if (cur->depth >= MIZU_IX_DEPTH_MAX + (kind == MIZU_IX_STRV ? 1u : 0u))
-    IX_FAIL(cur, "interop stream exceeds the depth cap (64)");
+    IX_FAIL(cur, "interop stream exceeds the depth cap (%u)",
+            (unsigned) MIZU_IX_DEPTH_MAX);
   cur->stack[cur->depth].kind = kind;
   cur->stack[cur->depth].remaining = n;
   cur->depth++;

@@ -39,6 +39,15 @@ static void mk_array(ArrowArray *a, int64_t len, int64_t nulls, int64_t off,
   a->dictionary = dict;
 }
 
+static void check_arrow_rows(mizu_arrow *a, int64_t expected) {
+#ifdef MIZU_TEST_HOOKS
+  assert(mizu_arrow_rows(a) == expected);
+#else
+  (void) a;
+  (void) expected;
+#endif
+}
+
 /* open -> size -> write into a calloc'd region. *a_out takes the handle
    (the caller closes); the returned buffer is the caller's to free. */
 static uint8_t *frame_write(const ArrowSchema *schema,
@@ -182,7 +191,7 @@ static void test_frame_a(void) {
   mizu_arrow *a;
   uint8_t *buf = frame_write(&root, batches, 1, 0, &total, &warn, &a);
   assert(total == 672);
-  assert(mizu_arrow_rows(a) == 3);
+  check_arrow_rows(a, 3);
   assert(warn.n_range == 0 && warn.n_intmin == 0);
 
   uint8_t *exp = calloc(1, total);
@@ -378,10 +387,10 @@ static void test_masked_unaligned(void) {
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_OK);
   mizu_arrow_warn warn;
   memset(&warn, 0, sizeof warn);
-  size_t n = mizu_arrow_write_ix(a, NULL, &warn);
+  size_t n = mizu_arrow_write_ix(a, NULL, 0, &warn);
   uint8_t *buf = malloc(n);
   assert(buf != NULL);
-  mizu_arrow_write_ix(a, buf, &warn);
+  mizu_arrow_write_ix(a, buf, n, &warn);
   assert(warn.n_intmin == 1);
   blob_check(buf, n);
   free(buf);
@@ -395,10 +404,10 @@ static void test_masked_unaligned(void) {
   mk_array(&ax, 70, 1, 0, 2, yb, NULL, NULL);
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_OK);
   memset(&warn, 0, sizeof warn);
-  n = mizu_arrow_write_ix(a, NULL, &warn);
+  n = mizu_arrow_write_ix(a, NULL, 0, &warn);
   buf = malloc(n);
   assert(buf != NULL);
-  mizu_arrow_write_ix(a, buf, &warn);
+  mizu_arrow_write_ix(a, buf, n, &warn);
   assert(warn.n_int64 == 1);
   blob_check(buf, n);
   free(buf);
@@ -543,7 +552,7 @@ static void test_zero_rows(void) {
   mizu_arrow_warn warn;
   mizu_arrow *a;
   uint8_t *buf = frame_write(&root, NULL, 0, 0, &total, &warn, &a);
-  assert(mizu_arrow_rows(a) == 0);
+  check_arrow_rows(a, 0);
   int64_t aoff, asz, valid[2];
   assert(frame_check(buf, total, &aoff, &asz, valid) == 2);
   assert(valid[0] == 0 && valid[1] == -1);   /* nothing to tally */
@@ -591,7 +600,7 @@ static void test_chunked_and_offsets(void) {
   mizu_arrow_warn warn;
   mizu_arrow *a;
   uint8_t *buf = frame_write(&root, batches, 2, 0, &total, &warn, &a);
-  assert(mizu_arrow_rows(a) == 5);
+  check_arrow_rows(a, 5);
   mizu_mizl_entry e;
   /* x: {10, 20, 30, NA, 50} — the second batch's null is its local slot
      1 (global 3); the tail bitmap rebuilt honouring batch->offset */
@@ -2061,7 +2070,7 @@ static void test_rows_bound(void) {
 
   /* a bare vector has no automatic row.names and crosses past the bound */
   assert(mizu_arrow_open_vector(&a, &root, batches, 1, 0) == MIZU_OK);
-  assert(mizu_arrow_rows(a) == (int64_t) INT32_MAX + 1);
+  check_arrow_rows(a, (int64_t) INT32_MAX + 1);
   mizu_arrow_close(a);
 
   /* the sum across batches is bounded too */
@@ -2077,7 +2086,7 @@ static void test_rows_bound(void) {
   /* the boundary itself opens (the 8 GiB write stays untested here) */
   const ArrowArray *batches3[1] = { &b1 };
   assert(mizu_arrow_open(&a, &root, batches3, 1, 0) == MIZU_OK);
-  assert(mizu_arrow_rows(a) == INT32_MAX);
+  check_arrow_rows(a, INT32_MAX);
   mizu_arrow_close(a);
 }
 
@@ -2761,9 +2770,12 @@ static void test_override_after_size(void) {
   mizu_arrow *a = NULL;
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_OK);
   size_t before = mizu_arrow_size(a);
+  size_t ix_before = mizu_arrow_write_ix(a, NULL, 0, &warn);
   mizu_arrow_tz(a, 0, longtz);
   size_t after = mizu_arrow_size(a);
+  size_t ix_after = mizu_arrow_write_ix(a, NULL, 0, &warn);
   assert(after > before);
+  assert(ix_after > ix_before);
   uint8_t *buf = calloc(1, after);
   mizu_arrow_write(a, buf, &warn);
   mizu_mizl_entry e;
@@ -2771,6 +2783,10 @@ static void test_override_after_size(void) {
   const uint8_t *blob = buf + e.data_offset + e.data_size - e.attrs_size;
   assert(find_span(blob, (size_t) e.attrs_size, longtz, 100) != NULL);
   assert(find_span(blob, (size_t) e.attrs_size, "UTC", 3) == NULL);
+  free(buf);
+  buf = calloc(1, ix_after);
+  assert(mizu_arrow_write_ix(a, buf, ix_after, &warn) == ix_after);
+  assert(find_span(buf, ix_after, longtz, 100) != NULL);
   free(buf);
   mizu_arrow_close(a);
 
@@ -2968,6 +2984,14 @@ static void test_col_info(void) {
   assert(ci.kind == MIZU_ARROW_DICT && ci.str_form == 1);
   mizu_arrow_col_info(a, 1, &ci);
   assert(ci.kind == MIZU_ARROW_TS);
+  mizu_arrow_col zero;
+  memset(&zero, 0, sizeof zero);
+  memset(&ci, 0x5A, sizeof ci);
+  mizu_arrow_col_info(a, -1, &ci);
+  assert(memcmp(&ci, &zero, sizeof ci) == 0);
+  memset(&ci, 0x5A, sizeof ci);
+  mizu_arrow_col_info(a, 2, &ci);
+  assert(memcmp(&ci, &zero, sizeof ci) == 0);
   mizu_arrow_close(a);
 }
 
@@ -3263,6 +3287,49 @@ static void expect_stream_a(uint8_t *e) {
   assert(o == 148);
 }
 
+static void check_ix_frame_capacity(const mizu_arrow *a, size_t n,
+                                    const uint8_t *expected) {
+  assert(n > 0 && n < SIZE_MAX);
+  mizu_arrow_warn warn = { 0, 0, 0 };
+  assert(mizu_arrow_write_ix(a, NULL, SIZE_MAX, &warn) == n);
+  assert(warn.n_range == 0 && warn.n_intmin == 0 && warn.n_int64 == 0);
+  uint8_t *buf = malloc(n + 1);
+  assert(buf != NULL);
+  const size_t short_caps[2] = { 0, n - 1 };
+  for (size_t i = 0; i < 2; i++) {
+    memset(buf, 0xA5, n + 1);
+    assert(mizu_arrow_write_ix(a, buf, short_caps[i], &warn) == SIZE_MAX);
+    for (size_t j = 0; j <= n; j++) assert(buf[j] == 0xA5);
+    assert(warn.n_range == 0 && warn.n_intmin == 0 && warn.n_int64 == 0);
+  }
+  memset(buf, 0xA5, n + 1);
+  assert(mizu_arrow_write_ix(a, buf, n, &warn) == n);
+  assert(memcmp(buf, expected, n) == 0 && buf[n] == 0xA5);
+  free(buf);
+}
+
+static void check_ix_col_capacity(const mizu_arrow *a, int64_t col, size_t n,
+                                  const uint8_t *expected) {
+  assert(n > 0 && n < SIZE_MAX);
+  mizu_arrow_warn warn = { 0, 0, 0 };
+  assert(mizu_arrow_write_ix_col(a, col, NULL, SIZE_MAX, &warn) == n);
+  assert(warn.n_range == 0 && warn.n_intmin == 0 && warn.n_int64 == 0);
+  uint8_t *buf = malloc(n + 1);
+  assert(buf != NULL);
+  const size_t short_caps[2] = { 0, n - 1 };
+  for (size_t i = 0; i < 2; i++) {
+    memset(buf, 0xA5, n + 1);
+    assert(mizu_arrow_write_ix_col(a, col, buf, short_caps[i], &warn) ==
+           SIZE_MAX);
+    for (size_t j = 0; j <= n; j++) assert(buf[j] == 0xA5);
+    assert(warn.n_range == 0 && warn.n_intmin == 0 && warn.n_int64 == 0);
+  }
+  memset(buf, 0xA5, n + 1);
+  assert(mizu_arrow_write_ix_col(a, col, buf, n, &warn) == n);
+  assert(memcmp(buf, expected, n) == 0 && buf[n] == 0xA5);
+  free(buf);
+}
+
 static void test_write_ix(void) {
   /* frame A's arrays (test_frame_a) through the inline writer */
   ArrowSchema cx, cs, root;
@@ -3288,33 +3355,38 @@ static void test_write_ix(void) {
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_OK);
   mizu_arrow_warn warn;
   memset(&warn, 0, sizeof warn);
-  size_t n = mizu_arrow_write_ix(a, NULL, &warn);
+  size_t n = mizu_arrow_write_ix(a, NULL, 0, &warn);
   assert(n == 148);
   /* the size pass touches no counts */
   assert(warn.n_range == 0 && warn.n_intmin == 0 && warn.n_int64 == 0);
   uint8_t *buf = calloc(1, n);
   assert(buf != NULL);
-  assert(mizu_arrow_write_ix(a, buf, &warn) == n);
+  assert(mizu_arrow_write_ix(a, buf, n, &warn) == n);
   uint8_t *exp = calloc(1, n);
   assert(exp != NULL);
   expect_stream_a(exp);
   assert(memcmp(buf, exp, n) == 0);
   blob_check(buf, n);
+  check_ix_frame_capacity(a, n, exp);
   /* the per-column writer: the slices match the frame stream (the root
      dict's 91 bytes follow them) */
   size_t off = 2 + 1 + 9;   /* header, attr, list begin */
   for (int64_t i = 0; i < 2; i++) {
-    size_t cn = mizu_arrow_write_ix_col(a, i, NULL, &warn);
+    size_t cn = mizu_arrow_write_ix_col(a, i, NULL, 0, &warn);
     assert(cn != 0);
     uint8_t *cbuf = calloc(1, cn);
     assert(cbuf != NULL);
-    assert(mizu_arrow_write_ix_col(a, i, cbuf, &warn) == cn);
+    assert(mizu_arrow_write_ix_col(a, i, cbuf, cn, &warn) == cn);
     assert(memcmp(cbuf, buf + off, cn) == 0);
+    check_ix_col_capacity(a, i, cn, buf + off);
     free(cbuf);
     off += cn;
   }
   assert(off == n - 91);
-  assert(mizu_arrow_write_ix_col(a, 2, NULL, &warn) == 0);
+  assert(mizu_arrow_write_ix_col(a, 2, NULL, 0, &warn) == 0);
+  uint8_t untouched = 0xA5;
+  assert(mizu_arrow_write_ix_col(a, 2, &untouched, 0, &warn) == 0);
+  assert(untouched == 0xA5);
   free(exp);
   free(buf);
   mizu_arrow_close(a);
@@ -3382,18 +3454,20 @@ static void test_write_ix_kinds(void) {
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_OK);
   mizu_arrow_warn warn;
   memset(&warn, 0, sizeof warn);
-  size_t n = mizu_arrow_write_ix(a, NULL, &warn);
+  size_t n = mizu_arrow_write_ix(a, NULL, 0, &warn);
   uint8_t *buf = calloc(1, n);
   assert(buf != NULL);
-  assert(mizu_arrow_write_ix(a, buf, &warn) == n);
+  assert(mizu_arrow_write_ix(a, buf, n, &warn) == n);
   assert(warn.n_range == 1 && warn.n_intmin == 0 && warn.n_int64 == 0);
   blob_check(buf, n);
+  check_ix_frame_capacity(a, n, buf);
 
   size_t off = 2 + 1 + 9;
   size_t csz[7];
   for (int64_t i = 0; i < 7; i++) {
-    csz[i] = mizu_arrow_write_ix_col(a, i, NULL, &warn);
+    csz[i] = mizu_arrow_write_ix_col(a, i, NULL, 0, &warn);
     assert(csz[i] != 0);
+    check_ix_col_capacity(a, i, csz[i], buf + off);
     off += csz[i];
   }
   assert(off < n);
@@ -3469,10 +3543,10 @@ static void test_write_ix_kinds(void) {
   b2.n_children = 1;
   const ArrowArray *batches2[1] = { &b2 };
   assert(mizu_arrow_open(&a, &r2, batches2, 1, 0) == MIZU_OK);
-  n = mizu_arrow_write_ix(a, NULL, &warn);
+  n = mizu_arrow_write_ix(a, NULL, 0, &warn);
   buf = calloc(1, n);
   assert(buf != NULL);
-  assert(mizu_arrow_write_ix(a, buf, &warn) == n);
+  assert(mizu_arrow_write_ix(a, buf, n, &warn) == n);
   blob_check(buf, n);
   /* the scalar str tag ahead of the one name's length */
   const uint8_t *nm = (const uint8_t *) find_span(buf, n, "\x04\x01\x00\x00\x00" "s", 6);
@@ -3486,11 +3560,12 @@ static void test_write_ix_kinds(void) {
   mk_schema(&ci0, "i", "x", NULL, 0, NULL, 0);
   mk_schema(&r0, "+s", NULL, kids0, 1, NULL, 0);
   assert(mizu_arrow_open(&a, &r0, NULL, 0, 0) == MIZU_OK);
-  n = mizu_arrow_write_ix(a, NULL, &warn);
+  n = mizu_arrow_write_ix(a, NULL, 0, &warn);
   buf = calloc(1, n);
   assert(buf != NULL);
-  assert(mizu_arrow_write_ix(a, buf, &warn) == n);
+  assert(mizu_arrow_write_ix(a, buf, n, &warn) == n);
   blob_check(buf, n);
+  check_ix_frame_capacity(a, n, buf);
   free(buf);
   mizu_arrow_close(a);
 }

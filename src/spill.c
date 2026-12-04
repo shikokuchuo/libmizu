@@ -178,6 +178,7 @@ static mizu_shm *spill_fl_pop(mizu_spill_fl *fl, size_t n) {
 mizu_shm *mizu_spill_region_get(mizu_spill_fl *fl, size_t n) {
   mizu_shm *shm = NULL;
   if (fl != NULL) {
+    MIZU_ASSERT(fl->staging == NULL);
     if (fl->staging != NULL) {
       /* one checkout per stage (the retain services key on it): a second
          get within a stage is a binding bug, and the standing region
@@ -218,15 +219,27 @@ mizu_status mizu_stage_spill_get(mizu_handle *h, size_t n, mizu_shm **out) {
   return MIZU_OK;
 }
 
-/* A mismatch is a binding bug: ignored, so the region stays uncommitted
-   and rolls back at the next verb instead of corrupting a table slot. */
+/* A mismatch or repeated retain is a binding bug: ignored in release, so
+   the checkout rolls back instead of corrupting a table slot or loan. */
 void mizu_stage_retain(mizu_handle *h, mizu_shm *region) {
-  if (region != h->fl.staging) return;
+  MIZU_ASSERT(region == h->fl.staging);
+  MIZU_ASSERT(h->fl.staging_kind == MIZU_KEEP_FREE ||
+              h->fl.staging_kind == MIZU_KEEP_PIN);
+  if (region != h->fl.staging ||
+      (h->fl.staging_kind != MIZU_KEEP_FREE &&
+       h->fl.staging_kind != MIZU_KEEP_PIN))
+    return;
   h->fl.staging_kind = MIZU_KEEP_SPILL;
 }
 
 void mizu_stage_retain_zc(mizu_handle *h, mizu_shm *region) {
-  if (region != h->fl.staging) return;
+  MIZU_ASSERT(region == h->fl.staging);
+  MIZU_ASSERT(h->fl.staging_kind == MIZU_KEEP_FREE ||
+              h->fl.staging_kind == MIZU_KEEP_PIN);
+  if (region != h->fl.staging ||
+      (h->fl.staging_kind != MIZU_KEEP_FREE &&
+       h->fl.staging_kind != MIZU_KEEP_PIN))
+    return;
   /* The producer loan: the refcount field's only initialization and its
      own reference — a recycled region carries a stale count and flags. */
   atomic_store_explicit(mizu_zc_rc(region->addr), 1, memory_order_relaxed);
@@ -272,6 +285,7 @@ void mizu_stage_rollback(mizu_handle *h) {
 
 void mizu_keeper_commit(mizu_handle *h, mizu_keeper *tab, uint32_t at) {
   mizu_spill_fl *fl = &h->fl;
+  MIZU_ASSERT(tab[at].kind == MIZU_KEEP_FREE);
   tab[at].region = fl->staging;
   tab[at].pin = fl->staging_pin;
   tab[at].key = -1;
@@ -432,6 +446,15 @@ mizu_shm *mizu_read_region(mizu_read_ctx *ctx, const uint8_t *name,
 
 // ZC producer-loan release and the lent-region ledger -----------------------------
 
+#ifdef MIZU_DEBUG
+static int spill_lent_check(const mizu_spill_fl *fl) {
+  size_t total = 0;
+  for (uint32_t i = 0; i < fl->led_n; i++) total += fl->led_regions[i]->size;
+  for (uint32_t i = 0; i < fl->dropped_n; i++) total += fl->dropped[i]->size;
+  return total == fl->lent_bytes;
+}
+#endif
+
 /* A ledger-overflow drop: the region's lent views may still be re-sent by
    reference (a REF in flight resolves by name), so the name must outlive
    any possible resolve. The mapping closes here; the unlink is deferred
@@ -444,6 +467,7 @@ static void mizu_overflow_drop(mizu_spill_fl *fl, mizu_shm *shm) {
     mizu_shm **next = realloc(fl->dropped, cap * sizeof(*next));
     if (next == NULL) {
       mizu_region_destroy(shm);
+      MIZU_ASSERT(spill_lent_check(fl));
       return;
     }
     fl->dropped = next;
@@ -456,6 +480,7 @@ static void mizu_overflow_drop(mizu_spill_fl *fl, mizu_shm *shm) {
   fl->lent_bytes += shm->size;
   mizu_shm_close_stack(shm, 0);   /* keep name + pid; drop only the mapping */
   fl->dropped[fl->dropped_n++] = shm;
+  MIZU_ASSERT(spill_lent_check(fl));
 }
 
 /* A count already at 0 means a consumer over-released (a stale or buggy
@@ -468,10 +493,12 @@ void mizu_zc_release(mizu_spill_fl *fl, mizu_shm *shm, int32_t key,
     atomic_fetch_sub_explicit(mizu_zc_rc(shm->addr), 1, memory_order_acq_rel);
   if (prev == 0) {
     mizu_region_destroy(shm);
+    MIZU_ASSERT(spill_lent_check(fl));
     return;
   }
   if (prev == 1) {
     mizu_spill_fl_insert(fl, shm);
+    MIZU_ASSERT(spill_lent_check(fl));
     return;
   }
   if (fl->led_n >= MIZU_LEDGER_MAX) {
@@ -483,6 +510,7 @@ void mizu_zc_release(mizu_spill_fl *fl, mizu_shm *shm, int32_t key,
   fl->led_key[fl->led_n] = key;
   fl->led_pid[fl->led_n] = pid;
   fl->led_n++;
+  MIZU_ASSERT(spill_lent_check(fl));
 }
 
 /* Runs before the reclaim's insert/destroy: those can free the region
@@ -499,6 +527,7 @@ static void mizu_ledger_drop(mizu_spill_fl *fl, uint32_t i) {
   fl->led_regions[fl->led_n] = NULL;
   fl->led_key[i] = fl->led_key[fl->led_n];
   fl->led_pid[i] = fl->led_pid[fl->led_n];
+  MIZU_ASSERT(spill_lent_check(fl));
 }
 
 void mizu_ledger_sweep(mizu_spill_fl *fl, uint32_t quota) {

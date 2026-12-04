@@ -12,6 +12,7 @@
 #ifndef _WIN32
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/types.h>
@@ -43,6 +44,52 @@ static void recv_bytes(mizu_channel *c, const void *expect, size_t len) {
 // A modal binding wrapping the bytes stager: pin every send, or fail ----
 
 static mizu_binding bytesb;
+
+#if defined(MIZU_DEBUG) && !defined(_WIN32)
+static void test_owning_abandon_assert(void) {
+  int ready[2];
+  assert(pipe(ready) == 0);
+  pid_t pid = fork();
+  assert(pid >= 0);
+  if (pid == 0) {
+    close(ready[0]);
+    mizu_channel_opts opts;
+    mizu_channel_opts_init(&opts);
+    opts.capacity = 8;
+    opts.slot_size = 256;
+    mizu_channel *own = NULL;
+    if (mizu_channel_create(&own, &opts, &bytesb) != MIZU_OK) _exit(2);
+    char token[64];
+    if (mizu_channel_token(own, token, sizeof token) != MIZU_OK) _exit(3);
+    if (write(ready[1], token, sizeof token) != sizeof token) _exit(4);
+    mizu_channel_abandon(own);
+    _exit(0);
+  }
+  close(ready[1]);
+  char token[64];
+  assert(read(ready[0], token, sizeof token) == sizeof token);
+  close(ready[0]);
+  int status;
+  assert(waitpid(pid, &status, 0) == pid);
+  assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+  char name[64];
+  int n = snprintf(name, sizeof name, MIZU_PREFIX_LITERAL "%s", token);
+  assert(n > 0 && (size_t) n < sizeof name);
+  mizu_shm *orphan = mizu_shm_open_rw_heap(name, 0);
+  assert(orphan != NULL);
+  mizu_shm_close(orphan, 1);
+  const char *dir = mizu_live_dir();
+  assert(dir != NULL);
+  const char *suffixes[] = { ".live.host", ".live.peer" };
+  for (size_t i = 0; i < sizeof suffixes / sizeof *suffixes; i++) {
+    char path[MIZU_PATH_BUF];
+    n = snprintf(path, sizeof path, "%s/mizu_%s%s", dir, token, suffixes[i]);
+    assert(n > 0 && (size_t) n < sizeof path);
+    assert(unlink(path) == 0);
+  }
+}
+#endif
+
 static int pin_token;
 static int drops;
 static int stage_mode;               /* 0 = bytes+pin, 1 = fail, 2 = spill+fail */
@@ -1364,6 +1411,17 @@ int main(int argc, char **argv) {
     int wst;
     assert(waitpid(pid, &wst, 0) == pid);
     assert(WIFEXITED(wst) && WEXITSTATUS(wst) == 0);
+#ifdef MIZU_DEBUG
+    pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+      mizu_channel_destroy(host);
+      _exit(0);
+    }
+    assert(waitpid(pid, &wst, 0) == pid);
+    assert(WIFSIGNALED(wst) && WTERMSIG(wst) == SIGABRT);
+    test_owning_abandon_assert();
+#endif
     send_bytes(host, "alive", 5);
     recv_bytes(peer, "alive", 5);
     mizu_channel_destroy(host);

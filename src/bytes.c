@@ -15,34 +15,11 @@ static int mizu_bytes_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
     hdr->aux = 0;
     return 0;
   }
-  if (n <= (size_t) inline_max) {
-    memcpy(payload, b->data, n);
-    hdr->kind = MIZU_KIND_INLINE;
-    hdr->len = (uint32_t) n;
+  void *dst = mizu_stage_bytes(h, n, hdr, payload, inline_max);
+  if (dst == NULL) return 1;
+  memcpy(dst, b->data, n);
+  if (hdr->kind == MIZU_KIND_INLINE)
     hdr->aux = MIZU_AUX_F_KEEPERLESS;   /* bare bytes pin nothing */
-    return 0;
-  }
-  if (n > SIZE_MAX - 64) return 1;   /* MIZU_ALIGN64 would wrap */
-  uint64_t off;
-  unsigned char *chunk = mizu_stage_arena_alloc(h, MIZU_ALIGN64(n), &off);
-  if (chunk != NULL) {
-    memcpy(chunk, b->data, n);
-    hdr->kind = MIZU_KIND_ARENA;
-    hdr->len = 0;
-    hdr->aux = off;
-    uint64_t n64 = (uint64_t) n;
-    memcpy(payload, &n64, sizeof(n64));
-    return 0;
-  }
-  mizu_stage_reap(h);
-  mizu_shm *shm;
-  if (mizu_stage_spill_get(h, n, &shm) != MIZU_OK) return 1;
-  memcpy(shm->addr, b->data, n);
-  hdr->kind = MIZU_KIND_SHM_RAW;
-  hdr->len = (uint32_t) shm->name_len;
-  hdr->aux = (uint64_t) n;   /* exact length: a recycled region carries slack */
-  memcpy(payload, shm->name, shm->name_len);
-  mizu_stage_retain(h, shm);
   return 0;
 }
 
