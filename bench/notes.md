@@ -332,3 +332,19 @@ binding. Every paired difference sits within its spread. No best-known update.
 | `pool_tiny_shm_raw` | 0.7917 us | 0.7917 us | -0.0417 (0.0521) us | 0.950 |
 
 Status: all five focused transport rows completed; no repeatable slowdown.
+
+## 2026-12-04 — Memoized Arrow inline sizes (7ee2881 + working tree)
+
+A/B isolation: `7ee2881` against the current working tree. Apple M4 Pro,
+Apple clang 21, `-O2` without LTO, freshly built identical release arms with
+no debug or test hooks. Twenty alternating AB/BA pairs, two warmups per arm.
+Each measurement sizes and writes 1024 fresh 8192-row UTF-8 frames once.
+Per-column size memoization removes the repeated string walk; the bounded
+writing pass and short-capacity failure atomicity are unchanged.
+
+| row | baseline median | candidate median | paired difference median (IQR) | paired ratio median |
+|---|---:|---:|---:|---:|
+| `arrow_write_ix_string_8192` | 43.9945 ms | 33.4451 ms | -10.3542 (1.0510) ms | 0.764 |
+
+Status: unit + ext + release + fuzz + amalgamation green; clang-tidy has no
+new findings in the changed code. Windows was not run locally.

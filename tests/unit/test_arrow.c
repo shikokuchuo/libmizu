@@ -2770,9 +2770,12 @@ static void test_override_after_size(void) {
   mizu_arrow *a = NULL;
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_OK);
   size_t before = mizu_arrow_size(a);
+  size_t ix_before = mizu_arrow_write_ix(a, NULL, 0, &warn);
   mizu_arrow_tz(a, 0, longtz);
   size_t after = mizu_arrow_size(a);
+  size_t ix_after = mizu_arrow_write_ix(a, NULL, 0, &warn);
   assert(after > before);
+  assert(ix_after > ix_before);
   uint8_t *buf = calloc(1, after);
   mizu_arrow_write(a, buf, &warn);
   mizu_mizl_entry e;
@@ -2780,6 +2783,10 @@ static void test_override_after_size(void) {
   const uint8_t *blob = buf + e.data_offset + e.data_size - e.attrs_size;
   assert(find_span(blob, (size_t) e.attrs_size, longtz, 100) != NULL);
   assert(find_span(blob, (size_t) e.attrs_size, "UTC", 3) == NULL);
+  free(buf);
+  buf = calloc(1, ix_after);
+  assert(mizu_arrow_write_ix(a, buf, ix_after, &warn) == ix_after);
+  assert(find_span(buf, ix_after, longtz, 100) != NULL);
   free(buf);
   mizu_arrow_close(a);
 

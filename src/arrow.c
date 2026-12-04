@@ -777,6 +777,7 @@ typedef struct {
   int64_t blob;      /* the leaf attrs blob size (0 for plain columns) */
   int64_t nulls;     /* Arrow nulls across the column's batches */
   const char *tz;    /* TS: the tzone the leaf blob writes */
+  size_t ix_size;    /* memoized 'I' value size; zero means not yet sized */
 } arrow_scol;
 
 #define ARROW_REMOTE_SUFFIX_MAX (sizeof "[2147483648]" + 1)
@@ -2158,11 +2159,18 @@ static size_t arrow_ix_col_write(const mizu_arrow *a, int64_t col,
   return arrow_ixe_done(&e);
 }
 
+static size_t arrow_ix_col_size(const mizu_arrow *a, int64_t col) {
+  arrow_scol *sc = &a->scols[col];
+  if (sc->ix_size == 0)
+    sc->ix_size = arrow_ix_col_write(a, col, NULL, 0, NULL);
+  return sc->ix_size;
+}
+
 size_t mizu_arrow_write_ix_col(const mizu_arrow *a, int64_t col,
                                uint8_t *dst, size_t cap,
                                mizu_arrow_warn *warn) {
   if (col < 0 || col >= a->ncols) return 0;
-  const size_t n = arrow_ix_col_write(a, col, NULL, 0, warn);
+  const size_t n = arrow_ix_col_size(a, col);
   if (dst == NULL) return n;
   if (n == SIZE_MAX || n > cap) return SIZE_MAX;
   const size_t wrote = arrow_ix_col_write(a, col, dst, cap, warn);
@@ -2195,9 +2203,22 @@ static size_t arrow_ix_frame(const mizu_arrow *a, uint8_t *dst, size_t cap,
   return arrow_ixe_done(&e);
 }
 
+static size_t arrow_ix_frame_size(const mizu_arrow *a) {
+  size_t n = mizu_ix_put_header(NULL);
+  n = arrow_ixe_size_add(n, mizu_ix_put_attr(NULL));
+  n = arrow_ixe_size_add(
+    n, mizu_ix_put_list_begin(NULL, (uint64_t) a->ncols));
+  for (int64_t i = 0; i < a->ncols && n != SIZE_MAX; i++)
+    n = arrow_ixe_size_add(n, arrow_ix_col_size(a, i));
+  if (n != SIZE_MAX)
+    n = arrow_ixe_size_add(
+      n, arrow_frame_dict(NULL, a->schema, a->ncols, a->rows));
+  return n;
+}
+
 size_t mizu_arrow_write_ix(const mizu_arrow *a, uint8_t *dst, size_t cap,
                            mizu_arrow_warn *warn) {
-  const size_t n = arrow_ix_frame(a, NULL, 0, warn);
+  const size_t n = arrow_ix_frame_size(a);
   if (dst == NULL) return n;
   if (n == SIZE_MAX || n > cap) return SIZE_MAX;
   const size_t wrote = arrow_ix_frame(a, dst, cap, warn);
@@ -2241,6 +2262,7 @@ void mizu_arrow_root_blob(mizu_arrow *a, const void *blob, size_t len) {
 void mizu_arrow_tz(mizu_arrow *a, int64_t col, const char *tz) {
   if (col < 0 || col >= a->ncols) return;
   a->cols[col].tz_o = tz;
+  a->scols[col].ix_size = 0;
   a->sized = 0;
 }
 
