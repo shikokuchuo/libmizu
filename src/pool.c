@@ -1941,8 +1941,7 @@ static mizu_status pool_alloc_rs(mizu_pool *p, mizu_keeper *keepers,
    worker's two halves are one thread by construction (exec reenters
    collect), so the flag is inert there. */
 static int pool_split_waiter(const mizu_pool *p) {
-  return p->role != MIZU_ROLE_WORKER &&
-    (p->h.binding.flags & MIZU_BINDING_SPLIT_WAITER) != 0;
+  return p->rv.split_waiter;
 }
 
 static int pool_rel_alloc(mizu_pool *p, uint32_t n) {
@@ -2048,11 +2047,12 @@ static void pool_deferred_drain(mizu_pool *p) {
   pool_force_drain(p);
 }
 
-/* The handle carries the sequence about to be installed at commit, so
-   until the bump it is simply stale. */
-static void pool_mint_task(mizu_pool *p, uint32_t rs_index, mizu_task *out) {
+/* Mint after staging and the trace so the commit uses the latest
+   pre-publication incarnation. */
+static uint64_t pool_mint_task(mizu_pool *p, uint32_t rs_index, mizu_task *out) {
   uint64_t seq = mizu_rs_seq(rs_load(pool_rs(p, rs_index))) + 1;
   *out = mizu_task_make(seq, rs_index);
+  return seq;
 }
 
 /* The id the next commit mints: the submit trace reads it ahead of the
@@ -2069,19 +2069,16 @@ static uint64_t pool_next_task_id(const mizu_pool *p) {
 static void pool_commit_entry(mizu_pool *p, mizu_keeper *keepers,
                               uint32_t local, mizu_rs_hdr *rs,
                               mizu_entry_hdr *eh, uint32_t rs_index,
-                              uint16_t flags) {
+                              uint64_t seq, uint16_t flags) {
   mizu_keeper_commit(&p->h, keepers, local);
   p->rs_cursor = local + 1;
   atomic_store_explicit(&rs->waiter_slot, -1, memory_order_relaxed);
-  uint64_t cur = atomic_load_explicit(&rs->state, memory_order_relaxed);
-  MIZU_ASSERT(mizu_rs_st(cur) == MIZU_RS_FREE);
-  atomic_store_explicit(&rs->state,
-                        mizu_rs_pack(mizu_rs_seq(cur) + 1, -1,
-                                     MIZU_RS_PENDING),
+  MIZU_ASSERT(mizu_rs_st(rs_load(rs)) == MIZU_RS_FREE);
+  atomic_store_explicit(&rs->state, mizu_rs_pack(seq, -1, MIZU_RS_PENDING),
                         memory_order_release);
   eh->task_id = pool_next_task_id(p);
   p->task_counter++;
-  eh->rs_seq = mizu_rs_seq(rs_load(rs));
+  eh->rs_seq = seq;
   eh->rs_index = rs_index;
   eh->submitter_slot = (uint16_t) p->sub_slot;
   eh->flags = flags;   /* assign, never OR: ring and deque slots are reused */
@@ -2131,8 +2128,8 @@ static mizu_status pool_submit_nested(mizu_pool *p, void *task_obj,
   pool_count_spill(p, (uint32_t) p->sub_slot, &eh->ph);
   pool_trace_emit(p, MIZU_TRACE_SUBMIT, pool_next_task_id(p));   /* ahead
       of the commit, as pool_submit1's */
-  pool_mint_task(p, rs_index, out);
-  pool_commit_entry(p, keepers, local, rs, eh, rs_index, flags);
+  const uint64_t seq = pool_mint_task(p, rs_index, out);
+  pool_commit_entry(p, keepers, local, rs, eh, rs_index, seq, flags);
   if (!inline_exec) {
     atomic_store_explicit(&w->deque_bottom, b + 1, memory_order_release);
     if (b <= t) pool_unpark_one_worker(p);   /* empty -> non-empty */
@@ -2178,8 +2175,8 @@ static mizu_status pool_submit1(mizu_pool *p, mizu_keeper *keepers,
      commit would strand a committed task whose handle never reached the
      binding. The id is the one pool_commit_entry mints below. */
   pool_trace_emit(p, MIZU_TRACE_SUBMIT, pool_next_task_id(p));
-  pool_mint_task(p, rs_index, out);
-  pool_commit_entry(p, keepers, local, rs, eh, rs_index, flags);
+  const uint64_t seq = pool_mint_task(p, rs_index, out);
+  pool_commit_entry(p, keepers, local, rs, eh, rs_index, seq, flags);
   p->inj_ltail++;
   return MIZU_OK;
 }

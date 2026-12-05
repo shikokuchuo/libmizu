@@ -1493,6 +1493,21 @@ static void arrow_write_str(uint8_t *block, mizu_arrow *a, int col,
   int64_t done = 0, run = 0;
   offs[0] = 0;
   if (!has_nulls && pc->str_form != 3) {
+    if (a->nb == 1 && pc->str_form == 2) {
+      const ArrowArray *ba = a->batches[0]->children[col];
+      if (ba->length > 0 && ba->offset == 0 &&
+          (uint64_t) ba->length <= (uint64_t) (SIZE_MAX / 8 - 1)) {
+        int64_t first;
+        memcpy(&first, ba->buffers[1], 8);
+        if (first == 0) {
+          /* Open-time validation proves the spans; this batch already has
+             the destination's offset width and origin. */
+          memcpy(offs, ba->buffers[1], 8 * ((size_t) ba->length + 1));
+          memcpy(data, ba->buffers[2], (size_t) pc->str_bytes);
+          return;
+        }
+      }
+    }
     for (size_t b = 0; b < a->nb; b++) {
       const ArrowArray *ba = a->batches[b]->children[col];
       if (ba->length == 0) continue;
@@ -2245,10 +2260,20 @@ static size_t arrow_ix_col_write(const mizu_arrow *a, int64_t col,
   return arrow_ixe_done(&e);
 }
 
+static size_t arrow_ix_str_size(const mizu_arrow *a, const arrow_pcol *pc) {
+  if (pc->str_bytes < 0) return SIZE_MAX;
+  size_t n = arrow_body_bytes(a->rows, 4);
+  n = arrow_ixe_size_add(n, MIZU_IX_TAG8_SIZE);
+  return arrow_ixe_size_add(n, (size_t) pc->str_bytes);
+}
+
 static size_t arrow_ix_col_size(const mizu_arrow *a, int64_t col) {
   arrow_scol *sc = &a->scols[col];
-  if (sc->ix_size == 0)
-    sc->ix_size = arrow_ix_col_write(a, col, NULL, 0, NULL);
+  if (sc->ix_size == 0) {
+    const arrow_pcol *pc = &a->cols[col];
+    sc->ix_size = pc->kind == MIZU_ARROW_STR && pc->str_walked ?
+      arrow_ix_str_size(a, pc) : arrow_ix_col_write(a, col, NULL, 0, NULL);
+  }
   return sc->ix_size;
 }
 

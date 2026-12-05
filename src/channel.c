@@ -264,6 +264,14 @@ static void chan_notify_signal(mizu_channel *c) {
   c->stat_notify_sends++;
 }
 
+/* After the close publication, this seq-cst precheck pairs with the arm's
+   announce/fence: either close sees the arm or its recheck sees close. */
+static void chan_notify_close(mizu_channel *c) {
+  if ((atomic_load_explicit(c->peer_parked, memory_order_seq_cst) &
+       MIZU_WAIT_NOTIFY) != 0)
+    chan_notify_signal(c);
+}
+
 // Peer-death ----------------------------------------------------------------------
 
 /* The listener's flag is only ever a wake trigger; this fd-scoped probe is
@@ -1396,7 +1404,7 @@ mizu_status mizu_channel_close_signal(mizu_channel *c) {
   atomic_fetch_or_explicit(c->closedw, chan_closed_bit(c),
                            memory_order_seq_cst);
   mizu_unpark(&c->peer_pk);
-  chan_notify_signal(c);   /* an armed consumer's drain must surface CLOSED */
+  chan_notify_close(c);   /* an armed consumer's drain must surface CLOSED */
   return MIZU_OK;
 }
 
@@ -1409,7 +1417,7 @@ mizu_status mizu_channel_close(mizu_channel *c, double timeout_ms) {
   chan_flush(c);
   atomic_fetch_or_explicit(c->closedw, own, memory_order_seq_cst);
   mizu_unpark(&c->peer_pk);
-  chan_notify_signal(c);
+  chan_notify_close(c);
 
   /* rendezvous: the other side's bit, or its death confirmed */
   double deadline = mizu_deadline(timeout_ms);
@@ -1548,7 +1556,7 @@ void mizu_channel_destroy(mizu_channel *c) {
                                memory_order_seq_cst);
       if (c->pk_ok) {
         mizu_unpark(&c->peer_pk);
-        chan_notify_signal(c);
+        chan_notify_close(c);
       }
       /* the close protocol's rendezvous, payload half: a live peer reads
          the in-flight tail before either side's teardown unlinks its
