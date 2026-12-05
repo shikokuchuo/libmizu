@@ -834,9 +834,7 @@ struct mizu_arrow {
   size_t root_blob_len;
   int any_str;
   int sized;
-#ifdef MIZU_DEBUG
   int validated;
-#endif
   size_t attrs_off;
   size_t root_size;      /* the root blob's byte count */
   size_t total;
@@ -2052,9 +2050,7 @@ static mizu_status arrow_open(mizu_arrow **out, const ArrowSchema *schema,
         arrow_size_str(a, i) < 0)
       goto fail;
   }
-#ifdef MIZU_DEBUG
   a->validated = !lazy;
-#endif
   *out = a;
   return MIZU_OK;
 fail:
@@ -2075,6 +2071,7 @@ mizu_status mizu_arrow_open_lazy(mizu_arrow **out, const ArrowSchema *schema,
 }
 
 mizu_status mizu_arrow_validate(mizu_arrow *a) {
+  if (a->validated) return MIZU_OK;
   for (int i = 0; i < a->ncols; i++) {
     const arrow_pcol *pc = &a->cols[i];
     if (pc->kind != MIZU_ARROW_STR || pc->str_walked || a->remotes[i].used)
@@ -2082,9 +2079,7 @@ mizu_status mizu_arrow_validate(mizu_arrow *a) {
     if (arrow_size_str(a, i) < 0) return MIZU_ERR;
     a->sized = 0;
   }
-#ifdef MIZU_DEBUG
   a->validated = 1;
-#endif
   return MIZU_OK;
 }
 

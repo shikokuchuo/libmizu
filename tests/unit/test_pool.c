@@ -28,7 +28,8 @@ static int exec_mode = 0;  /* 0 echo, 1 strand (no publish), 2 infra fail,
                               7 publish stage fail, 8 ERR past the inline
                               budget, 9 ERR tiered stage fail,
                               10 ERR empty envelope, 11 nested help then
-                              abandon */
+                              abandon, 12 publish-return echo,
+                              13 ERR inline publish-return */
 static int err_read = 0;   /* read_fn returns the ERR envelope's bytes */
 static int fail_read = 0;  /* read_fn fails the "rf" payload (no CONSUME) */
 static int stage_fail = 0; /* the modal stage wrapper fails every stage */
@@ -170,6 +171,26 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
     assert(((mizu_bytes *) obj)->len == 6);
     mizu_bytes_free(obj);
     longjmp(abandon_jmp, 1);
+  }
+  case 12: {
+    const uint8_t *bytes = NULL;
+    size_t n = 0;
+    task_bytes(ctx, hdr, payload, limit, &bytes, &n);
+    mizu_bytes b = { (void *) bytes, n };
+    int rc = mizu_result_publish(sink, &b);
+    if (rc < 0) return 1;
+    assert(rc == 1);
+    exec_calls++;
+    return 0;
+  }
+  case 13: {
+    static const char msg[] = "boom";
+    assert(sizeof(msg) <= sink->inline_max);
+    memcpy(sink->payload, msg, sizeof(msg));
+    int rc = mizu_result_publish_err(sink, NULL, (uint32_t) sizeof(msg));
+    if (rc < 0) return 1;
+    assert(rc == 1);
+    return 0;
   }
   default:
     break;
@@ -2720,6 +2741,53 @@ static void test_rk_reuse(void) {
   puts("ok rk_reuse");
 }
 
+/* Keeperless results never reserve the keeper-drop tables; a retained
+   result still reports its reservation failure as infrastructure. */
+static void test_rk_keeperless(void) {
+  pool_pair(1, 1, 8, 64, 64, 64, 512);
+
+  exec_mode = 12;
+  mizu_task t = submit_bytes(ctrl, "ok", 2);
+  assert(mizu_pool_rk_test_fail_set(1) == 0);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  assert(mizu_pool_rk_test_fail_set(0) == 1);
+  collect_bytes(ctrl, &t, "ok", 2);
+
+  exec_mode = 13;
+  t = submit_bytes(ctrl, "x", 1);
+  assert(mizu_pool_rk_test_fail_set(1) == 0);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  assert(mizu_pool_rk_test_fail_set(0) == 1);
+  err_read = 1;
+  collect_bytes(ctrl, &t, "boom", 5);
+  err_read = 0;
+  exec_mode = 0;
+  pool_end();
+
+  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  size_t n = 100 * 1024;
+  unsigned char *big = malloc(n);
+  assert(big != NULL);
+  for (size_t i = 0; i < n; i++) big[i] = (unsigned char) (i * 29u);
+  exec_mode = 12;
+  t = submit_bytes(ctrl, big, n);
+  assert(mizu_pool_rk_test_fail_set(1) == 0);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_SHUTDOWN);
+  assert(mizu_pool_rk_test_fail_set(0) == 0);
+  exec_mode = 0;
+  assert(mizu_pool_leave(wk) == MIZU_OK);
+  void *obj = NULL;
+  assert(mizu_pool_collect(ctrl, &t, &obj, 1000) == MIZU_ERR);
+  assert(strcmp(mizu_pool_error(ctrl),
+                "worker died while executing this task") == 0);
+  free(big);
+  mizu_pool_destroy(wk);
+  wk = NULL;
+  mizu_pool_destroy(ctrl);
+  ctrl = NULL;
+  puts("ok rk_keeperless");
+}
+
 #if !defined(_WIN32)
 /* Cross-thread waits: the full-ring space wait unparked by the claim's
    backpressure wake, by the stop broadcast; a parked collect unparked
@@ -4999,6 +5067,7 @@ int main(void) {
   test_map_caps_errors();
   test_batch_nested();
   test_rk_reuse();
+  test_rk_keeperless();
   test_batch_more();
   test_fairness();
   test_rk_follow();
