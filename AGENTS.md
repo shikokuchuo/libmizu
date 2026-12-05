@@ -176,6 +176,12 @@ RngStreams, doxygen-awesome-css).
   stay absolute GitHub URLs.
   `tools/doxygen/` vendors the doxygen-awesome-css theme.
 - `dev/` — scratch copies of headers.
+- Vendoring anchors for mori (R): its `tools/vendor.sh` carves
+  `include/mizu.h`, `include/mizu_ext.h`, `src/internal.h` and `src/api.c` on
+  the section banner comments plus paired `/* mori-vendor: carve|strip
+  begin|end <key> */` markers, and strips `src/shm.c`'s public heap API at
+  its marker pair — all load-bearing: don't reword banners; keep the markers
+  paired and attached to their code.
 
 ## Build and test
 

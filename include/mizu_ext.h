@@ -1498,6 +1498,7 @@ MIZU_EXT_INLINE int mizu_ext_mizl_check_impl(const void *base, size_t size,
   return 0;
 }
 
+/* mori-vendor: carve begin mizl-elem-impl */
 MIZU_EXT_INLINE int mizu_ext_mizl_elem_impl(const void *base, size_t size,
                                            int64_t i,
                                            mizu_mizl_entry *elem) {
@@ -1545,7 +1546,9 @@ MIZU_EXT_INLINE int mizu_ext_mizl_elem_impl(const void *base, size_t size,
   elem->valid[1] = lcount;
   return 0;
 }
+/* mori-vendor: carve end mizl-elem-impl */
 
+/* mori-vendor: carve begin na-build-impl */
 MIZU_EXT_INLINE uint64_t mizu_ext_na_build_impl(int type, uint8_t *bitmap,
                                                const void *src, uint64_t n,
                                                uint64_t bit_off) {
@@ -1561,6 +1564,7 @@ MIZU_EXT_INLINE uint64_t mizu_ext_na_build_impl(int type, uint8_t *bitmap,
   }
   return nulls;
 }
+/* mori-vendor: carve end na-build-impl */
 
 MIZU_EXT_INLINE uint64_t mizu_ext_na_apply_impl(int type, void *dst,
                                                const void *src,

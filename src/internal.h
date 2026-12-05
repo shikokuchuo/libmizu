@@ -76,6 +76,7 @@ static inline MIZU_MAYBE_UNUSED int mizu_pow2_u64(uint64_t v) {
   return v != 0 && (v & (v - 1)) == 0;
 }
 
+/* mori-vendor: carve begin region-internals */
 // Region layer internals ---------------------------------------------------------
 
 /* macOS registry dir: "<dir>/mizu". The liveness dir env override: */
@@ -159,6 +160,7 @@ void mizu_shm_host_release(mizu_shm *shm);
    releases the name / creator handle, keeping the mapping (the death
    watch and parkers reference it until the handle's release). */
 void mizu_region_unlink(mizu_shm *shm);
+/* mori-vendor: carve end region-internals */
 
 // Errors ---------------------------------------------------------------------------
 

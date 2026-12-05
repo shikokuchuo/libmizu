@@ -35,6 +35,7 @@ void mizu_pool_opts_init(mizu_pool_opts *opts) {
   opts->slot_size = 512;
 }
 
+/* mori-vendor: carve begin elt-size */
 size_t mizu_type_elt_size(int type) {
   switch (type) {
   case MIZU_TYPE_REAL: return sizeof(double);
@@ -46,3 +47,4 @@ size_t mizu_type_elt_size(int type) {
   default:           return 0;
   }
 }
+/* mori-vendor: carve end elt-size */

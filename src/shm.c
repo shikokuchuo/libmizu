@@ -871,6 +871,7 @@ void mizu_shm_host_release(mizu_shm *shm) {
 #endif
 }
 
+/* mori-vendor: strip begin public-heap-api */
 // Public heap API (mizu.h) ----------------------------------------------------
 
 mizu_status mizu_shm_create(mizu_shm **out, size_t size) {
@@ -904,3 +905,4 @@ size_t mizu_shm_size(const mizu_shm *shm) {
 const char *mizu_shm_name(const mizu_shm *shm) {
   return shm->name;
 }
+/* mori-vendor: strip end public-heap-api */
