@@ -88,7 +88,7 @@ static void check_region(const char *name, uint32_t name_len,
     int64_t n_elems = 0, valid[2] = { 1, 1 };
     assert(mizu_mizh_check(shm->addr, shm->size, &type, &n_elems,
                            valid) == 0);
-    assert(valid[0] == 0 && valid[1] == 0);
+    assert(valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_ABSENT);
     assert(type == o->wire_type);
     assert(n_elems == (int64_t) (o->n / mizu_type_elt_size(o->wire_type)));
     /* the producer loan, stored by retain_zc over a clean reserved band */
@@ -133,8 +133,8 @@ static void chan_row(uint32_t slot_size, uint64_t arena, int churn,
   } else {   /* SHM_VEC: name in the payload, aux = type | total << 8 */
     assert(!g_fallback && shm_vec);
     assert(g_len > 0 && g_len < MIZU_NAME_MAX);
-    assert((g_aux & 0xff) == (uint64_t) o->wire_type);
-    assert((g_aux >> 8) == (uint64_t) MIZU_HEADER_SIZE + o->n);
+    assert(mizu_aux_type(g_aux) == o->wire_type);
+    assert(mizu_aux_hi(g_aux) == (uint64_t) MIZU_HEADER_SIZE + o->n);
     check_region((const char *) g_payload, g_len, o, 1);
   }
   /* the reference bytes binding reads every staged kind back: the copy
@@ -352,34 +352,34 @@ int main(void) {
   raw_obj pover = { data, im + 8, MIZU_TYPE_REAL };
   assert(mizu_pool_submit(ctrl, &pover, &task, 1000) == MIZU_OK);
   assert(g_kind == MIZU_KIND_RAWSPILL && g_len == im + 8);
-  assert((g_aux & 0xff) == MIZU_TYPE_REAL);
-  assert((g_aux >> 8) > 0 && (g_aux >> 8) < MIZU_NAME_MAX);
-  check_region((const char *) g_payload, (uint32_t) (g_aux >> 8), &pover, 0);
+  assert(mizu_aux_type(g_aux) == MIZU_TYPE_REAL);
+  assert(mizu_aux_hi(g_aux) > 0 && mizu_aux_hi(g_aux) < MIZU_NAME_MAX);
+  check_region((const char *) g_payload, (uint32_t) mizu_aux_hi(g_aux), &pover, 0);
 
   raw_obj p31k = { data, 32760, MIZU_TYPE_REAL };
   assert(mizu_pool_submit(ctrl, &p31k, &task, 1000) == MIZU_OK);
   assert(g_kind == MIZU_KIND_RAWSPILL && g_len == 32760);
-  assert((g_aux & 0xff) == MIZU_TYPE_REAL);
+  assert(mizu_aux_type(g_aux) == MIZU_TYPE_REAL);
 
   raw_obj p32k = { data, 32768, MIZU_TYPE_REAL };
   assert(mizu_pool_submit(ctrl, &p32k, &task, 1000) == MIZU_OK);
   assert(g_kind == MIZU_KIND_SHM_VEC);
-  assert((g_aux & 0xff) == MIZU_TYPE_REAL &&
-         (g_aux >> 8) == (uint64_t) MIZU_HEADER_SIZE + 32768);
+  assert(mizu_aux_type(g_aux) == MIZU_TYPE_REAL &&
+         mizu_aux_hi(g_aux) == (uint64_t) MIZU_HEADER_SIZE + 32768);
   check_region((const char *) g_payload, g_len, &p32k, 1);
 
   /* int64 is a native wire type end to end */
   raw_obj p64 = { data, 65536, MIZU_TYPE_INT64 };
   assert(mizu_pool_submit(ctrl, &p64, &task, 1000) == MIZU_OK);
-  assert(g_kind == MIZU_KIND_SHM_VEC && (g_aux & 0xff) == MIZU_TYPE_INT64);
+  assert(g_kind == MIZU_KIND_SHM_VEC && mizu_aux_type(g_aux) == MIZU_TYPE_INT64);
   check_region((const char *) g_payload, g_len, &p64, 1);
 
   /* churn: the pool's raw spill is a region either way */
   (mizu_handle_of(ctrl))->fl.churn = 1;
   raw_obj pc = { data, 65536, MIZU_TYPE_REAL };
   assert(mizu_pool_submit(ctrl, &pc, &task, 1000) == MIZU_OK);
-  assert(g_kind == MIZU_KIND_RAWSPILL && (g_aux & 0xff) == MIZU_TYPE_REAL);
-  check_region((const char *) g_payload, (uint32_t) (g_aux >> 8), &pc, 0);
+  assert(g_kind == MIZU_KIND_RAWSPILL && mizu_aux_type(g_aux) == MIZU_TYPE_REAL);
+  check_region((const char *) g_payload, (uint32_t) mizu_aux_hi(g_aux), &pc, 0);
 
   mizu_pool_destroy(ctrl);
   free(data);

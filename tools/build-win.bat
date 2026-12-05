@@ -67,6 +67,13 @@ if "%~1"=="test" (
   clang-cl %CFLAGS% /DEXT_PROBE_EXPORTS tests\ext_surface.c build\mizu-dll.lib -Fe:build\ext_surface.exe || goto :fail
   set "PATH=%CD%\build;!PATH!"
   build\ext_surface.exe || goto :fail
+  clang-cl %TESTCFLAGS% tests\abi_manifest.c -Fe:build\abi-debug.exe || goto :fail
+  clang-cl %CFLAGS% tests\abi_manifest.c -Fe:build\abi-release.exe || goto :fail
+  build\abi-debug.exe > build\abi-debug.txt || goto :fail
+  build\abi-release.exe > build\abi-release.txt || goto :fail
+  fc /b build\abi-debug.txt build\abi-release.txt >nul || goto :fail
+  python tools\abi_manifest.py check --baseline abi\baseline.manifest --current build\abi-release.txt --records abi\compatibility.json || goto :fail
+  python tools\test_abi_manifest.py || goto :fail
 )
 
 echo build-win: ok

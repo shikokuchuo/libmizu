@@ -30,7 +30,8 @@
    mizu_mizs_geometry, mizu_mizs_check, mizu_mizl_check, mizu_mizl_elem,
    mizu_na_build, mizu_na_apply), the interchange byte-shape helpers
    (mizu_ix_utf8_valid, mizu_ix_tag_of, mizu_ix_attr_reserved,
-   mizu_ix_write_err) and emit helpers (mizu_ix_put_*), and the Arrow
+   mizu_ix_write_err) and emit helpers (mizu_ix_put_*), the runner generation
+   pack pair (mizu_ix_runner_gen_pack, mizu_ix_runner_gen_unpack), and the Arrow
    accessors (mizu_arrow_valid, mizu_arrow_str_at) ship as
    `static inline` here AND as same-named exported functions (src/ext.c).
    A C TU inlines its own copy at zero cost, while an FFI binds the
@@ -107,6 +108,9 @@ MIZU_STATIC_ASSERT(MIZU_ZC_FLOOR < MIZU_ZC_FLOOR_RAW,
 MIZU_STATIC_ASSERT(MIZU_OPEN_CACHE_MAX == 16,
                    "binding view caches share the core cache bound");
 
+/** Minimum pool entry / result-slot size. */
+#define MIZU_POOL_SLOT_MIN 128u
+
 /** The self-describing stream dispatch byte: payload byte 0 of an INLINE
    frame, where an R native stream carries 'B'/'X'. The core is
    codec-agnostic; DESIGN.md's codec registry allocates the magic bytes
@@ -178,11 +182,15 @@ MIZU_STATIC_ASSERT(MIZU_LANG_NONE == 0 && MIZU_LANG_BYTES == 1 &&
    it). The pool word's exact-match join compares the whole word. */
 #define MIZU_IDENT(lang, caps) \
   ((uint64_t) (uint8_t) (lang) | ((uint64_t) (uint32_t) (caps) << 32))
+#define MIZU_IDENT_LANG(w) ((uint8_t) (w))
+#define MIZU_IDENT_CAPS(w) ((uint32_t) ((uint64_t) (w) >> 32))
 
 MIZU_STATIC_ASSERT(MIZU_CAP_MIZS == 1u && MIZU_CAP_ATTRS == 2u &&
                    MIZU_CAP_MIZL == 4u,
                    "the original capability bits keep their wire values");
-MIZU_STATIC_ASSERT(MIZU_IDENT(2, 5) == (UINT64_C(2) | (UINT64_C(5) << 32)),
+MIZU_STATIC_ASSERT(MIZU_IDENT(2, 5) == (UINT64_C(2) | (UINT64_C(5) << 32)) &&
+                   MIZU_IDENT_LANG(MIZU_IDENT(2, 5)) == 2 &&
+                   MIZU_IDENT_CAPS(MIZU_IDENT(2, 5)) == 5,
                    "the identity word packs language low and capabilities high");
 
 // Handle views -------------------------------------------------------------------
@@ -1273,7 +1281,7 @@ MIZU_EXT_INLINE mizu_mizs_geom mizu_mizs_geometry(int64_t n) {
 MIZU_EXT_INLINE int mizu_ext_flags_known(const void *base) {
   uint32_t flags;
   memcpy(&flags, (const unsigned char *) base + MIZU_HDR_FLAGS_OFF, 4);
-  return (flags & ~MIZU_HDR_FLAG_S4) == 0;
+  return (flags & ~MIZU_HDR_FLAGS_ALL) == 0;
 }
 
 /** The three-state validity pair of an MIZH header or one MIZL leaf-table
@@ -1281,7 +1289,8 @@ MIZU_EXT_INLINE int mizu_ext_flags_known(const void *base) {
    offset whose ceil(n / 8)-byte bitmap fits the region, 0 <= count <= n. */
 MIZU_EXT_INLINE int mizu_ext_valid_ok(int64_t off, int64_t count,
                                      uint64_t n, size_t size) {
-  if (off == 0) return count == 0 || count == -1;
+  if (off == MIZU_VALID_ABSENT)
+    return count == MIZU_VALID_ABSENT || count == MIZU_VALID_NA_FREE;
   if (count < 0 || (uint64_t) count > n || (off & 63) != 0) return 0;
   const uint64_t bytes = (n + 7) / 8;
   return (uint64_t) off <= (uint64_t) size &&
@@ -1302,7 +1311,7 @@ MIZU_EXT_INLINE int mizu_ext_mizl_tag_ok(int32_t sexptype) {
   case MIZU_TYPE_VEC:
   case MIZU_TYPE_RAW:
   case MIZU_TYPE_INT64:
-  case 33:                        /* remote leaf */
+  case MIZU_MIZL_TAG_REMOTE:
     return 1;
   default:
     return 0;
@@ -1392,9 +1401,9 @@ MIZU_EXT_INLINE int mizu_ext_mizl_ent(const void *base, size_t size,
     return -1;
   if (!mizu_ext_mizl_tag_ok(e->sexptype)) return -1;
   const int32_t tag = e->sexptype & ~(int32_t) MIZU_MIZL_S4;
-  if (tag == 33) {              /* remote leaf: the span is the identifier */
+  if (tag == MIZU_MIZL_TAG_REMOTE) {  /* the span is the identifier */
     if ((e->sexptype & (int32_t) MIZU_MIZL_S4) != 0 || e->length < 0 ||
-        e->data_size < 1 || e->data_size > 255)
+        e->data_size < 1 || e->data_size > MIZU_REF_ID_MAX)
       return -1;
     return 0;
   }
@@ -1512,8 +1521,8 @@ MIZU_EXT_INLINE int mizu_ext_mizl_check_impl(const void *base, size_t size,
                                              : sum + len;
     }
   }
-  if (voff == 0) {
-    if (vcount != 0 && vcount != -1) return -1;
+  if (voff == MIZU_VALID_ABSENT) {
+    if (vcount != MIZU_VALID_ABSENT && vcount != MIZU_VALID_NA_FREE) return -1;
   } else {
     const uint64_t bytes = (uint64_t) (uint32_t) n32 * 16;
     if (vcount < 0 || (uint64_t) vcount > sum || (voff & 63) != 0 ||
@@ -1548,9 +1557,9 @@ MIZU_EXT_INLINE int mizu_ext_mizl_elem_impl(const void *base, size_t size,
   if (mizu_ext_mizl_ent(base, size, i, elem) != 0) return -1;
   memcpy(&voff, (const unsigned char *) base + MIZU_HDR_VALID_OFF, 8);
   memcpy(&vcount, (const unsigned char *) base + MIZU_HDR_VALID_COUNT, 8);
-  if (voff == 0) {
-    if (vcount != 0 && vcount != -1) return -1;
-    elem->valid[0] = 0;
+  if (voff == MIZU_VALID_ABSENT) {
+    if (vcount != MIZU_VALID_ABSENT && vcount != MIZU_VALID_NA_FREE) return -1;
+    elem->valid[0] = MIZU_VALID_ABSENT;
     elem->valid[1] = vcount;
     return 0;
   }
@@ -1569,7 +1578,8 @@ MIZU_EXT_INLINE int mizu_ext_mizl_elem_impl(const void *base, size_t size,
      string block, the nested header, and the blob each speak for
      themselves, and the writers stamp those rows {0,0} */
   const int32_t ltag = elem->sexptype & ~(int32_t) MIZU_MIZL_S4;
-  if ((ltag == 33 || mizu_type_elt_size(ltag) == 0) && loff != 0)
+  if ((ltag == MIZU_MIZL_TAG_REMOTE || mizu_type_elt_size(ltag) == 0) &&
+      loff != MIZU_VALID_ABSENT)
     return -1;
   if (!mizu_ext_valid_ok(loff, lcount, (uint64_t) elem->length, size))
     return -1;
@@ -1803,6 +1813,11 @@ enum {
   MIZU_IX_TAG_REF   = 0x13
 };
 
+#define MIZU_IX_LGL_NA 2
+
+MIZU_STATIC_ASSERT(MIZU_IX_LGL_NA == 2,
+                   "the logical scalar's NA value keeps its wire byte");
+
 /** Cursor-less task-stream peeks: the complete stream's two-byte 'I' header
    precedes these offsets. The emit helper indexes its task item by subtracting
    MIZU_IX_TASK_OFF_TAG. */
@@ -1822,6 +1837,29 @@ MIZU_STATIC_ASSERT(MIZU_IX_TASK_OFF_TAG == 2 && MIZU_IX_TASK_OFF_TARGET == 3 &&
                    MIZU_IX_TASK_SOURCE == 1 && MIZU_IX_TASK_RUNNER == 2 &&
                    MIZU_IX_TASK_KIND_N == 3,
                    "task peek offsets and kind bytes keep their wire values");
+
+#define MIZU_IX_RUNNER_GEN_SHIFT 32
+
+MIZU_STATIC_ASSERT(MIZU_IX_RUNNER_GEN_SHIFT == 32,
+                   "runner ordinal and generation each own one u32 lane");
+
+MIZU_EXT_INLINE int64_t mizu_ext_ix_runner_gen_pack_impl(uint32_t ordinal,
+                                                         uint32_t generation) {
+  const uint64_t bits = ((uint64_t) ordinal << MIZU_IX_RUNNER_GEN_SHIFT) |
+                        ((uint64_t) generation & UINT32_MAX);
+  int64_t word;
+  memcpy(&word, &bits, sizeof word);
+  return word;
+}
+
+MIZU_EXT_INLINE void mizu_ext_ix_runner_gen_unpack_impl(int64_t word,
+                                                        uint32_t *ordinal,
+                                                        uint32_t *generation) {
+  uint64_t bits;
+  memcpy(&bits, &word, sizeof bits);
+  *ordinal = (uint32_t) (bits >> MIZU_IX_RUNNER_GEN_SHIFT);
+  *generation = (uint32_t) (bits & UINT32_MAX);
+}
 
 /** What mizu_ix_next yields. A scalar carries its value; STR1 (the 0x04
    scalar) and STR (a bare string: an strv element or a dict key, key set
@@ -1935,11 +1973,21 @@ MIZU_API mizu_status mizu_ixt_want_dict(mizu_ix *cur, mizu_ix_item *item);
    authority for the bounded err item: magic + version + tag + flags +
    index + three counted lengths of headroom, and the type span's share
    cap. */
+#define MIZU_IX_ERR_HAS_INDEX 1u
 #define MIZU_IX_ERR_OVERHEAD (2u + 1u + 2u + 8u + 3u * 4u)
 #define MIZU_IX_ERR_TYPE_SHARE 128u
 
-MIZU_STATIC_ASSERT(MIZU_IX_ERR_OVERHEAD == 25u,
-                   "the bounded error stream keeps its fixed overhead");
+MIZU_STATIC_ASSERT(MIZU_IX_ERR_OVERHEAD == 25u &&
+                   MIZU_IX_ERR_HAS_INDEX == 1u && MIZU_POOL_SLOT_MIN == 128u,
+                   "the bounded error stream keeps its fixed wire geometry");
+MIZU_STATIC_ASSERT(MIZU_POOL_SLOT_MIN - sizeof(mizu_rs_hdr) >=
+                     MIZU_IX_ERR_OVERHEAD &&
+                   MIZU_POOL_SLOT_MIN - sizeof(mizu_entry_hdr) >=
+                     MIZU_IX_ERR_OVERHEAD,
+                   "the minimum pool payloads hold a bounded error stream");
+MIZU_STATIC_ASSERT(MIZU_POOL_SLOT_MIN - sizeof(mizu_rs_hdr) >= MIZU_NAME_MAX &&
+                   MIZU_POOL_SLOT_MIN - sizeof(mizu_entry_hdr) >= MIZU_NAME_MAX,
+                   "the minimum pool payloads hold a spill region name");
 
 /** The attribute vocabulary (DESIGN.md's byte-shape helper registry): the
    shape whitelist's wire strings: attr keys, class strings and difftime
@@ -2185,7 +2233,8 @@ MIZU_EXT_INLINE size_t mizu_ext_ix_put_err_impl(unsigned char *dst,
                                                const void *detail,
                                                uint32_t detail_len) {
   if (dst != NULL) {
-    const uint16_t flags = (uint16_t) (has_index != 0);
+    const uint16_t flags =
+      (uint16_t) (has_index != 0 ? MIZU_IX_ERR_HAS_INDEX : 0u);
     dst[0] = MIZU_IX_TAG_ERR;
     memcpy(dst + 1, &flags, 2);
     size_t off = 3;
@@ -2230,7 +2279,7 @@ MIZU_EXT_INLINE size_t mizu_ext_ix_put_ref_impl(unsigned char *dst,
                                                 uint32_t name_len) {
   /** tag + u8 length + identifier bytes; 0 is malformed on the wire, so
      the helper refuses it the put_vec way (0 returned, nothing written) */
-  if (name_len == 0 || name_len > 255) return 0;
+  if (name_len == 0 || name_len > MIZU_REF_ID_MAX) return 0;
   if (dst != NULL) {
     dst[0] = MIZU_IX_TAG_REF;
     dst[1] = (unsigned char) name_len;
@@ -2310,6 +2359,10 @@ MIZU_API size_t mizu_ix_put_err(unsigned char *dst, int has_index,
                               const void *detail, uint32_t detail_len);
 MIZU_API size_t mizu_ix_put_task(unsigned char *dst, int target, int kind,
                                uint64_t ident);
+MIZU_API int64_t mizu_ix_runner_gen_pack(uint32_t ordinal,
+                                         uint32_t generation);
+MIZU_API void mizu_ix_runner_gen_unpack(int64_t word, uint32_t *ordinal,
+                                        uint32_t *generation);
 MIZU_API size_t mizu_ix_put_ref(unsigned char *dst, const void *name,
                               uint32_t name_len);
 MIZU_API size_t mizu_ix_write_err(unsigned char *dst, uint32_t inline_max,
@@ -2425,6 +2478,15 @@ MIZU_EXT_INLINE size_t mizu_ix_put_task(unsigned char *dst, int target,
                                       int kind, uint64_t ident) {
   return mizu_ext_ix_put_task_impl(dst, target, kind, ident);
 }
+/** The runner ordinal / morsel generation pair's exact i64 bit pattern. */
+MIZU_EXT_INLINE int64_t mizu_ix_runner_gen_pack(uint32_t ordinal,
+                                                uint32_t generation) {
+  return mizu_ext_ix_runner_gen_pack_impl(ordinal, generation);
+}
+MIZU_EXT_INLINE void mizu_ix_runner_gen_unpack(int64_t word, uint32_t *ordinal,
+                                               uint32_t *generation) {
+  mizu_ext_ix_runner_gen_unpack_impl(word, ordinal, generation);
+}
 /** The ref leaf: the region identifier span (1-255 bytes; 0 returns 0). */
 MIZU_EXT_INLINE size_t mizu_ix_put_ref(unsigned char *dst, const void *name,
                                      uint32_t name_len) {
@@ -2498,6 +2560,16 @@ typedef struct ArrowArrayStream {
 } ArrowArrayStream;
 #endif
 
+enum {
+  MIZU_ARROW_STR_UTF8 = 1,
+  MIZU_ARROW_STR_LARGE = 2,
+  MIZU_ARROW_STR_VIEW = 3
+};
+
+MIZU_STATIC_ASSERT(MIZU_ARROW_STR_UTF8 == 1 && MIZU_ARROW_STR_LARGE == 2 &&
+                   MIZU_ARROW_STR_VIEW == 3,
+                   "Arrow string forms keep their accessor values");
+
 /* The element helpers: pure accessors over the ABI structs, dual-form like
    the 'I' cursor's, so the frame writer's own loops and a binding's 'I'
    emitters share the one definition. */
@@ -2515,7 +2587,7 @@ MIZU_EXT_INLINE int mizu_ext_arrow_str_at_impl(const ArrowArray *arr,
                                                int32_t *len) {
   if (!mizu_ext_arrow_valid_impl(arr, k)) return 0;
   int64_t i = arr->offset + k;
-  if (form == 1) {
+  if (form == MIZU_ARROW_STR_UTF8) {
     const uint8_t *offs = (const uint8_t *) arr->buffers[1];
     int32_t o0, o1;
     memcpy(&o0, offs + 4 * i, 4);
@@ -2523,7 +2595,7 @@ MIZU_EXT_INLINE int mizu_ext_arrow_str_at_impl(const ArrowArray *arr,
     if (o0 < 0 || o1 < o0) return -1;
     *ptr = (const uint8_t *) arr->buffers[2] + o0;
     *len = o1 - o0;
-  } else if (form == 2) {
+  } else if (form == MIZU_ARROW_STR_LARGE) {
     const uint8_t *offs = (const uint8_t *) arr->buffers[1];
     int64_t o0, o1;
     memcpy(&o0, offs + 8 * i, 8);

@@ -137,7 +137,7 @@ static void chan_unlink_region_name(const char *name) {
 }
 
 static uint32_t chan_closed_bit(const mizu_channel *c) {
-  return c->side == MIZU_ENTITY_HOST ? 1u : 2u;
+  return c->side == MIZU_ENTITY_HOST ? MIZU_CLOSED_HOST : MIZU_CLOSED_PEER;
 }
 
 static mizu_status chan_intr(mizu_channel *c) {
@@ -835,7 +835,7 @@ static mizu_status chan_consume1(mizu_channel *c, void **out,
          decides the death half: a hard-killed producer sets no close bit,
          and the recv path forms no verdict while the ring holds data, so
          without the probe every receive would fail on this slot forever. */
-      uint32_t other = 3u ^ chan_closed_bit(c);
+      uint32_t other = MIZU_CLOSED_BOTH ^ chan_closed_bit(c);
       consume = c->verdict_dead ||
         (atomic_load_explicit(c->closedw, memory_order_acquire) & other) != 0 ||
         chan_probe_dead(c);
@@ -1411,7 +1411,7 @@ mizu_status mizu_channel_close_signal(mizu_channel *c) {
 mizu_status mizu_channel_close(mizu_channel *c, double timeout_ms) {
   if (c == NULL || c->released) return MIZU_OK;   /* close is idempotent */
   if (c->self_pid != mizu_self_pid()) return chan_forked(c);
-  uint32_t own = chan_closed_bit(c), other = 3u ^ own;
+  uint32_t own = chan_closed_bit(c), other = MIZU_CLOSED_BOTH ^ own;
 
   /* flush first: close never silently discards sent messages */
   chan_flush(c);
@@ -1567,7 +1567,7 @@ void mizu_channel_destroy(mizu_channel *c) {
       /* the rendezvous re-check: unlink only once the peer has set its
          bit or its death is confirmed */
       uint32_t cw = atomic_load_explicit(c->closedw, memory_order_acquire);
-      uint32_t other = 3u ^ chan_closed_bit(c);
+      uint32_t other = MIZU_CLOSED_BOTH ^ chan_closed_bit(c);
       unlink_names = (cw & other) != 0 || c->verdict_dead ||
         (c->live_peer != 0 &&
          mizu_live_try(c->live_peer) == MIZU_LIVE_ACQUIRED);

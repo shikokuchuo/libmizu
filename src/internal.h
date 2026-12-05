@@ -412,20 +412,11 @@ int mizu_live_ident(intptr_t h, uint64_t *dev, uint64_t *ino);
 // Preamble internals (preamble.c) --------------------------------------------------
 
 #define MIZU_CHANNEL_SLOT_MIN 64u
-#define MIZU_POOL_SLOT_MIN    128u
 #define MIZU_REGION_TOKEN_MAX (2 * sizeof(uint32_t) * 2 + 1)
 
 MIZU_STATIC_ASSERT(MIZU_CHANNEL_SLOT_MIN - sizeof(mizu_slot_hdr) >=
                      MIZU_IX_ERR_OVERHEAD,
                    "the minimum channel payload holds a bounded error stream");
-MIZU_STATIC_ASSERT(MIZU_POOL_SLOT_MIN - sizeof(mizu_rs_hdr) >=
-                     MIZU_IX_ERR_OVERHEAD &&
-                   MIZU_POOL_SLOT_MIN - sizeof(mizu_entry_hdr) >=
-                     MIZU_IX_ERR_OVERHEAD,
-                   "the minimum pool payloads hold a bounded error stream");
-MIZU_STATIC_ASSERT(MIZU_POOL_SLOT_MIN - sizeof(mizu_rs_hdr) >= MIZU_NAME_MAX &&
-                   MIZU_POOL_SLOT_MIN - sizeof(mizu_entry_hdr) >= MIZU_NAME_MAX,
-                   "the minimum pool payloads hold a spill region name");
 
 /* The join-token charset check shared by the channel and pool attach
    paths ("<pid hex>_<counter hex>"; NULL and empty are malformed). */
@@ -758,7 +749,7 @@ static inline MIZU_MAYBE_UNUSED int mizu_binding_check(const mizu_binding *b,
                        "mizu_binding_init (size stamp mismatch)", what);
     return -1;
   }
-  if ((uint8_t) b->ident == MIZU_LANG_NONE) {
+  if (MIZU_IDENT_LANG(b->ident) == MIZU_LANG_NONE) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                        "a %s binding needs an identity word with a nonzero "
                        "language byte", what);

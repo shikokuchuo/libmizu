@@ -241,7 +241,13 @@ A channel receives an error stream as a **value**, not a raised condition (senti
 |---|---|---|---|
 | 0 | qualified name | code (0x04 str), positional (0x0c list), named (0x0d dict) | Pool tasks |
 | 1 | source | code (0x04 str), positional (0x0c list), named (0x0d dict) | Pool tasks |
-| 2 | runner | region_name (0x04 str), generation (0x02 int: the runner ordinal in the high 32 bits, the morsel generation in the low 32 — one i64 because the registry row has three fields and both numbers ride it; a counter never approaches 2^63), seed (0x00 nil, or 0x0e i64v[2] = (seed, offset)) | Map runners |
+| 2 | runner | region_name (0x04 str), generation (0x02 int: the runner ordinal in the high 32 bits, the morsel generation in the low 32 — one i64 because the registry row has three fields and both numbers ride it), seed (0x00 nil, or 0x0e i64v[2] = (seed, offset)) | Map runners |
+
+`MIZU_IX_RUNNER_GEN_SHIFT` names the ordinal's bit shift.
+The dual-form `mizu_ix_runner_gen_pack()` / `mizu_ix_runner_gen_unpack()` helpers convert through the u64 bit pattern and `memcpy`.
+They round-trip every u32 ordinal and generation exactly, including ordinals with the high bit set.
+The helpers use no signed shifts or narrowing conversions.
+The wire format is unchanged.
 
 The field *tags* are the builder's check, not the cursor's: the cursor counts items and validates each as an ordinary value, and a field of the wrong tag fails the task in the exec hook with the informative error stream. The cursor parses every registry row unconditionally, and the table's last column names the feature that emits the kind.
 
@@ -821,3 +827,24 @@ The API has three tiers (the CPython PEP 689 model):
 Builds use `-fvisibility=hidden`.
 Two contracts are versioned, both documented in the `mizu.h` preamble: the wire-format `MIZU_ABI_VERSION` and the soname.
 The wire-format structs in `mizu.h` are the preamble-versioned contract, not soname-frozen.
+
+The stable tier adds compile-time names for values already fixed by `mizu.h`.
+These include close and validity states, format flags, registry and result-slot caps, the remote-leaf tag, the identifier bound, and NA payloads.
+The next ext minor release adds the pool slot floor and the identity, interchange, and Arrow string-form names to the ext-tier source contract.
+The same release adds `mizu_ix_runner_gen_pack` and `mizu_ix_runner_gen_unpack` as dual-form ext exports.
+These additions do not change the wire format, struct layouts, `MIZU_ABI_VERSION`, or the soname.
+
+`tests/abi_manifest.c` generates a human-readable ABI manifest.
+The manifest pins the `sizeof` and `offsetof` values of every cross-process struct.
+It also pins the wire registries, MIZH/MIZS/MIZL and aux/task/morsel geometry, and `MIZU_ABI_VERSION`.
+The manifest includes only the 32-byte wire prefix of `mizu_mizl_entry`.
+The trailing validity pair is host-side.
+The contract excludes process-local binding, read-context, region-handle, cursor, and Arrow C Data layouts.
+`make test-abi` requires byte-for-byte agreement between the debug+hook and release probes.
+Then `tools/abi_manifest.py` compares semantic entries with `abi/baseline.manifest`.
+If the ABI is unchanged, formatting-only differences do not fail the check.
+Additions require exact reviewed records in `abi/compatibility.json`.
+Changed or removed entries always fail.
+If the ABI changes, the check accepts semantic differences and prints a unified diff.
+Release preparation advances the baseline to the tag and clears historical same-ABI records.
+Release CI runs `make check-abi-release RELEASE=vX.Y.Z` to enforce both steps.

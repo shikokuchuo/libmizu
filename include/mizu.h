@@ -213,6 +213,9 @@ MIZU_STATIC_ASSERT(sizeof(mizu_preamble) == 64, "mizu_preamble is the wire forma
 
 #define MIZU_OFF_READY      ((size_t) 64)
 #define MIZU_OFF_CLOSED     ((size_t) 68)
+#define MIZU_CLOSED_HOST    1u
+#define MIZU_CLOSED_PEER    2u
+#define MIZU_CLOSED_BOTH    3u
 #define MIZU_OFF_PEER_PID   ((size_t) 72)
 #define MIZU_OFF_FLAGS      ((size_t) 80)
 #define MIZU_FLAG_SPIN      1u   /**< pure-spin waiting: consumers never park */
@@ -258,6 +261,8 @@ MIZU_STATIC_ASSERT(offsetof(mizu_entity, epoch) == MIZU_ENTITY_EPOCH &&
                    "entity words keep their wire offsets");
 MIZU_STATIC_ASSERT(MIZU_OFF_READY == sizeof(mizu_preamble) &&
                    MIZU_OFF_CLOSED == 68 && MIZU_OFF_PEER_PID == 72 &&
+                   MIZU_CLOSED_HOST == 1u && MIZU_CLOSED_PEER == 2u &&
+                   MIZU_CLOSED_BOTH == (MIZU_CLOSED_HOST | MIZU_CLOSED_PEER) &&
                    MIZU_OFF_FLAGS == 80 &&
                    MIZU_OFF_FLAGS + sizeof(uint32_t) < MIZU_ENTITY_OFFSET(0),
                    "the rendezvous words stay on the line after the preamble");
@@ -377,13 +382,26 @@ MIZU_STATIC_ASSERT(MIZU_TYPE_STR == 16 && MIZU_TYPE_VEC == 19 &&
 /** The missing-value sentinels of the atomic wire types (the R ABI fixes
    the bit patterns; a binding of any language writes them without R
    headers). Little-endian throughout, as the whole wire format is. */
-#define MIZU_NA_INT32     INT32_MIN              /**< NA_integer_ / NA logical */
-#define MIZU_NA_INT64     INT64_MIN              /**< NA_integer64_ sentinel */
-#define MIZU_NA_REAL_BITS 0x7FF80000000007A2ULL  /**< NA_real_ (a NaN payload) */
+#define MIZU_NA_INT32      INT32_MIN             /**< NA_integer_ / NA logical */
+#define MIZU_NA_INT64      INT64_MIN             /**< NA_integer64_ sentinel */
+#define MIZU_NA_REAL_R_BITS 0x7FF00000000007A2ULL /**< R's verbatim NA_real_ */
+#define MIZU_NA_REAL_BITS  0x7FF80000000007A2ULL /**< the quiet-bit-set twin */
 
 MIZU_STATIC_ASSERT(MIZU_NA_INT32 == INT32_MIN && MIZU_NA_INT64 == INT64_MIN &&
+                   MIZU_NA_REAL_R_BITS == 0x7FF00000000007A2ULL &&
                    MIZU_NA_REAL_BITS == 0x7FF80000000007A2ULL,
                    "missing-value sentinels keep their wire bit patterns");
+MIZU_STATIC_ASSERT(MIZU_NA_REAL_BITS ==
+                     (MIZU_NA_REAL_R_BITS ^ (UINT64_C(1) << 51)),
+                   "the NA_real_ twins differ only in the quiet bit");
+MIZU_STATIC_ASSERT(
+  ((MIZU_NA_REAL_R_BITS >> 52) & 0x7FF) == 0x7FF &&
+    (uint32_t) MIZU_NA_REAL_R_BITS == 0x7A2u &&
+  ((MIZU_NA_REAL_BITS >> 52) & 0x7FF) == 0x7FF &&
+    (uint32_t) MIZU_NA_REAL_BITS == 0x7A2u &&
+  ((UINT64_C(0x7FF8000000000001) >> 52) & 0x7FF) == 0x7FF &&
+    (uint32_t) UINT64_C(0x7FF8000000000001) != 0x7A2u,
+  "the independent NA predicate accepts both twins and rejects another NaN");
 
 /** Element size of an atomic wire type, 0 for non-atomic. */
 MIZU_API size_t mizu_type_elt_size(int type);
@@ -412,6 +430,7 @@ MIZU_API size_t mizu_type_elt_size(int type);
    are the opposite: ignored). */
 #define MIZU_HDR_FLAGS_OFF ((size_t) 32)
 #define MIZU_HDR_FLAG_S4   1u
+#define MIZU_HDR_FLAGS_ALL MIZU_HDR_FLAG_S4
 
 /** Header bytes [40-47] and [48-55] are the optional validity-bitmap section of
    every MIZH and MIZL header (nested MIZL included; MIZS carries its bitmap in
@@ -431,6 +450,8 @@ MIZU_API size_t mizu_type_elt_size(int type);
    validity-as-data rules are normative). */
 #define MIZU_HDR_VALID_OFF   ((size_t) 40)
 #define MIZU_HDR_VALID_COUNT ((size_t) 48)
+#define MIZU_VALID_ABSENT    0
+#define MIZU_VALID_NA_FREE   (-1)
 
 /** MIZH (atomic vector): [4-7] i32 wire type, [8-15] i64 element count, [16-23]
    i64 attrs blob size; bare element bytes at 64, the attrs blob trailing. MIZS
@@ -455,7 +476,22 @@ MIZU_API size_t mizu_type_elt_size(int type);
    bytes); length and attrs_size describe the referenced column as resolved, the
    S4 bit is never set, and the validity pair is a {0,0} / {0,-1} claim alone
    (DESIGN.md's remote-leaf rules are normative). */
-#define MIZU_MIZL_S4 0x40000000
+#define MIZU_MIZL_S4        0x40000000
+#define MIZU_MIZL_TAG_REMOTE 33
+#define MIZU_REF_ID_MAX      255
+
+MIZU_STATIC_ASSERT(MIZU_MIZL_TAG_REMOTE == 33 &&
+                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_LGL &&
+                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_INT &&
+                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_REAL &&
+                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_CPLX &&
+                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_STR &&
+                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_VEC &&
+                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_RAW &&
+                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_INT64,
+                   "the remote-leaf tag collides with no mizu_type");
+MIZU_STATIC_ASSERT(MIZU_REF_ID_MAX == 255 && MIZU_REF_ID_MAX <= UINT8_MAX,
+                   "a reference identifier length fits its u8 wire field");
 
 #define MIZU_MAGIC_VEC   0x4D495A48u  /**< "MIZH" */
 #define MIZU_MAGIC_STR   0x4D495A53u  /**< "MIZS" */
@@ -464,7 +500,9 @@ MIZU_API size_t mizu_type_elt_size(int type);
 
 MIZU_STATIC_ASSERT(MIZU_ZC_REFCOUNT_OFF == 24 && MIZU_ZC_FLAGS_OFF == 28 &&
                    MIZU_HDR_FLAGS_OFF == 32 && MIZU_HDR_VALID_OFF == 40 &&
-                   MIZU_HDR_VALID_COUNT == 48,
+                   MIZU_HDR_VALID_COUNT == 48 &&
+                   MIZU_HDR_FLAGS_ALL == 1u && MIZU_VALID_ABSENT == 0 &&
+                   MIZU_VALID_NA_FREE == -1,
                    "the common layout header word map is fixed");
 MIZU_STATIC_ASSERT(MIZU_ZC_REFCOUNT_OFF + 4 == MIZU_ZC_FLAGS_OFF &&
                    MIZU_ZC_FLAGS_OFF + 4 == MIZU_HDR_FLAGS_OFF &&
@@ -483,15 +521,17 @@ MIZU_STATIC_ASSERT(MIZU_NAME_MAX <= UINT8_MAX,
 #define MIZU_POOL_MAGIC  0x4D495A50u  /**< "MIZP" */
 /** Parked-worker bitmask width; also the map CLAIM array bound. */
 #define MIZU_MAX_WORKERS 64
+/** Submitter registry bitmask width. */
+#define MIZU_MAX_SUBMITTERS 64
 
-MIZU_STATIC_ASSERT(MIZU_MAX_WORKERS <= 64,
-                   "one bit per worker fits the parked-worker mask");
+MIZU_STATIC_ASSERT(MIZU_MAX_WORKERS <= 64 && MIZU_MAX_SUBMITTERS <= 64,
+                   "registry slots fit their one-bit-per-slot masks");
 
 typedef struct mizu_pool_hdr_s {
   uint32_t magic;
   uint32_t version;
   uint32_t max_workers;      /**< <= MIZU_MAX_WORKERS */
-  uint32_t max_submitters;   /**< <= 64: inj_ready_sub / full_waiters bits */
+  uint32_t max_submitters;   /**< <= MIZU_MAX_SUBMITTERS: registry masks */
   uint32_t inj_cap;          /**< entries per submitter ring, power of two */
   uint32_t deque_cap;        /**< entries per worker deque, power of two */
   uint32_t result_slots;     /**< total; a multiple of max_submitters */
@@ -938,10 +978,11 @@ MIZU_API const char *mizu_channel_error(const mizu_channel *);
 typedef struct mizu_pool_opts_s {
   uint32_t size;
   uint32_t max_workers;     /**< <= MIZU_MAX_WORKERS */
-  uint32_t max_submitters;  /**< <= 64 */
+  uint32_t max_submitters;  /**< <= MIZU_MAX_SUBMITTERS */
   uint32_t injection_cap;   /**< entries per submitter ring, power of two */
   uint32_t per_worker_cap;  /**< deque entries per worker, power of two */
-  uint32_t result_slots;    /**< rounded up to a multiple of max_submitters */
+  uint32_t result_slots;    /**< <= MIZU_RS_SLOTS_MAX; rounded up to a
+   multiple of max_submitters */
   uint32_t slot_size;       /**< bytes per entry / result slot, pow2, 128..2^20 */
 } mizu_pool_opts;
 
@@ -949,10 +990,10 @@ MIZU_API void mizu_pool_opts_init(mizu_pool_opts *);
 
 /** A task handle: an 8-byte value identifying one result slot at one sequence,
    with a 40-bit sequence in the low bits and a 24-bit result-slot index in the
-   high (result_slots is capped at 2^24 at create). Core-filled at submit;
-   bindings store and pass back by pointer. The 8-byte size lets a binding pack
-   the whole handle into an external-pointer address (zero heap traffic per
-   task). All-zero is the invalid value. */
+   high (result_slots is capped at MIZU_RS_SLOTS_MAX at create). Core-filled at
+   submit; bindings store and pass back by pointer. The 8-byte size lets a
+   binding pack the whole handle into an external-pointer address (zero heap
+   traffic per task). All-zero is the invalid value. */
 typedef struct mizu_task_s {
   uint64_t word;
 } mizu_task;
@@ -960,11 +1001,13 @@ typedef struct mizu_task_s {
 #define MIZU_TASK_SEQ_BITS 40
 #define MIZU_TASK_RS_BITS (64 - MIZU_TASK_SEQ_BITS)
 #define MIZU_TASK_SEQ_MAX ((UINT64_C(1) << MIZU_TASK_SEQ_BITS) - 1)
+#define MIZU_RS_SLOTS_MAX (UINT32_C(1) << MIZU_TASK_RS_BITS) /**< count cap */
 
 MIZU_STATIC_ASSERT(sizeof(mizu_task) == 8 && MIZU_TASK_SEQ_BITS == 40 &&
                    MIZU_TASK_RS_BITS == 24 &&
                    MIZU_TASK_SEQ_BITS + MIZU_TASK_RS_BITS == 64 &&
-                   MIZU_RS_SEQ_SHIFT + MIZU_TASK_SEQ_BITS <= 64,
+                   MIZU_RS_SEQ_SHIFT + MIZU_TASK_SEQ_BITS <= 64 &&
+                   MIZU_RS_SLOTS_MAX == (UINT32_C(1) << 24),
                    "task and result-slot sequence fields share their geometry");
 
 static inline uint64_t mizu_task_seq(const mizu_task *t) {
@@ -1184,11 +1227,11 @@ typedef struct mizu_pool_info_s {
            slot_size;
   uint32_t n_workers, n_submitters;
   uint8_t worker_state[MIZU_MAX_WORKERS];   /**< MIZU_WK_* */
-  uint8_t sub_state[64];                   /**< MIZU_SUB_* */
+  uint8_t sub_state[MIZU_MAX_SUBMITTERS];  /**< MIZU_SUB_* */
   int64_t deque_depth[MIZU_MAX_WORKERS];    /**< bottom - top */
   uint64_t parked_mask;                    /**< one bit per worker slot */
   uint32_t tasks_by_state[8];              /**< occupancy indexed by MIZU_RS_* */
-  uint32_t inj_queued[64];                 /**< unclaimed injection entries */
+  uint32_t inj_queued[MIZU_MAX_SUBMITTERS]; /**< unclaimed injection entries */
   int32_t shutdown;
 } mizu_pool_info;
 
@@ -1223,8 +1266,8 @@ typedef struct mizu_pool_dump_s {
   mizu_pool_info info;
   uint32_t n_workers;                 /**< <= MIZU_MAX_WORKERS */
   mizu_worker_stat workers[MIZU_MAX_WORKERS];
-  uint32_t n_submitters;              /**< <= 64 */
-  mizu_sub_stat submitters[64];
+  uint32_t n_submitters;              /**< <= MIZU_MAX_SUBMITTERS */
+  mizu_sub_stat submitters[MIZU_MAX_SUBMITTERS];
   uint64_t fl_entries, fl_bytes, fl_hits;       /**< handle-local */
   uint64_t open_hits, open_misses;              /**< handle-local */
   uint64_t collect_parks;                       /**< handle-local */

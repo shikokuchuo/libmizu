@@ -100,7 +100,7 @@ static size_t reemit(const unsigned char *in, size_t n, unsigned char *out,
       off += mizu_ix_put_attr(out + off);
       break;
     case MIZU_IX_ERR:
-      off += mizu_ix_put_err(out + off, (int) (it.err_flags & 1u),
+      off += mizu_ix_put_err(out + off, (int) (it.err_flags & MIZU_IX_ERR_HAS_INDEX),
                              it.err_index,
                              it.err_str[0].ptr, (uint32_t) it.err_str[0].len,
                              it.err_str[1].ptr, (uint32_t) it.err_str[1].len,
@@ -314,6 +314,59 @@ static void err_task_tests(void) {
   assert(mizu_ix_next(&cur, &it) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "unknown task kind 0x09") != NULL);
   assert(strstr(mizu_last_error_message(), "newer format") != NULL);
+}
+
+static void runner_tests(void) {
+  int64_t word = mizu_ix_runner_gen_pack(0x200000u, 1u);
+  uint64_t bits;
+  memcpy(&bits, &word, sizeof bits);
+  assert(bits == UINT64_C(0x0020000000000001));
+  uint32_t ordinal = 0, generation = 0;
+  mizu_ix_runner_gen_unpack(word, &ordinal, &generation);
+  assert(ordinal == 0x200000u && generation == 1u);
+
+  word = mizu_ix_runner_gen_pack(0x80000001u, 0xFFFFFFFEu);
+  unsigned char le[8];
+  memcpy(le, &word, sizeof le);
+  static const unsigned char high[] = {
+    0xFE, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x80
+  };
+  assert(memcmp(le, high, sizeof high) == 0);
+  mizu_ix_runner_gen_unpack(word, &ordinal, &generation);
+  assert(ordinal == 0x80000001u && generation == 0xFFFFFFFEu);
+
+  /* The literal stream is the independent kind-2 wire oracle. */
+  static const unsigned char golden[] = {
+    0x49, 0x01,
+    0x12, 0x02, 0x02, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00,
+    0x00,
+    0x04, 0x11, 0x00, 0x00, 0x00,
+    'm', 'i', 'z', 'u', '_', 'a', '1', 'b', '2', 'c', '3', 'd', '4', 'e', '5',
+    'f', '6',
+    0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x00,
+    0x00
+  };
+  unsigned char out[sizeof golden];
+  int fail;
+  const size_t n = reemit(golden, sizeof golden, out, &fail);
+  assert(!fail && n == sizeof golden && memcmp(out, golden, n) == 0);
+
+  mizu_ix cur;
+  mizu_ix_item it;
+  assert(mizu_ix_open(&cur, golden, sizeof golden) == MIZU_OK);
+  assert(mizu_ix_next(&cur, &it) == MIZU_OK && it.kind == MIZU_IX_TASK &&
+         it.target == MIZU_LANG_R && it.task_kind == MIZU_IX_TASK_RUNNER &&
+         it.count == 3);
+  assert(mizu_ix_next(&cur, &it) == MIZU_OK && it.kind == MIZU_IX_STR1 &&
+         it.len == 17 && memcmp(it.ptr, "mizu_a1b2c3d4e5f6", 17) == 0);
+  assert(mizu_ix_next(&cur, &it) == MIZU_OK && it.kind == MIZU_IX_INT);
+  memcpy(&word, &it.u64[0], sizeof word);
+  memcpy(&bits, &word, sizeof bits);
+  assert(bits == UINT64_C(0x0020000000000001));
+  mizu_ix_runner_gen_unpack(word, &ordinal, &generation);
+  assert(ordinal == 0x200000u && generation == 1u);
+  assert(mizu_ix_next(&cur, &it) == MIZU_OK && it.kind == MIZU_IX_NIL);
+  assert(mizu_ix_end(&cur) == MIZU_OK);
 }
 
 /* The ref leaf (0x13): the identifier span is opaque to the cursor —
@@ -622,7 +675,8 @@ static void err_check(uint32_t inline_max,
   mizu_ix_item it;
   assert(mizu_ix_open(&cur, buf, n) == MIZU_OK);
   assert(mizu_ix_next(&cur, &it) == MIZU_OK && it.kind == MIZU_IX_ERR);
-  assert(it.err_flags == (uint32_t) (has_index != 0));
+  assert(it.err_flags ==
+         (uint32_t) (has_index != 0 ? MIZU_IX_ERR_HAS_INDEX : 0u));
   if (has_index) assert(it.err_index == index);
   assert(it.err_str[0].len == tn &&
          (tn == 0 || memcmp(it.err_str[0].ptr, type, tn) == 0));
@@ -893,6 +947,7 @@ static void skip_tests(void) {
 int main(void) {
   open_tests();
   err_task_tests();
+  runner_tests();
   ref_tests();
   done_tests();
   trunc_tests();

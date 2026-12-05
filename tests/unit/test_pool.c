@@ -70,7 +70,7 @@ static void task_bytes(mizu_read_ctx *ctx, const mizu_slot_hdr *hdr,
     /* the pool form: the region name in the payload, its length in
        aux >> 8, the bare bytes at the region head */
     mizu_shm *shm =
-      mizu_read_region(ctx, payload, (uint32_t) (hdr->aux >> 8));
+      mizu_read_region(ctx, payload, (uint32_t) mizu_aux_hi(hdr->aux));
     assert(shm != NULL);
     *bytes = shm->addr;
     *n = hdr->len;
@@ -1989,7 +1989,7 @@ static void test_create_validate(void) {
   o.max_workers = 1;
   o.max_submitters = 0;
   assert(mizu_pool_create(&bad, &o, &b) == MIZU_ERR);
-  o.max_submitters = 65;
+  o.max_submitters = MIZU_MAX_SUBMITTERS + 1;
   assert(mizu_pool_create(&bad, &o, &b) == MIZU_ERR);
   o.max_submitters = 8;
   o.injection_cap = 3;
@@ -2013,11 +2013,11 @@ static void test_create_validate(void) {
      allocation happens */
   {
     mizu_pool_opts big = o;
-    big.max_workers = 64;
-    big.max_submitters = 64;
+    big.max_workers = MIZU_MAX_WORKERS;
+    big.max_submitters = MIZU_MAX_SUBMITTERS;
     big.injection_cap = 1u << 24;
     big.per_worker_cap = 1u << 24;
-    big.result_slots = 1u << 24;
+    big.result_slots = MIZU_RS_SLOTS_MAX;
     big.slot_size = 1u << 20;
     assert(mizu_pool_create(&bad, &big, &b) == MIZU_ERR);
     assert(strstr(mizu_last_error_message(), "pool region too large") !=
@@ -2082,7 +2082,7 @@ static void test_hdr_validate(void) {
   bad.max_workers = 0;
   assert(mizu_pool_hdr_validate(&bad, region_size, NULL) != NULL);
   bad = h;
-  bad.max_submitters = 65;
+  bad.max_submitters = MIZU_MAX_SUBMITTERS + 1;
   assert(mizu_pool_hdr_validate(&bad, region_size, NULL) != NULL);
   bad = h;
   bad.inj_cap = 3;
@@ -2097,13 +2097,13 @@ static void test_hdr_validate(void) {
   bad.result_slots = 7;   /* not a multiple of max_submitters */
   assert(mizu_pool_hdr_validate(&bad, region_size, NULL) != NULL);
   bad = h;
-  /* a multiple of max_submitters past the 2^24 rs_index cap: the reject
-     must be the range check, not the region-size check */
-  bad.result_slots = (1u << 24) + 8;
+  /* a multiple of max_submitters past MIZU_RS_SLOTS_MAX: the reject must
+     be the range check, not the region-size check */
+  bad.result_slots = MIZU_RS_SLOTS_MAX + 8;
   const char *msg = mizu_pool_hdr_validate(&bad, region_size, NULL);
   assert(msg != NULL && strstr(msg, "result slots") != NULL);
   bad = h;
-  bad.result_slots = 1u << 24;   /* the cap itself stays admissible */
+  bad.result_slots = MIZU_RS_SLOTS_MAX;  /* the cap itself stays admissible */
   msg = mizu_pool_hdr_validate(&bad, region_size, NULL);
   assert(msg == NULL || strstr(msg, "result slots") == NULL);
   bad = h;

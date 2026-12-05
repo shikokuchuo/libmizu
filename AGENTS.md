@@ -25,7 +25,9 @@ RngStreams, doxygen-awesome-css).
   from `src/ext.c` (`MIZU_EXT_NO_INLINES` keeps the inlines out of that TU).
   Its named layout offsets, geometry, aux, task-peek and morsel-word macros are
   additive binding-author source contract carried by the next minor release,
-  not wire-format or exported-ABI additions.
+  not wire-format additions. The dual-form runner-generation pack pair adds two
+  exported ext symbols under that next-minor contract, not a stable-ABI or
+  soname change.
 - `CHANGELOG.md` — Keep a Changelog; versions carry the ABI contract.
 - `CONTRIBUTING.md` — contributor notes: bug reports, the per-PR checks,
   conventions, and the repo layout.
@@ -76,7 +78,8 @@ RngStreams, doxygen-awesome-css).
   `mizu_ix_put_*` dual-form helpers in `mizu_ext.h`, and the byte-shape
   helpers `mizu_ix_utf8_valid` / `mizu_ix_tag_of` / `mizu_ix_write_err` /
   `mizu_ix_skip` / `mizu_ix_attr_reserved` single-source the rules both
-  bindings share), the notify endpoints (`notify.c` —
+  bindings share; the dual-form `mizu_ix_runner_gen_pack` / `_unpack` pair
+  preserves the full u32 ordinal and generation), the notify endpoints (`notify.c` —
   `mizu_channel_notify_arm` / `_watch` / `_unwatch`,
   `mizu_pool_notify_arm` / `_watch` / `_unwatch`,
   `mizu_pool_task_notify`), and the Arrow frame writer (`arrow.c` — the
@@ -165,6 +168,12 @@ RngStreams, doxygen-awesome-css).
   stamping distinct per-file macros with one payload digest plus cross-file
   compile-time equality guards. `tools/test_amalgamation_stale.sh` proves each
   deliberate stale-file mixture fails and all three consumer forms still run.
+- `tests/abi_manifest.c` + `tools/abi_manifest.py` — the single wire-constant
+  table, C sizeof/offsetof probe and semantic checker. `abi/baseline.manifest`
+  is the reviewed release baseline; `abi/compatibility.json` holds only exact
+  additive/backward-compatible key records at unchanged ABI. `make test-abi`
+  proves debug+hook/release output identical and checks policy;
+  `tools/test_abi_manifest.py` covers policy with synthetic fixtures.
 - `tools/check-release.sh` — proves the release archive excludes debug/test
   helpers and defines the production Arrow writer; run by `make check-release`.
   `tools/test_check_release.sh` covers its synthetic-archive regressions.
@@ -193,10 +202,12 @@ The Makefile is the only build system (on Unix):
 
 ```sh
 make                  # libmizu.a + shared library
-make test             # unit + ext tiers (per-PR)
+make test             # unit + ext + ABI manifest tiers (per-PR)
 make test-unit        # unit tier only
-make test-tools       # paired A/B, interop corpus, RMW and release-check tool validation
+make test-tools       # paired A/B, interop corpus, ABI, RMW and release-check tools
 make test-ext         # ext surface tier (EXT_PROBE_EXPORTS mode)
+make test-abi         # debug/release manifest equivalence + baseline policy
+make check-abi-release RELEASE=vX.Y.Z # release baseline/tag + empty-record gate
 make test-integration # fork/spawn tier
 make test-soak        # soak tier (on demand; SOAK_SECONDS / MIZU_SOAK_SECONDS)
 make test-fuzz        # fuzz bursts (clang; FUZZ_CC/FUZZ_SAN/FUZZ_RUNS/FUZZ_SEED)
@@ -250,7 +261,9 @@ its file/line failure helper and the test hooks compile out of release objects.
   static-asserted, 64-byte alignment, one shared hot word per cache line.
   `mizu_task` packs into 8 bytes. `MIZU_ABI_VERSION` gates mixed builds; bump
   it on any wire-format change. Both the release library and the debug+hook
-  test archive compile the same static wire pins.
+  test archive compile the same static wire pins. Add every cross-process
+  layout and wire constant to `tests/abi_manifest.c`; never regenerate the
+  checked-in baseline to waive an unreviewed same-ABI difference.
 - Concurrent region creation from threads is a supported consumer pattern
   (`tests/unit/test_registry.c`).
 - The core moves opaque frames and never sees a language object; bindings

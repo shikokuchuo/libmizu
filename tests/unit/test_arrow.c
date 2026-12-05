@@ -285,7 +285,7 @@ static void test_cvt_types(void) {
   for (int i = 0; i < 11; i++) {
     assert(mizu_mizl_elem(buf, total, i, &e) == 0);
     assert(e.sexptype == tags[i] && e.length == 3);
-    if (i == 4) assert(e.valid[0] == 0 && e.valid[1] == -1);
+    if (i == 4) assert(e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_NA_FREE);
     else assert(e.valid[1] == 1);
   }
   assert(mizu_mizl_elem(buf, total, 0, &e) == 0);
@@ -561,7 +561,7 @@ static void test_zero_rows(void) {
   check_arrow_rows(a, 0);
   int64_t aoff, asz, valid[2];
   assert(frame_check(buf, total, &aoff, &asz, valid) == 2);
-  assert(valid[0] == 0 && valid[1] == -1);   /* nothing to tally */
+  assert(valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_NA_FREE);   /* nothing to tally */
   blob_check(buf + aoff, (size_t) asz);
   mizu_mizl_entry e;
   assert(mizu_mizl_elem(buf, total, 0, &e) == 0 && e.data_size == 0);
@@ -765,7 +765,7 @@ static void test_null_count_forms(void) {
   buf = frame_write(&root, batches, 1, 0, &total, &warn, &a);
   int64_t aoff, asz, valid[2];
   assert(frame_check(buf, total, &aoff, &asz, valid) == 1);
-  assert(valid[0] == 0 && valid[1] == -1);
+  assert(valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_NA_FREE);
   free(buf);
   mizu_arrow_close(a);
 }
@@ -819,7 +819,7 @@ static void test_null_count_equivalence(void) {
         assert(tally[0] == 0 && tally[1] == -1);
         mizu_mizl_entry e;
         assert(mizu_mizl_elem(unknown, nu, 0, &e) == 0);
-        assert(e.valid[0] == 0 && e.valid[1] == -1);
+        assert(e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_NA_FREE);
       }
       free(unknown);
       free(explicit_count);
@@ -2539,15 +2539,14 @@ static void test_remote(void) {
   assert(e.data_size == (int64_t) strlen("/mizu_testref[1]"));
   assert(memcmp(buf + e.data_offset, "/mizu_testref[1]",
                 (size_t) e.data_size) == 0);
-  assert(e.valid[0] == 0 && e.valid[1] == -1);   /* the known-NA-free claim */
+  assert(e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_NA_FREE);   /* the known-NA-free claim */
   /* the local column's bitmap rides; the remote contributes no count */
   int64_t aoff, asz, valid[2];
   assert(frame_check(buf, total, &aoff, &asz, valid) == 2);
   assert(valid[1] == 1);
   assert(mizu_mizl_elem(buf, total, 1, &e) == 0 && e.valid[1] == 1);
   /* REFHELD on the referenced region */
-  uint32_t flags;
-  memcpy(&flags, ref + 28, 4);
+  const uint32_t flags = atomic_load(mizu_zc_flags_(ref));
   assert((flags & MIZU_ZC_FLAG_REFHELD) != 0);
   free(buf);
   mizu_arrow_close(a);
@@ -2563,7 +2562,7 @@ static void test_remote(void) {
   uint8_t *b2 = calloc(1, t2);
   mizu_arrow_write(a, b2, &warn);
   assert(frame_check(b2, t2, &aoff, &asz, valid) == 2);
-  assert(valid[0] == 0 && valid[1] == -1);
+  assert(valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_NA_FREE);
   /* the root blob is the last thing in the region */
   assert(t2 == (size_t) MIZU_ALIGN64((size_t) aoff + (size_t) asz));
   free(b2);
@@ -2584,7 +2583,7 @@ static void test_remote(void) {
   assert(frame_check(b3, t3, &aoff, &asz, valid) == 2);
   assert(valid[0] != 0 && valid[1] == 0);
   assert(mizu_mizl_elem(b3, t3, 0, &e) == 0);
-  assert(e.valid[0] == 0 && e.valid[1] == 0);
+  assert(e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_ABSENT);
   free(b3);
   mizu_arrow_close(a);
   free(ref2);
@@ -2657,7 +2656,7 @@ static void test_lazy_open(void) {
   assert(floor == mizu_arrow_size_floor(e));
   mizu_arrow_col ci;
   mizu_arrow_col_info(a, 0, &ci);
-  assert(ci.kind == MIZU_ARROW_STR && ci.str_form == 1);
+  assert(ci.kind == MIZU_ARROW_STR && ci.str_form == MIZU_ARROW_STR_UTF8);
   assert(mizu_arrow_validate(a) == MIZU_OK);
   assert(mizu_arrow_validate(a) == MIZU_OK);   /* idempotent */
   assert(mizu_arrow_validate(e) == MIZU_OK);   /* a no-op past an eager open */
@@ -2979,7 +2978,7 @@ static void test_stage(void) {
   assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_OK);
   assert(stage_rc == MIZU_OK);
   assert(stage_hdr.kind == MIZU_KIND_SHM_VEC);
-  assert((stage_hdr.aux & 0xFFu) == MIZU_TYPE_VEC);
+  assert(mizu_aux_type(stage_hdr.aux) == MIZU_TYPE_VEC);
   assert(stage_warn.n_range == 0 && stage_warn.n_intmin == 0);
   char rname[MIZU_NAME_MAX + 1];
   memset(rname, 0, sizeof rname);
@@ -3072,7 +3071,7 @@ static void test_col_info(void) {
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_OK);
   mizu_arrow_col ci;
   mizu_arrow_col_info(a, 0, &ci);
-  assert(ci.kind == MIZU_ARROW_DICT && ci.str_form == 1);
+  assert(ci.kind == MIZU_ARROW_DICT && ci.str_form == MIZU_ARROW_STR_UTF8);
   mizu_arrow_col_info(a, 1, &ci);
   assert(ci.kind == MIZU_ARROW_TS);
   mizu_arrow_col zero;
@@ -3287,7 +3286,7 @@ static void test_col_concat(void) {
       for (int64_t k = 0; k < lens[b]; k++, i++) {
         const uint8_t *s = NULL;
         int32_t len = 0;
-        assert(mizu_arrow_str_at(&as[b], k, 1, &s, &len) == 1);
+        assert(mizu_arrow_str_at(&as[b], k, MIZU_ARROW_STR_UTF8, &s, &len) == 1);
         assert(o32[i + 1] - o32[i] == len);
         assert(memcmp(data + o32[i], s, (size_t) len) == 0);
       }
