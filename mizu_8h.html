@@ -556,7 +556,7 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_channel_opts_ini
 <tr class="memitem:a8cb1d1caa9e918442bd2ab5f4c1fbb8a" id="r_a8cb1d1caa9e918442bd2ab5f4c1fbb8a"><td class="memItemLeft" align="right" valign="top"><a id="a8cb1d1caa9e918442bd2ab5f4c1fbb8a" name="a8cb1d1caa9e918442bd2ab5f4c1fbb8a"></a>
 <a class="el" href="#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_channel_attach</b> (mizu_channel **out, const char *token, const <a class="el" href="#a45b2d42fa0c3f45254015021ef8f2b0e">mizu_binding</a> *)</td></tr>
 <tr class="memitem:a1d6ca373964e6d903353066cee5b2255" id="r_a1d6ca373964e6d903353066cee5b2255"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1d6ca373964e6d903353066cee5b2255">mizu_channel_drop</a> (const mizu_channel *, const uint8_t **bytes, uint64_t *n)</td></tr>
-<tr class="memdesc:a1d6ca373964e6d903353066cee5b2255"><td class="mdescLeft">&#160;</td><td class="mdescRight">The peer bootstrap payload staged at create (the preamble's drop): borrowed bytes, valid until destroy.  <br /></td></tr>
+<tr class="memdesc:a1d6ca373964e6d903353066cee5b2255"><td class="mdescLeft">&#160;</td><td class="mdescRight">The peer bootstrap payload staged at create (the preamble's drop): borrowed bytes, valid on the peer until ready_set (which clears that handle's view), and on the host until destroy.  <br /></td></tr>
 <tr class="memitem:a43ccf665d971c60b6b8382d822968608" id="r_a43ccf665d971c60b6b8382d822968608"><td class="memItemLeft" align="right" valign="top"><a id="a43ccf665d971c60b6b8382d822968608" name="a43ccf665d971c60b6b8382d822968608"></a>
 <a class="el" href="#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_channel_ready_set</b> (mizu_channel *)</td></tr>
 <tr class="memitem:aed3f6f9bab8865224dbbe72a84dabe35" id="r_aed3f6f9bab8865224dbbe72a84dabe35"><td class="memItemLeft" align="right" valign="top"><a id="aed3f6f9bab8865224dbbe72a84dabe35" name="aed3f6f9bab8865224dbbe72a84dabe35"></a>
@@ -1606,7 +1606,7 @@ me"; the publisher clears it as it signals, so one signal per idle transition); 
       </table>
 </div><div class="memdoc">
 
-<p>The peer bootstrap payload staged at create (the preamble's drop): borrowed bytes, valid until destroy. </p>
+<p>The peer bootstrap payload staged at create (the preamble's drop): borrowed bytes, valid on the peer until ready_set (which clears that handle's view), and on the host until destroy. </p>
 <p>The peer's binding must consume them (for example, unserialize the expression) before ready_set, since the host holds everything they reference alive only until ready. </p>
 
 </div>
