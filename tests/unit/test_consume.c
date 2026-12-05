@@ -316,7 +316,7 @@ static int ctx_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
   (void) catching;
   assert(ctx != NULL);
   assert(ctx->outcome == MIZU_RS_OK);
-  assert(ctx->handle == (mizu_handle *) sink->p);
+  assert(ctx->handle == mizu_handle_of(sink->p));
   assert(ctx->binding_ctx == &exec_ctx_cookie);
   assert(ctx->died_slot == -1 && ctx->gone == 0);
   if (hdr->kind == MIZU_KIND_NIL) {

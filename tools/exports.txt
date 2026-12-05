@@ -137,7 +137,9 @@ mizu_pool_destroy
 mizu_pool_dump_get
 mizu_pool_errcat
 mizu_pool_error
-mizu_pool_eval_mark
+mizu_pool_exec_recovery_active
+mizu_pool_exec_recovery_mark
+mizu_pool_exec_recovery_sink
 mizu_pool_help_once
 mizu_pool_info_get
 mizu_pool_lame_duck
@@ -155,15 +157,14 @@ mizu_pool_step
 mizu_pool_stop
 mizu_pool_submit
 mizu_pool_submit_batch
+mizu_pool_submit_batch_abandon_wake
 mizu_pool_submit_batch_fn
 mizu_pool_submit_flags
-mizu_pool_submit_wake
 mizu_pool_task_notify
 mizu_pool_task_release
 mizu_pool_task_state
 mizu_pool_tasks_get
 mizu_pool_token
-mizu_pool_unwind_sink
 mizu_pool_worker_ident
 mizu_pool_worker_join
 mizu_pool_worker_run
@@ -196,6 +197,7 @@ mizu_stage_retain
 mizu_stage_retain_zc
 mizu_stage_rollback
 mizu_stage_spill_get
+mizu_stage_spill_get_zc
 mizu_store_na_real
 mizu_timeout_ms
 mizu_tune

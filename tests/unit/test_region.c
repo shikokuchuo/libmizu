@@ -706,6 +706,18 @@ int main(void) {
     pid_t kid = fork();
     assert(kid >= 0);
     if (kid == 0) {
+      /* Fresh registrations use the child's reset owner and listener, not
+         the parent's inherited bookkeeping. */
+      _Atomic int fresh_flag = 0;
+      mizu_death_watch *fresh =
+        mizu_death_watch_start((long) getppid(), &fresh_flag, NULL);
+      assert(fresh != NULL);
+      mizu_death_watch_stop(fresh);
+      mizu_notify_watch *fresh_nw =
+        mizu_notify_watch_start(mizu_notify_ep_handle(nep), NULL, NULL);
+      assert(fresh_nw != NULL);
+      mizu_notify_watch_stop(fresh_nw);
+      mizu_death_listener_teardown();
       /* the guard frees the stopped pair; the child abandons the rest
          (plain exit: the atexit coverage flush rides along) */
       mizu_death_watch_abandon(wa);

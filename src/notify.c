@@ -254,7 +254,7 @@ void mizu_notify_tx_close(mizu_notify_tx *tx) {
 void mizu_notify_arm_word(mizu_notify_ep *ep, _Atomic int *armed,
                          _Atomic uint32_t *word, int on) {
   if (!on) {
-    atomic_fetch_and_explicit(word, ~MIZU_WAIT_NOTIFY, memory_order_seq_cst);
+    mizu_wait_and(word, ~MIZU_WAIT_NOTIFY, memory_order_seq_cst);
     atomic_store_explicit(armed, 0, memory_order_relaxed);
     return;
   }
@@ -264,6 +264,6 @@ void mizu_notify_arm_word(mizu_notify_ep *ep, _Atomic int *armed,
   }
   if ((atomic_load_explicit(word, memory_order_seq_cst) &
        MIZU_WAIT_NOTIFY) == 0)
-    atomic_fetch_or_explicit(word, MIZU_WAIT_NOTIFY, memory_order_seq_cst);
+    mizu_wait_or(word, MIZU_WAIT_NOTIFY, memory_order_seq_cst);
   atomic_thread_fence(memory_order_seq_cst);
 }

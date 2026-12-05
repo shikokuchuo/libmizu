@@ -6,13 +6,24 @@
 
 #include "mizu_ext.h"
 
+/* spill_get_zc owns the reserved-band clear on the staged path. */
+static void raw_mizh_write(void *base, int wire_type, int64_t n_elems) {
+  const uint32_t magic = MIZU_MAGIC_VEC;
+  const int32_t t32 = wire_type;
+  const int64_t zero64 = 0;
+  memcpy(base, &magic, 4);
+  memcpy((uint8_t *) base + MIZU_MIZH_TYPE_OFF, &t32, 4);
+  memcpy((uint8_t *) base + MIZU_MIZH_COUNT_OFF, &n_elems, 8);
+  memcpy((uint8_t *) base + MIZU_MIZH_ATTRS_OFF, &zero64, 8);
+}
+
 static uint8_t *raw_reserve_shm_vec(mizu_handle *h, uint64_t n, int wire_type,
                                     mizu_slot_hdr *hdr, uint8_t *payload) {
   uint64_t total = (uint64_t) MIZU_HEADER_SIZE + n;
   mizu_shm *shm;
-  if (mizu_stage_spill_get(h, (size_t) total, &shm) != MIZU_OK) return NULL;
+  if (mizu_stage_spill_get_zc(h, (size_t) total, &shm) != MIZU_OK) return NULL;
   uint8_t *base = (uint8_t *) shm->addr;
-  mizu_mizh_write(base, wire_type,
+  raw_mizh_write(base, wire_type,
                  (int64_t) (n / mizu_type_elt_size(wire_type)));
   hdr->kind = MIZU_KIND_SHM_VEC;
   hdr->len = (uint32_t) shm->name_len;

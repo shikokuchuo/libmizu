@@ -44,16 +44,20 @@ RngStreams, doxygen-awesome-css).
   `shm.c` + `err_tls.c` + `mizu_attr.h` vendor as a region-layer unit;
   `mizu_attr.h` owns the shared cold annotation),
   parker (`parker.c`), liveness lock (`liveness.c`), spill/ledger/zc
-  machinery (`spill.c`), channel transport (`channel.c`), bytes binding
+  machinery (`spill.c`), channel transport (`channel.c` — separate TX/RX
+  ring types with a read-only consumer arena view), bytes binding
   (`bytes.c`), pool transport (`pool.c` — full verb surface: vectored
   collects, introspection, map support, armed death watches,
-  `mizu_pool_task_release`, `mizu_pool_submit_batch_fn`, `mizu_pool_submit_wake`; the deferred-release
+  `mizu_pool_task_release`, `mizu_pool_submit_batch_fn`,
+  `mizu_pool_submit_batch_abandon_wake`; the deferred-release
   masks — `rel_pending` per task-table slot and `force_pending` per worker
   slot, set by any thread with one fetch-or and drained by the producing
   thread at submit entry and the worker reap points — carry the collect
   family's releases under `MIZU_BINDING_SPLIT_WAITER`, every
   `mizu_pool_task_release`, and the controller's off-thread death-callback
-  forces; the reap clears a dead worker's park announce; the result slot's
+  forces; the callback graph is type-confined to `pool_reap_view` (mapped
+  geometry, parkers, liveness/reap state, notify and deferred verdicts only);
+  the reap clears a dead worker's park announce; the result slot's
   state, claimant and incarnation are one tagged 64-bit word
   (`mizu_rs_hdr.state`) and every transition — the claim's PENDING →
   RUNNING, the publish, cancel, reap and collect — is one CAS carrying
@@ -191,7 +195,7 @@ The Makefile is the only build system (on Unix):
 make                  # libmizu.a + shared library
 make test             # unit + ext tiers (per-PR)
 make test-unit        # unit tier only
-make test-tools       # paired A/B, interop corpus and release-check tool validation
+make test-tools       # paired A/B, interop corpus, RMW and release-check tool validation
 make test-ext         # ext surface tier (EXT_PROBE_EXPORTS mode)
 make test-integration # fork/spawn tier
 make test-soak        # soak tier (on demand; SOAK_SECONDS / MIZU_SOAK_SECONDS)

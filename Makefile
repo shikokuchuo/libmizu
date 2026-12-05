@@ -181,6 +181,8 @@ test: test-unit test-ext
 test-tools:
 	python3 tools/test_paired_ab.py
 	python3 tools/test_interop_corpus.py
+	tools/check-rmw.sh
+	tools/test_check_rmw.sh
 	tools/test_check_release.sh
 
 test-unit: $(TEST_UNIT_BIN)

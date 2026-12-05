@@ -54,6 +54,7 @@ int main(void) {
   refs += sink((mizu_any_fn) &mizu_binding_init);
   refs += sink((mizu_any_fn) &mizu_stage_arena_alloc);
   refs += sink((mizu_any_fn) &mizu_stage_spill_get);
+  refs += sink((mizu_any_fn) &mizu_stage_spill_get_zc);
   refs += sink((mizu_any_fn) &mizu_stage_retain);
   refs += sink((mizu_any_fn) &mizu_stage_retain_zc);
   refs += sink((mizu_any_fn) &mizu_stage_pin);
@@ -95,15 +96,16 @@ int main(void) {
   refs += sink((mizu_any_fn) &mizu_preamble_write);
   refs += sink((mizu_any_fn) &mizu_preamble_validate);
 
-  /* Pool map support and the unwind path. */
+  /* Pool map support and exec recovery. */
   refs += sink((mizu_any_fn) &mizu_pool_signals);
   refs += sink((mizu_any_fn) &mizu_pool_help_once);
   refs += sink((mizu_any_fn) &mizu_pool_deque_pull);
   refs += sink((mizu_any_fn) &mizu_pool_map_caps);
   refs += sink((mizu_any_fn) &mizu_pool_submit_flags);
-  refs += sink((mizu_any_fn) &mizu_pool_submit_wake);
-  refs += sink((mizu_any_fn) &mizu_pool_eval_mark);
-  refs += sink((mizu_any_fn) &mizu_pool_unwind_sink);
+  refs += sink((mizu_any_fn) &mizu_pool_submit_batch_abandon_wake);
+  refs += sink((mizu_any_fn) &mizu_pool_exec_recovery_mark);
+  refs += sink((mizu_any_fn) &mizu_pool_exec_recovery_sink);
+  refs += sink((mizu_any_fn) &mizu_pool_exec_recovery_active);
 
   /* Utilities. */
   refs += sink((mizu_any_fn) &mizu_now);
@@ -224,7 +226,7 @@ int main(void) {
   /* A taste of the stable tier: the proof links both headers' surface. */
   refs += sink((mizu_any_fn) &mizu_shm_open_view_flags);
 
-  assert(refs == 143);
+  assert(refs == 145);
 
   /* Every ext-tier type is complete here (internal.h is absent). */
   size_t sizes = sizeof(mizu_binding) + sizeof(mizu_read_ctx) +
@@ -240,12 +242,14 @@ int main(void) {
   assert(MIZU_HTYPE_CHANNEL != MIZU_HTYPE_POOL);
   assert(MIZU_PARK_WOKEN != MIZU_PARK_TIMEOUT);
   assert(MIZU_LIVE_ACQUIRED != MIZU_LIVE_HELD);
+  assert(MIZU_BINDING_SPLIT_WAITER == 1u &&
+         MIZU_BINDING_EXEC_UNWIND == 2u && MIZU_BINDING_FLAGS_ALL == 3u);
 
   mizu_binding b;
   memset(&b, 0xff, sizeof b);
   mizu_binding_init(&b);
   assert(b.size == sizeof b && b.stage == NULL && b.read == NULL &&
-         b.exec == NULL && b.ctx == NULL && b.ident == 0);
+         b.exec == NULL && b.ctx == NULL && b.ident == 0 && b.flags == 0);
 
   /* The dual forms compute the wire-format offsets, in either mode. */
   unsigned char region[MIZU_HEADER_SIZE];

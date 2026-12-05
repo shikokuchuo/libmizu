@@ -114,18 +114,25 @@ static int cb_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
   return 0;
 }
 
-/* The worker child (exec'd: joins, claims one task, exits without
-   leave — the slot reads LIVE with the lock released, exactly a crash).
+/* The worker child (exec'd: joins, claims one task — two when stranding —
+   and exits without leave: the slot reads LIVE with the lock released,
+   exactly a crash).
    _exit skips the atexit leak report (ASan's LSan would flag the
    intentionally leaked handle and mask the exit code). */
-static void reap_race_child(const char *token, int strand) {
+static void reap_race_child(const char *token, int strand, int gate_fd) {
   cb_strand = strand;
   mizu_binding wb;
   mizu_binding_bytes(&wb);
   wb.exec = cb_exec;
   mizu_pool *cwk;
   if (mizu_pool_worker_join(&cwk, token, 0, &wb) != MIZU_OK) _exit(2);
+  if (gate_fd >= 0) {
+    char gate;
+    if (read(gate_fd, &gate, 1) != 1) _exit(3);
+    close(gate_fd);
+  }
   (void) mizu_pool_step(cwk, 5000);
+  if (strand == 1) (void) mizu_pool_step(cwk, 5000); /* a second stranded claim */
   _exit(0);
 }
 
@@ -136,6 +143,19 @@ static pid_t spawn_child(const char *self, const char *token, int strand) {
   assert(pid >= 0);
   if (pid == 0) {
     execl(self, self, "child", token, st, (char *) NULL);
+    _exit(9);
+  }
+  return pid;
+}
+
+static pid_t spawn_gated_child(const char *self, const char *token,
+                               int gate_fd) {
+  char fd[16];
+  snprintf(fd, sizeof(fd), "%d", gate_fd);
+  pid_t pid = fork();
+  assert(pid >= 0);
+  if (pid == 0) {
+    execl(self, self, "child", token, "2", fd, (char *) NULL);
     _exit(9);
   }
   return pid;
@@ -161,6 +181,68 @@ static void await_slot_free(mizu_pool *ctrl) {
    reap-owner word). The respawned worker's fresh task must survive: a
    double reaper could stamp its PENDING to DIED mid-sweep or fail the
    join "stale spawn". */
+static _Atomic int reap_notify_fires;
+
+static void reap_notify_cb(void *ctx) {
+  (void) ctx;
+  atomic_fetch_add_explicit(&reap_notify_fires, 1, memory_order_relaxed);
+}
+
+static void test_reap_offthread_notify(const char *self) {
+  mizu_pool_opts o;
+  mizu_pool_opts_init(&o);
+  o.max_workers = 1;
+  o.max_submitters = 1;
+  o.injection_cap = 64;
+  o.per_worker_cap = 64;
+  o.result_slots = 64;
+  o.slot_size = 256;
+  mizu_binding b;
+  mizu_binding_bytes(&b);
+  mizu_pool *ctrl;
+  assert(mizu_pool_create(&ctrl, &o, &b) == MIZU_OK);
+  char token[64];
+  assert(mizu_pool_token(ctrl, token, sizeof token) == MIZU_OK);
+
+  mizu_bytes payload = { (void *) "n", 1 };
+  mizu_task t;
+  assert(mizu_pool_submit(ctrl, &payload, &t, 5000) == MIZU_OK);
+  assert(mizu_pool_task_notify(ctrl, &t, 1, 1) == MIZU_OK);
+  assert(mizu_pool_notify_arm(ctrl, 1) == MIZU_OK);
+  reap_notify_fires = 0;
+  assert(mizu_pool_notify_watch(ctrl, reap_notify_cb, NULL) == MIZU_OK);
+
+  int gate[2];
+  assert(pipe(gate) == 0);
+  pid_t pid = spawn_gated_child(self, token, gate[0]);
+  close(gate[0]);
+  uint32_t s0 = 0;
+  assert(mizu_pool_ready_wait(ctrl, &s0, 1, 5000) == MIZU_OK);
+  assert(write(gate[1], "x", 1) == 1);
+  close(gate[1]);
+  wait_child(pid);
+  int fired = 0;
+  double deadline = mizu_now() + 5;
+  MIZU_SPIN_WAIT(atomic_load_explicit(&reap_notify_fires,
+                                      memory_order_acquire) == 1,
+                 deadline, MIZU_SPIN_CLOCK_EVERY_LIGHT, fired);
+  assert(fired);
+  mizu_pool_dump dump = { .size = sizeof(mizu_pool_dump) };
+  assert(mizu_pool_dump_get(ctrl, &dump) == MIZU_OK);
+  assert(dump.notify_sends == 1);
+
+  void *obj = NULL;
+  assert(mizu_pool_collect(ctrl, &t, &obj, 5000) == MIZU_ERR);
+  assert(strcmp(mizu_pool_error(ctrl),
+                "worker died while executing this task") == 0);
+  await_slot_free(ctrl);
+  assert(mizu_pool_notify_unwatch(ctrl) == MIZU_OK);
+  assert(mizu_pool_notify_arm(ctrl, 0) == MIZU_OK);
+  assert(mizu_pool_stop(ctrl, 5000) == MIZU_OK);
+  mizu_pool_destroy(ctrl);
+  puts("ok reap_offthread_notify");
+}
+
 static void test_reap_probe_cb_race(const char *self) {
   mizu_pool_opts o;
   mizu_pool_opts_init(&o);
@@ -185,16 +267,23 @@ static void test_reap_probe_cb_race(const char *self) {
     int pn = snprintf(payload, sizeof(payload), "t%d", i);
     assert(pn > 0);
     mizu_bytes t1 = { payload, (size_t) pn };
-    mizu_task t;
+    mizu_task t, repeated;
     assert(mizu_pool_submit(ctrl, &t1, &t, 5000) == MIZU_OK);
+    assert(mizu_pool_submit(ctrl, &t1, &repeated, 5000) == MIZU_OK);
     wait_child(pid);
 
-    /* the race window: the callback reaps while collect's backstop
-       probes — the verdict must converge, exactly once */
+    /* The callback reaps while collect's backstop probes. Both stranded
+       claims converge on DIED, and repeated reaps cannot touch the respawn. */
     void *obj = NULL;
     mizu_status rc = MIZU_OK;
     for (int k = 0; k < 100 && rc != MIZU_ERR; k++)
       rc = mizu_pool_collect(ctrl, &t, &obj, 50);
+    assert(rc == MIZU_ERR);
+    assert(strcmp(mizu_pool_error(ctrl),
+                  "worker died while executing this task") == 0);
+    rc = MIZU_OK;
+    for (int k = 0; k < 100 && rc != MIZU_ERR; k++)
+      rc = mizu_pool_collect(ctrl, &repeated, &obj, 50);
     assert(rc == MIZU_ERR);
     assert(strcmp(mizu_pool_error(ctrl),
                   "worker died while executing this task") == 0);
@@ -370,10 +459,12 @@ static void test_owner_death(void) {
 }
 
 int main(int argc, char **argv) {
-  if (argc == 4 && strcmp(argv[1], "child") == 0)
-    reap_race_child(argv[2], atoi(argv[3]));   /* _exit()s, never returns */
+  if ((argc == 4 || argc == 5) && strcmp(argv[1], "child") == 0)
+    reap_race_child(argv[2], atoi(argv[3]),
+                    argc == 5 ? atoi(argv[4]) : -1); /* _exit()s */
   test_reap_probe_cb_race(argv[0]);   /* before the orphan test clutters
                                          and deletes its scratch TMPDIR */
+  test_reap_offthread_notify(argv[0]);
   test_orphan_region();
   test_owner_death();
 #ifdef __linux__

@@ -124,6 +124,40 @@ static void pin_before_retain_tests(void) {
   mizu_spill_fl_teardown(&h, &h.fl);
 }
 
+static void zc_checkout_tests(void) {
+  handle_reset();
+  mizu_shm *region = (mizu_shm *) 1;
+  assert(mizu_stage_spill_get_zc(&h, MIZU_HEADER_SIZE - 1, &region) ==
+         MIZU_ERR);
+  assert(region == NULL && h.fl.staging == NULL && h.fl.n == 0);
+
+  assert(mizu_stage_spill_get_zc(&h, MIZU_HEADER_SIZE, &region) == MIZU_OK);
+  memset(region->addr, 0xA5, MIZU_HEADER_SIZE);
+  mizu_stage_rollback(&h);
+
+  mizu_shm *recycled = NULL;
+  assert(mizu_stage_spill_get_zc(&h, MIZU_HEADER_SIZE, &recycled) == MIZU_OK);
+  assert(recycled == region && h.fl.last_reused);
+  const uint8_t *base = recycled->addr;
+  for (size_t i = 0; i < MIZU_ZC_REFCOUNT_OFF; i++) assert(base[i] == 0xA5);
+  for (size_t i = MIZU_ZC_REFCOUNT_OFF; i < MIZU_HEADER_SIZE; i++)
+    assert(base[i] == 0);
+  mizu_stage_retain_zc(&h, recycled);
+  assert(mizu_zc_refcount(recycled) == 1 && mizu_zc_flags(recycled) == 0);
+  mizu_stage_rollback(&h);
+  assert(h.fl.staging == NULL && h.fl.n == 1 && h.fl.led_n == 0);
+
+  /* A generic spill checkout never clears the zc band. */
+  memset((uint8_t *) recycled->addr + MIZU_ZC_REFCOUNT_OFF, 0xA5,
+         MIZU_HEADER_SIZE - MIZU_ZC_REFCOUNT_OFF);
+  assert(mizu_stage_spill_get(&h, MIZU_HEADER_SIZE, &recycled) == MIZU_OK);
+  for (size_t i = MIZU_ZC_REFCOUNT_OFF; i < MIZU_HEADER_SIZE; i++)
+    assert(base[i] == 0xA5);
+  mizu_stage_rollback(&h);
+  mizu_spill_fl_teardown(&h, &h.fl);
+  puts("ok zc_checkout");
+}
+
 #if defined(MIZU_DEBUG) && !defined(_WIN32)
 static void lent_accounting_assert_test(void) {
   handle_reset();
@@ -630,6 +664,7 @@ int main(void) {
 
   staging_misuse_tests();
   pin_before_retain_tests();
+  zc_checkout_tests();
 #if defined(MIZU_DEBUG) && !defined(_WIN32)
   lent_accounting_assert_test();
 #endif

@@ -130,6 +130,29 @@ static struct mizu_death_watch_s *mizu_dl_watches = NULL;
 static struct mizu_notify_watch_s *mizu_dl_nwatches = NULL;
 static int mizu_dl_reap_pending = 0;   /* a stop posted work for the reap */
 
+#ifdef MIZU_DEBUG
+static pthread_t mizu_dl_owner;
+#  define MIZU_DL_ASSERT_LOCKED() \
+  MIZU_ASSERT(pthread_equal(pthread_self(), mizu_dl_owner))
+#else
+#  define MIZU_DL_ASSERT_LOCKED() ((void) 0)
+#endif
+
+static void mizu_dl_lock(void) {
+  pthread_mutex_lock(&mizu_dl_mu);
+#ifdef MIZU_DEBUG
+  mizu_dl_owner = pthread_self();
+#endif
+}
+
+static void mizu_dl_unlock(void) {
+  MIZU_DL_ASSERT_LOCKED();
+#ifdef MIZU_DEBUG
+  memset(&mizu_dl_owner, 0, sizeof(mizu_dl_owner));
+#endif
+  pthread_mutex_unlock(&mizu_dl_mu);
+}
+
 /* A forked child inherits the parent's bookkeeping but not its thread
    (and possibly a mutex held at fork time): abandon everything and start
    fresh. Registered watches are the parent's — leaked in the child by
@@ -169,6 +192,9 @@ static void mizu_dl_fork_guard(void) {
   mizu_dl_reap_pending = 0;
   mizu_dl_pid = 0;
   pthread_mutex_init(&mizu_dl_mu, NULL);
+#ifdef MIZU_DEBUG
+  memset(&mizu_dl_owner, 0, sizeof(mizu_dl_owner));
+#endif
 }
 
 static void mizu_dw_fire(struct mizu_death_watch_s *w) {
@@ -202,7 +228,7 @@ static void *mizu_dl_main(void *arg) {
     int *cb_state[16];
     int cb_stopped[16];
     int nc = 0;
-    pthread_mutex_lock(&mizu_dl_mu);
+    mizu_dl_lock();
     for (int i = 0; i < n; i++) {
       if (evs[i].data.ptr == NULL) {          /* eventfd tick */
         uint64_t v;
@@ -249,20 +275,20 @@ static void *mizu_dl_main(void *arg) {
         }
       }
     }
-    pthread_mutex_unlock(&mizu_dl_mu);
+    mizu_dl_unlock();
     for (int i = 0; i < nc; i++) {
       /* a callback earlier in this batch may have stopped this watch (a
          self-stop skips the in-flight wait, being on this thread): re-read
          the state under the lock, so no callback runs after its stop
          returned. The struct outlives the batch — only the reap below
          frees listed watches. */
-      pthread_mutex_lock(&mizu_dl_mu);
+      mizu_dl_lock();
       int stopped = *cb_state[i] == cb_stopped[i];
-      pthread_mutex_unlock(&mizu_dl_mu);
+      mizu_dl_unlock();
       if (!stopped) cbs[i](cb_args[i]);
       atomic_store_explicit(cb_inflight[i], 0, memory_order_release);
     }
-    pthread_mutex_lock(&mizu_dl_mu);
+    mizu_dl_lock();
     /* Reap stopped watches (stop posts the need; an unstopped batch
        skips the sweeps). Only this thread frees listed watches, so an
        event fetched in this batch can never reference an already-freed
@@ -296,7 +322,7 @@ static void *mizu_dl_main(void *arg) {
       }
     }
     int shut = mizu_dl_shutdown;
-    pthread_mutex_unlock(&mizu_dl_mu);
+    mizu_dl_unlock();
     if (shut) break;
   }
   if (!abnormal) return NULL;
@@ -316,7 +342,7 @@ static void *mizu_dl_main(void *arg) {
     void (*cb)(void *) = NULL;
     void *cb_arg = NULL;
     _Atomic int *inflight = NULL;
-    pthread_mutex_lock(&mizu_dl_mu);
+    mizu_dl_lock();
     for (struct mizu_death_watch_s *w = mizu_dl_watches; w; w = w->next) {
       if (w->state != MIZU_DW_ACTIVE) continue;
       atomic_store_explicit(w->flag, 1, memory_order_release);
@@ -345,7 +371,7 @@ static void *mizu_dl_main(void *arg) {
       }
     }
     if (cb == NULL) break;   /* nothing left to fire; the lock stays held */
-    pthread_mutex_unlock(&mizu_dl_mu);
+    mizu_dl_unlock();
     cb(cb_arg);                     /* conservative: a wake trigger only —
         the drain-and-recheck absorbs a spurious fire */
     atomic_store_explicit(inflight, 0, memory_order_release);
@@ -386,12 +412,13 @@ static void *mizu_dl_main(void *arg) {
   mizu_dl_epfd = mizu_dl_evfd = -1;
   mizu_dl_running = 0;
   mizu_dl_shutdown = 0;
-  pthread_mutex_unlock(&mizu_dl_mu);
+  mizu_dl_unlock();
   return NULL;
 }
 
 /* Callers hold mizu_dl_mu. */
 static int mizu_dl_ensure_started(void) {
+  MIZU_DL_ASSERT_LOCKED();
   if (mizu_dl_running) return 0;
   if (mizu_dl_thread_live) {
     /* an abnormal exit left the thread unjoined; it released the lock
@@ -429,6 +456,7 @@ fail:
    never writes to a descriptor the abnormal exit closed (and the number
    since reused). The write is non-blocking. */
 static void mizu_dl_poke(void) {
+  MIZU_DL_ASSERT_LOCKED();
   if (mizu_dl_evfd < 0) return;
   uint64_t one = 1;
   ssize_t r = write(mizu_dl_evfd, &one, sizeof(one));
@@ -457,9 +485,9 @@ mizu_death_watch *mizu_death_watch_start2(long pid, _Atomic int *flag,
     return NULL;
   }
 
-  pthread_mutex_lock(&mizu_dl_mu);
+  mizu_dl_lock();
   if (mizu_dl_ensure_started() != 0) {
-    pthread_mutex_unlock(&mizu_dl_mu);
+    mizu_dl_unlock();
     close(pidfd);
     free(w);
     return NULL;
@@ -474,12 +502,12 @@ mizu_death_watch *mizu_death_watch_start2(long pid, _Atomic int *flag,
   if (epoll_ctl(mizu_dl_epfd, EPOLL_CTL_ADD, pidfd, &ev) != 0) {
     if (w->next) w->next->prev = NULL;
     mizu_dl_watches = w->next;
-    pthread_mutex_unlock(&mizu_dl_mu);
+    mizu_dl_unlock();
     close(pidfd);
     free(w);
     return NULL;
   }
-  pthread_mutex_unlock(&mizu_dl_mu);
+  mizu_dl_unlock();
   return w;
 }
 
@@ -506,23 +534,23 @@ void mizu_death_watch_stop(mizu_death_watch *w) {
      running; stop_wait holds the reap off the struct for the whole wait —
      the free can never race the wait loop, whose own last touch is the
      release. */
-  pthread_mutex_lock(&mizu_dl_mu);
+  mizu_dl_lock();
   if (w->listed && mizu_dl_running) {
     w->state = MIZU_DW_STOPPED;
     w->stop_wait = 1;
     mizu_dl_reap_pending = 1;
     int inflight = atomic_load_explicit(&w->in_flight, memory_order_relaxed);
     mizu_dl_poke();
-    pthread_mutex_unlock(&mizu_dl_mu);
+    mizu_dl_unlock();
     if (inflight) mizu_dl_wait_inflight(&w->in_flight);
-    pthread_mutex_lock(&mizu_dl_mu);
+    mizu_dl_lock();
     w->stop_wait = 0;
     mizu_dl_reap_pending = 1;
     mizu_dl_poke();
-    pthread_mutex_unlock(&mizu_dl_mu);
+    mizu_dl_unlock();
     return;
   }
-  pthread_mutex_unlock(&mizu_dl_mu);
+  mizu_dl_unlock();
   if (w->pidfd >= 0) close(w->pidfd);
   free(w);
 }
@@ -555,9 +583,9 @@ mizu_notify_watch *mizu_notify_watch_start(intptr_t ep_handle,
     return NULL;
   }
 
-  pthread_mutex_lock(&mizu_dl_mu);
+  mizu_dl_lock();
   if (mizu_dl_ensure_started() != 0) {
-    pthread_mutex_unlock(&mizu_dl_mu);
+    mizu_dl_unlock();
     close(w->fd);
     free(w);
     return NULL;
@@ -571,12 +599,12 @@ mizu_notify_watch *mizu_notify_watch_start(intptr_t ep_handle,
   if (epoll_ctl(mizu_dl_epfd, EPOLL_CTL_ADD, w->fd, &ev) != 0) {
     if (w->next) w->next->prev = NULL;
     mizu_dl_nwatches = w->next;
-    pthread_mutex_unlock(&mizu_dl_mu);
+    mizu_dl_unlock();
     close(w->fd);
     free(w);
     return NULL;
   }
-  pthread_mutex_unlock(&mizu_dl_mu);
+  mizu_dl_unlock();
   return w;
 }
 
@@ -585,23 +613,23 @@ void mizu_notify_watch_stop(mizu_notify_watch *w) {
   /* as the death watch's stop: listed/running read under the lock, which
      also synchronizes with a callback in flight; the listener reaps
      (DELs, closes the dup, frees) after the wait's release poke */
-  pthread_mutex_lock(&mizu_dl_mu);
+  mizu_dl_lock();
   if (w->listed && mizu_dl_running) {
     w->state = MIZU_NW_STOPPED;
     w->stop_wait = 1;
     mizu_dl_reap_pending = 1;
     int inflight = atomic_load_explicit(&w->in_flight, memory_order_relaxed);
     mizu_dl_poke();
-    pthread_mutex_unlock(&mizu_dl_mu);
+    mizu_dl_unlock();
     if (inflight) mizu_dl_wait_inflight(&w->in_flight);
-    pthread_mutex_lock(&mizu_dl_mu);
+    mizu_dl_lock();
     w->stop_wait = 0;
     mizu_dl_reap_pending = 1;
     mizu_dl_poke();
-    pthread_mutex_unlock(&mizu_dl_mu);
+    mizu_dl_unlock();
     return;
   }
-  pthread_mutex_unlock(&mizu_dl_mu);
+  mizu_dl_unlock();
   if (w->fd >= 0) close(w->fd);
   free(w);
 }
@@ -614,15 +642,15 @@ void mizu_notify_watch_abandon(mizu_notify_watch *w) {
 
 void mizu_death_listener_teardown(void) {
   mizu_dl_fork_guard();
-  pthread_mutex_lock(&mizu_dl_mu);
+  mizu_dl_lock();
   if (mizu_dl_running) {
     mizu_dl_shutdown = 1;
     mizu_dl_poke();
   } else if (!mizu_dl_thread_live) {
-    pthread_mutex_unlock(&mizu_dl_mu);
+    mizu_dl_unlock();
     return;
   }
-  pthread_mutex_unlock(&mizu_dl_mu);
+  mizu_dl_unlock();
   /* a live thread is joined whether it runs or exited abnormally and
      stayed joinable (never detached, so no join can race this one) */
   pthread_join(mizu_dl_thread, NULL);

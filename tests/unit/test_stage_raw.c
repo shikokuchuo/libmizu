@@ -24,6 +24,7 @@ static uint64_t g_aux;
 static uint8_t  g_payload[64];
 static int      g_fallback;   /* helper returned NULL: NIL is the marker */
 static int      g_flip_ref;   /* re-stamp a staged SHM_VEC as REF */
+static int      g_fail_after; /* retain, then fail before frame publication */
 
 static int rec_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
                      uint32_t inline_max, mizu_handle *h, void *ctx) {
@@ -48,6 +49,7 @@ static int rec_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
   g_len = hdr->len;
   g_aux = hdr->aux;
   memcpy(g_payload, payload, sizeof g_payload);
+  if (g_fail_after) return 1;
   return 0;
 }
 
@@ -89,8 +91,11 @@ static void check_region(const char *name, uint32_t name_len,
     assert(valid[0] == 0 && valid[1] == 0);
     assert(type == o->wire_type);
     assert(n_elems == (int64_t) (o->n / mizu_type_elt_size(o->wire_type)));
-    /* the producer loan, stored by retain_zc */
+    /* the producer loan, stored by retain_zc over a clean reserved band */
     assert(atomic_load(mizu_zc_rc(shm->addr)) == 1);
+    assert(atomic_load(mizu_zc_flags_(shm->addr)) == 0);
+    for (size_t i = MIZU_HDR_FLAGS_OFF + 4; i < MIZU_HEADER_SIZE; i++)
+      assert(((const uint8_t *) shm->addr)[i] == 0);
     assert(memcmp((const uint8_t *) shm->addr + MIZU_HEADER_SIZE, o->data,
                   (size_t) o->n) == 0);
   } else {
@@ -106,7 +111,7 @@ static void chan_row(uint32_t slot_size, uint64_t arena, int churn,
   make_binding(&b);
   mizu_channel *peer = NULL;
   mizu_channel *host = chan_pair(&b, slot_size, arena, &peer);
-  if (churn) ((mizu_handle *) host)->fl.churn = 1;
+  if (churn) (mizu_handle_of(host))->fl.churn = 1;
   assert(mizu_channel_send(host, o) == MIZU_OK);
   assert(g_im == slot_size - 16);
   assert(g_kind == kind);
@@ -147,6 +152,62 @@ static void chan_row(uint32_t slot_size, uint64_t arena, int churn,
   mizu_bytes_free(got);
   mizu_channel_destroy(host);
   mizu_channel_destroy(peer);
+}
+
+/* A recycled region's poisoned reserved band clears even across a failed
+   retained stage; rollback publishes nothing and permits the next send. */
+static void recycled_zc(const uint8_t *data) {
+  mizu_binding b;
+  make_binding(&b);
+  mizu_channel *peer = NULL;
+  mizu_channel *host = chan_pair(&b, 256, 0, &peer);
+  raw_obj o = { data, 32768, MIZU_TYPE_REAL };
+
+  assert(mizu_channel_send(host, &o) == MIZU_OK);
+  assert(g_kind == MIZU_KIND_SHM_VEC);
+  char name[MIZU_NAME_MAX];
+  memcpy(name, g_payload, g_len);
+  name[g_len] = '\0';
+  void *obj = NULL;
+  assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_OK);
+  mizu_bytes_free(obj);
+  mizu_stage_reap(mizu_handle_of(host));
+
+  mizu_shm *rw = NULL;
+  assert(mizu_shm_open_rw(&rw, name, 0) == MIZU_OK);
+  memset((uint8_t *) rw->addr + MIZU_ZC_REFCOUNT_OFF, 0xA5,
+         MIZU_HEADER_SIZE - MIZU_ZC_REFCOUNT_OFF);
+  mizu_shm_close(rw, 0);
+
+  /* A retained stage that fails before commit publishes no frame. Its next
+     send rolls back and recycles the region through the clearing checkout. */
+  g_fail_after = 1;
+  assert(mizu_channel_send(host, &o) == MIZU_ERR);
+  assert(g_kind == MIZU_KIND_SHM_VEC && g_len == strlen(name));
+  assert(memcmp(g_payload, name, g_len) == 0);
+  assert(mizu_handle_keep_out(mizu_handle_of(host)) == 0);
+  obj = NULL;
+  assert(mizu_channel_recv(peer, &obj, 0) == MIZU_TIMEOUT && obj == NULL);
+  g_fail_after = 0;
+
+  assert(mizu_shm_open_rw(&rw, name, 0) == MIZU_OK);
+  const uint8_t *base = rw->addr;
+  assert(atomic_load(mizu_zc_rc(rw->addr)) == 1);
+  assert(atomic_load(mizu_zc_flags_(rw->addr)) == 0);
+  for (size_t i = MIZU_HDR_FLAGS_OFF; i < MIZU_HEADER_SIZE; i++)
+    assert(base[i] == 0);
+  mizu_shm_close(rw, 0);
+
+  assert(mizu_channel_send(host, &o) == MIZU_OK);
+  assert(g_kind == MIZU_KIND_SHM_VEC && g_len == strlen(name));
+  assert(memcmp(g_payload, name, g_len) == 0);
+  assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_OK);
+  assert(((mizu_bytes *) obj)->len == o.n);
+  assert(memcmp(((mizu_bytes *) obj)->data, o.data, (size_t) o.n) == 0);
+  mizu_bytes_free(obj);
+  mizu_channel_destroy(host);
+  mizu_channel_destroy(peer);
+  puts("ok recycled_zc");
 }
 
 /* The bytes binding's declines consume: a SHM_VEC whose layout is not a
@@ -252,6 +313,7 @@ int main(void) {
   chan_row(256, 4u << 20, 0, &strv, MIZU_KIND_NIL, 0);
 
   bytes_declines(data);
+  recycled_zc(data);
 
   /* A larger slot: inline budget 4080 moves the RAWVEC edge. */
   raw_obj w1 = { data, 4080, MIZU_TYPE_REAL };
@@ -313,7 +375,7 @@ int main(void) {
   check_region((const char *) g_payload, g_len, &p64, 1);
 
   /* churn: the pool's raw spill is a region either way */
-  ((mizu_handle *) ctrl)->fl.churn = 1;
+  (mizu_handle_of(ctrl))->fl.churn = 1;
   raw_obj pc = { data, 65536, MIZU_TYPE_REAL };
   assert(mizu_pool_submit(ctrl, &pc, &task, 1000) == MIZU_OK);
   assert(g_kind == MIZU_KIND_RAWSPILL && (g_aux & 0xff) == MIZU_TYPE_REAL);

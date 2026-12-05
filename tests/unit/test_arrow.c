@@ -8,6 +8,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <signal.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 #include "internal.h"
 
@@ -2585,6 +2591,41 @@ static void test_remote(void) {
   free(ref);
 }
 
+#if defined(MIZU_DEBUG) && !defined(_WIN32)
+static void test_lazy_misuse(const ArrowSchema *root,
+                             const ArrowArray *const *batches) {
+  static const char blob[] = { 0x49, 0x01, 0x0d, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+  for (int which = 0; which < 10; which++) {
+    assert(fflush(NULL) == 0);
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+      mizu_arrow *a = NULL;
+      if (mizu_arrow_open_lazy(&a, root, batches, 1, 0) != MIZU_OK) _exit(2);
+      mizu_arrow_warn warn = { 0, 0, 0 };
+      uint8_t dst[1024] = { 0 };
+      int32_t offs[4] = { 0 };
+      switch (which) {
+      case 0: (void) mizu_arrow_size(a); break;
+      case 1: (void) mizu_arrow_col_body(a, 0, dst, &warn); break;
+      case 2: (void) mizu_arrow_col_blob(a, 0, dst); break;
+      case 3: (void) mizu_arrow_col_validity(a, 0, dst); break;
+      case 4: (void) mizu_arrow_col_utf8(a, 0, offs, dst); break;
+      case 5: (void) mizu_arrow_write_ix_col(a, 0, dst, sizeof dst, &warn); break;
+      case 6: (void) mizu_arrow_write_ix(a, dst, sizeof dst, &warn); break;
+      case 7: mizu_arrow_root_blob(a, blob, sizeof blob); break;
+      case 8: mizu_arrow_tz(a, 0, "UTC"); break;
+      default: mizu_arrow_write(a, dst, &warn); break;
+      }
+      _exit(3);
+    }
+    int status;
+    assert(waitpid(pid, &status, 0) == pid);
+    assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+  }
+}
+#endif
+
 /* The lazy open: the string walks wait for mizu_arrow_validate, and a
    column registered remote in between is never walked. */
 static void test_lazy_open(void) {
@@ -2614,7 +2655,9 @@ static void test_lazy_open(void) {
   assert(mizu_arrow_open_lazy(&a, &root, batches, 1, 0) == MIZU_OK);
   const size_t floor = mizu_arrow_size_floor(a);
   assert(floor == mizu_arrow_size_floor(e));
-  assert(mizu_arrow_col_utf8(a, 0, NULL, NULL) == -1);
+  mizu_arrow_col ci;
+  mizu_arrow_col_info(a, 0, &ci);
+  assert(ci.kind == MIZU_ARROW_STR && ci.str_form == 1);
   assert(mizu_arrow_validate(a) == MIZU_OK);
   assert(mizu_arrow_validate(a) == MIZU_OK);   /* idempotent */
   assert(mizu_arrow_validate(e) == MIZU_OK);   /* a no-op past an eager open */
@@ -2654,6 +2697,10 @@ static void test_lazy_open(void) {
   free(buf);
   free(ref);
   mizu_arrow_close(a);
+
+#if defined(MIZU_DEBUG) && !defined(_WIN32)
+  test_lazy_misuse(&root, batches);
+#endif
 }
 
 // The overrides ----------------------------------------------------------------------
@@ -2848,6 +2895,7 @@ static mizu_binding bytesb;
 static mizu_arrow *stage_arrow;
 static mizu_arrow_warn stage_warn;
 static int stage_rc;
+static int stage_fail;
 static mizu_slot_hdr stage_hdr;
 static uint8_t stage_name[MIZU_NAME_MAX];
 
@@ -2860,6 +2908,7 @@ static int arrow_stage_fn(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
   if (stage_rc != MIZU_OK) return 1;
   stage_hdr = *hdr;
   memcpy(stage_name, payload, hdr->len);
+  if (stage_fail) return 1;
   return 0;
 }
 
@@ -2909,7 +2958,7 @@ static void test_stage(void) {
                          MIZU_CAP_MIZL | MIZU_CAP_ATTRS) == MIZU_OK);
   assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_ERR);
   assert(stage_rc == MIZU_ERR);
-  assert(mizu_handle_keep_out((mizu_handle *) host) == 0);
+  assert(mizu_handle_keep_out(mizu_handle_of(host)) == 0);
   mizu_arrow_close(stage_arrow);
 
   /* the full conjunction: staged SHM_VEC, the bytes equal the raw write */
@@ -2918,9 +2967,16 @@ static void test_stage(void) {
          MIZU_OK);
   size_t total = mizu_arrow_size(stage_arrow);
   uint8_t *exp = calloc(1, total);
+  assert(exp != NULL);
+  memset(exp + MIZU_ZC_REFCOUNT_OFF, 0xA5,
+         MIZU_HEADER_SIZE - MIZU_ZC_REFCOUNT_OFF);
   mizu_arrow_warn w2;
   memset(&w2, 0, sizeof w2);
   mizu_arrow_write(stage_arrow, exp, &w2);
+  for (size_t i = MIZU_ZC_REFCOUNT_OFF; i < MIZU_HDR_VALID_OFF; i++)
+    assert(exp[i] == 0);   /* the direct writer keeps its standalone clear */
+  for (size_t i = MIZU_HDR_VALID_COUNT + 8; i < MIZU_HEADER_SIZE; i++)
+    assert(exp[i] == 0);
   assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_OK);
   assert(stage_rc == MIZU_OK);
   assert(stage_hdr.kind == MIZU_KIND_SHM_VEC);
@@ -2938,14 +2994,50 @@ static void test_stage(void) {
                 exp + MIZU_HDR_FLAGS_OFF, total - MIZU_HDR_FLAGS_OFF) == 0);
   assert(atomic_load_explicit(mizu_zc_rc(mizu_shm_addr(got)),
                               memory_order_acquire) == 2);
+  mizu_zc_unref(got);
   mizu_shm_close(got, 0);
   free(exp);
+
+  /* The bytes peer declines the MIZL tree, consuming it and surrendering the
+     region. Poison that recycled region, then fail a retained stage before
+     commit: no partial frame reaches the peer and no keeper is committed. */
+  void *obj = NULL;
+  assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_ERR && obj == NULL);
+  mizu_stage_reap(mizu_handle_of(host));
+  mizu_shm *rw = NULL;
+  assert(mizu_shm_open_rw(&rw, rname, 0) == MIZU_OK);
+  memset((uint8_t *) rw->addr + MIZU_ZC_REFCOUNT_OFF, 0xA5,
+         MIZU_HEADER_SIZE - MIZU_ZC_REFCOUNT_OFF);
+  mizu_shm_close(rw, 0);
+  stage_fail = 1;
+  assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_ERR);
+  assert(stage_rc == MIZU_OK && stage_hdr.kind == MIZU_KIND_SHM_VEC);
+  assert(stage_hdr.len == strlen(rname));
+  assert(memcmp(stage_name, rname, stage_hdr.len) == 0);
+  assert(mizu_handle_keep_out(mizu_handle_of(host)) == 0);
+  assert(mizu_channel_recv(peer, &obj, 0) == MIZU_TIMEOUT && obj == NULL);
+  stage_fail = 0;
+
+  /* Rollback recycles that checkout through spill_get_zc, whose one clear
+     precedes the private no-clear staged Arrow write. */
+  assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_OK);
+  assert(stage_hdr.len == strlen(rname));
+  assert(memcmp(stage_name, rname, stage_hdr.len) == 0);
+  assert(mizu_shm_open_rw(&rw, rname, 0) == MIZU_OK);
+  assert(atomic_load(mizu_zc_rc(rw->addr)) == 1);
+  assert(atomic_load(mizu_zc_flags_(rw->addr)) == 0);
+  for (size_t i = MIZU_HDR_FLAGS_OFF; i < MIZU_HDR_VALID_OFF; i++)
+    assert(((const uint8_t *) rw->addr)[i] == 0);
+  for (size_t i = MIZU_HDR_VALID_COUNT + 8; i < MIZU_HEADER_SIZE; i++)
+    assert(((const uint8_t *) rw->addr)[i] == 0);
+  mizu_shm_close(rw, 0);
+  assert(mizu_channel_recv(peer, &obj, 1000) == MIZU_ERR && obj == NULL);
 
   /* the churn signal declines ahead of the region checkout */
   mizu_arrow_close(stage_arrow);
   assert(mizu_arrow_open(&stage_arrow, &root, batches, 1, caps) ==
          MIZU_OK);
-  ((mizu_handle *) host)->fl.churn = 1;
+  (mizu_handle_of(host))->fl.churn = 1;
   assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_ERR);
   assert(stage_rc == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "churn") != NULL);
