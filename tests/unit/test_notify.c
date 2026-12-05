@@ -290,6 +290,18 @@ static void test_channel_destroy_watched(void) {
 static mizu_pool *ctrl, *wk;
 static char token[64];
 
+static struct {
+  mizu_pool *pool;
+  void (*cb)(void *);
+  void *ctx;
+} enroll;
+
+static void pool_enroll(const mizu_task *tasks, size_t n) {
+  assert(mizu_pool_task_notify(enroll.pool, tasks, n, 1) == MIZU_OK);
+  assert(mizu_pool_notify_arm(enroll.pool, 1) == MIZU_OK);
+  assert(mizu_pool_notify_watch(enroll.pool, enroll.cb, enroll.ctx) == MIZU_OK);
+}
+
 static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
                      size_t limit, mizu_result_sink *sink, int catching,
                      mizu_read_ctx *ctx) {
@@ -324,6 +336,9 @@ static void pool_pair(void) {
   assert(mizu_pool_create(&ctrl, &opts, &b) == MIZU_OK);
   assert(mizu_pool_token(ctrl, token, sizeof(token)) == MIZU_OK);
   assert(mizu_pool_worker_join(&wk, token, 0, &wb) == MIZU_OK);
+  enroll.pool = ctrl;
+  enroll.cb = count_cb;
+  enroll.ctx = NULL;
 }
 
 static void pool_end(void) {
@@ -346,9 +361,7 @@ static void test_pool_burst(void) {
     assert(mizu_pool_submit(ctrl, &b, &tasks[i], 1000) == MIZU_OK);
 
   /* announce -> arm -> watch, the protocol order */
-  assert(mizu_pool_task_notify(ctrl, tasks, K, 1) == MIZU_OK);
-  assert(mizu_pool_notify_arm(ctrl, 1) == MIZU_OK);
-  assert(mizu_pool_notify_watch(ctrl, count_cb, NULL) == MIZU_OK);
+  pool_enroll(tasks, K);
 
   /* the dump masks the NOTIFY bit: the row reads the plain slot */
   mizu_rs_row rows[64];
@@ -409,9 +422,7 @@ static void test_pool_rearm_keeps_signal(void) {
   assert(mizu_pool_dump_get(wk, &dump) == MIZU_OK);
   assert(dump.notify_sends == 1);
   assert(mizu_pool_submit(ctrl, &b, &t2, 1000) == MIZU_OK);
-  assert(mizu_pool_task_notify(ctrl, &t2, 1, 1) == MIZU_OK);
-  assert(mizu_pool_notify_arm(ctrl, 1) == MIZU_OK);
-  assert(mizu_pool_notify_watch(ctrl, count_cb, NULL) == MIZU_OK);
+  pool_enroll(&t2, 1);
   assert(wait_fires(1, 5000));
   settle(50);
   assert(fires == 1);
@@ -439,9 +450,7 @@ static void test_pool_withdraw(void) {
   mizu_bytes b = { (void *) "u", 1 };
   for (int i = 0; i < 2; i++)
     assert(mizu_pool_submit(ctrl, &b, &tasks[i], 1000) == MIZU_OK);
-  assert(mizu_pool_task_notify(ctrl, tasks, 2, 1) == MIZU_OK);
-  assert(mizu_pool_notify_arm(ctrl, 1) == MIZU_OK);
-  assert(mizu_pool_notify_watch(ctrl, count_cb, NULL) == MIZU_OK);
+  pool_enroll(tasks, 2);
   assert(mizu_pool_task_notify(ctrl, tasks, 2, 0) == MIZU_OK);
   assert(mizu_pool_notify_arm(ctrl, 0) == MIZU_OK);
 
@@ -552,8 +561,8 @@ static void test_pool_owner_death_watch(void) {
   mizu_pool *sub2 = NULL;
   assert(mizu_pool_attach(&sub2, dtok, &bytesb) == MIZU_OK);
   fires = 0;
-  assert(mizu_pool_notify_arm(sub2, 1) == MIZU_OK);
-  assert(mizu_pool_notify_watch(sub2, count_cb, NULL) == MIZU_OK);
+  enroll.pool = sub2;
+  pool_enroll(NULL, 0);
 
   /* the forked child abandons its inherited armed handle: only the
      child's copies go, the parent's watch stays (plain exit: the
@@ -724,6 +733,32 @@ static void test_pool_owner_watch_fail(void) {
 
 // Endpoint mechanics -------------------------------------------------------------------
 
+#ifdef __APPLE__
+static void test_watch_owns_fd(void) {
+  const char *livedir = mizu_live_dir();
+  assert(livedir != NULL);
+  char region[64];
+  int rn = snprintf(region, sizeof(region), "/mizu_2_%ld", mizu_self_pid());
+  assert(rn > 0 && (size_t) rn < sizeof(region));
+  const char *err = NULL;
+  mizu_notify_ep *ep = mizu_notify_ep_open(livedir, region, "owned", &err);
+  assert(ep != NULL);
+  fires = 0;
+  mizu_notify_watch *watch =
+    mizu_notify_watch_start(mizu_notify_ep_handle(ep), count_cb, NULL);
+  assert(watch != NULL);
+  mizu_notify_tx *tx = mizu_notify_tx_open(livedir, region, "owned");
+  assert(tx != NULL);
+  mizu_notify_ep_close(ep, 0);
+  mizu_notify_tx_send(tx);
+  assert(wait_fires(1, 5000));
+  mizu_notify_watch_stop(watch);
+  mizu_notify_tx_close(tx);
+  mizu_notify_ep_unlink(livedir, region, "owned");
+  puts("ok watch_owns_fd");
+}
+#endif
+
 /* Direct endpoint/tx behavior: the stale-path absorb, the filesystem
    residue discipline, and the sun_path budget. */
 static void test_endpoint_paths(void) {
@@ -836,6 +871,9 @@ int main(void) {
 #endif
 #ifdef __linux__
   test_pool_owner_watch_fail();
+#endif
+#ifdef __APPLE__
+  test_watch_owns_fd();
 #endif
   test_endpoint_paths();
   test_reap_grammar();

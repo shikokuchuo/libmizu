@@ -23,11 +23,12 @@
 
 static mizu_binding bytesb;
 static int exec_mode = 0;  /* 0 echo, 1 strand (no publish), 2 infra fail,
-                              3 abandon (eval_mark + longjmp), 4 ERR inline,
+                              3 abandon (recovery mark + longjmp), 4 ERR inline,
                               5 ERR tiered, 6 cancel self mid-exec,
                               7 publish stage fail, 8 ERR past the inline
                               budget, 9 ERR tiered stage fail,
-                              10 ERR empty envelope */
+                              10 ERR empty envelope, 11 nested help then
+                              abandon */
 static int err_read = 0;   /* read_fn returns the ERR envelope's bytes */
 static int fail_read = 0;  /* read_fn fails the "rf" payload (no CONSUME) */
 static int stage_fail = 0; /* the modal stage wrapper fails every stage */
@@ -104,7 +105,7 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
     return 1;   /* infrastructure failure: takes the worker down */
   case 3:
     if (!catching) {
-      mizu_pool_eval_mark(sink->p, 1);
+      mizu_pool_exec_recovery_mark(sink->p, 1);
       longjmp(abandon_jmp, 1);   /* the binding's unwind path (R's longjmp) */
     }
     break;
@@ -157,6 +158,18 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
     mizu_bytes b = { (void *) "x", 0 };
     assert(mizu_result_publish_err(sink, &b, 0) == 1);
     return 0;
+  }
+  case 11: {
+    if (catching) break;
+    mizu_pool_exec_recovery_mark(sink->p, 1);
+    mizu_bytes b = { (void *) "nested", 6 };
+    mizu_task nested;
+    assert(mizu_pool_submit(sink->p, &b, &nested, 0) == MIZU_OK);
+    void *obj = NULL;
+    assert(mizu_pool_collect(sink->p, &nested, &obj, 1000) == MIZU_OK);
+    assert(((mizu_bytes *) obj)->len == 6);
+    mizu_bytes_free(obj);
+    longjmp(abandon_jmp, 1);
   }
   default:
     break;
@@ -250,7 +263,7 @@ static void pool_pair(uint32_t workers, uint32_t joined, uint32_t max_sub,
   make_binding(&b, 0);
   make_binding(&wb, 1);
   assert(mizu_pool_create(&ctrl, &opts, &b) == MIZU_OK);
-  assert(mizu_handle_keep_out((const mizu_handle *) ctrl) == -1);
+  assert(mizu_handle_keep_out(mizu_handle_of(ctrl)) == -1);
   assert(mizu_pool_token(ctrl, token, sizeof(token)) == MIZU_OK);
   assert(joined >= 1 && joined <= workers && joined <= 2);
   assert(mizu_pool_worker_join(&wk, token, 0, &wb) == MIZU_OK);
@@ -328,9 +341,9 @@ static void test_spill(void) {
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &t, big, n);
 
-  uint64_t hits_before = ((mizu_handle *) ctrl)->fl.hits;
+  uint64_t hits_before = (mizu_handle_of(ctrl))->fl.hits;
   mizu_task t2 = submit_bytes(ctrl, big, n);
-  assert(((mizu_handle *) ctrl)->fl.hits > hits_before);
+  assert((mizu_handle_of(ctrl))->fl.hits > hits_before);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &t2, big, n);
   free(big);
@@ -344,7 +357,7 @@ static void test_spill(void) {
    fallback lift here. */
 static void test_submit_sweep_churn(void) {
   pool_pair(1, 1, 8, 64, 64, 64, 512);
-  mizu_handle *h = (mizu_handle *) ctrl;
+  mizu_handle *h = mizu_handle_of(ctrl);
   mizu_keeper tab[1];
   memset(tab, 0, sizeof(tab));
   mizu_shm *z = mizu_spill_region_get(&h->fl, 100);
@@ -733,24 +746,70 @@ static void test_leave_fails_executing(void) {
   puts("ok leave_fails_executing");
 }
 
-/* The unwind path: an abandoned catching = 0 eval (a binding's longjmp)
-   mints the in-flight task's sink through mizu_pool_unwind_sink for the
-   ERR publish; the worker loop heals and continues. */
-static void test_unwind(void) {
+static void recovery_pool_pair(void) {
   pool_pair(1, 1, 8, 64, 64, 64, 512);
+  assert(mizu_pool_leave(wk) == MIZU_OK);
+  mizu_pool_destroy(wk);
+  mizu_binding wb;
+  make_binding(&wb, 1);
+  wb.flags = MIZU_BINDING_EXEC_UNWIND;
+  assert(mizu_pool_worker_join(&wk, token, 0, &wb) == MIZU_OK);
+}
+
+/* Without the capability, neither an ordinary execution's stale identity nor
+   an abandoned execution's mark can mint a recovery sink. */
+static void test_exec_recovery_capability(void) {
+  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  mizu_task ordinary = submit_bytes(ctrl, "ok", 2);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  collect_bytes(ctrl, &ordinary, "ok", 2);
+
+  mizu_result_sink sink;
+  mizu_pool_exec_recovery_mark(wk, 1);
+  assert(mizu_pool_exec_recovery_active(wk) == 0);
+  assert(mizu_pool_exec_recovery_sink(wk, &sink) == 0);
+
+  exec_mode = 3;
+  mizu_task t = submit_bytes(ctrl, "x", 1);
+  if (setjmp(abandon_jmp) == 0) {
+    mizu_pool_step(wk, 0);
+    assert(0);
+  }
+  assert(mizu_pool_exec_recovery_active(wk) == 0);
+  assert(mizu_pool_exec_recovery_sink(wk, &sink) == 0);
+  assert(mizu_pool_task_state(ctrl, &t) == MIZU_RS_RUNNING);
+  exec_mode = 0;
+  assert(mizu_pool_leave(wk) == MIZU_OK);
+  void *obj = NULL;
+  assert(mizu_pool_collect(ctrl, &t, &obj, 1000) == MIZU_ERR);
+  assert(strcmp(mizu_pool_error(ctrl),
+                "worker died while executing this task") == 0);
+  pool_end();
+  puts("ok exec_recovery_capability");
+}
+
+/* An opted-in outermost abandonment recovers its saved sink. Consuming the
+   sink and publishing its outcome are both exactly once. */
+static void test_exec_recovery(void) {
+  recovery_pool_pair();
+  assert(mizu_pool_exec_recovery_active(NULL) == 0);
+  assert(mizu_pool_exec_recovery_active(wk) == 0);
   exec_mode = 3;
   mizu_task t = submit_bytes(ctrl, "x", 1);
   if (setjmp(abandon_jmp) == 0) {
     mizu_pool_step(wk, 0);
     assert(0);   /* the exec abandons: step never returns */
   }
+  assert(mizu_pool_exec_recovery_active(wk) == 1);
   mizu_result_sink sink;
-  assert(mizu_pool_unwind_sink(wk, &sink) == 1);
+  assert(mizu_pool_exec_recovery_sink(wk, &sink) == 1);
+  assert(mizu_pool_exec_recovery_active(wk) == 0);
+  assert(mizu_pool_exec_recovery_sink(wk, &sink) == 0);
   static const char emsg[] = "eval blew up";
   assert(sizeof(emsg) <= sink.inline_max);
   memcpy(sink.payload, emsg, sizeof(emsg));
   assert(mizu_result_publish_err(&sink, NULL, (uint32_t) sizeof(emsg)) == 1);
-  assert(mizu_pool_unwind_sink(wk, &sink) == 0);   /* no eval in flight */
+  assert(mizu_pool_task_state(ctrl, &t) == MIZU_RS_ERR);
 
   void *obj = NULL;
   assert(mizu_pool_collect(ctrl, &t, &obj, 1000) == MIZU_ERR);
@@ -761,7 +820,30 @@ static void test_unwind(void) {
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &t2, "ok", 2);
   pool_end();
-  puts("ok unwind");
+  puts("ok exec_recovery");
+}
+
+/* Nested help contains its own execution and never replaces the outermost
+   recovery identity. */
+static void test_exec_recovery_nested(void) {
+  recovery_pool_pair();
+  exec_mode = 11;
+  mizu_task t = submit_bytes(ctrl, "outer", 5);
+  if (setjmp(abandon_jmp) == 0) {
+    mizu_pool_step(wk, 0);
+    assert(0);
+  }
+  mizu_result_sink sink;
+  assert(mizu_pool_exec_recovery_sink(wk, &sink) == 1);
+  static const char emsg[] = "outer boom";
+  memcpy(sink.payload, emsg, sizeof(emsg));
+  assert(mizu_result_publish_err(&sink, NULL, (uint32_t) sizeof(emsg)) == 1);
+  void *obj = NULL;
+  assert(mizu_pool_collect(ctrl, &t, &obj, 1000) == MIZU_ERR);
+  assert(strcmp(mizu_pool_error(ctrl), "task failed: outer boom") == 0);
+  exec_mode = 0;
+  pool_end();
+  puts("ok exec_recovery_nested");
 }
 
 /* A retired worker lingers as the lifetime anchor for its uncollected
@@ -941,24 +1023,27 @@ static void test_sub_slot_recycle(void) {
     mizu_pool_destroy(s);   /* nothing outstanding: slot -> FREE */
   }
 
-  /* a PENDING task outstanding keeps the slot LIVE past the destroy;
-     the claim probe reaps it (the task cancels and skips at pop) */
-  mizu_pool *s;
-  assert(mizu_pool_attach(&s, token, &b) == MIZU_OK);
-  mizu_task doomed = submit_bytes(s, "doomed", 6);
-  (void) doomed;
-  mizu_pool_destroy(s);
+  /* Repeated dead-submitter reaps transfer the acquired lock to each new
+     claimant: a PENDING task keeps the old slot LIVE, its entry cancels and
+     skips at pop, and the new claimant's task runs normally. */
+  for (int i = 0; i < 2; i++) {
+    mizu_pool *s;
+    assert(mizu_pool_attach(&s, token, &b) == MIZU_OK);
+    mizu_task doomed = submit_bytes(s, "doomed", 6);
+    (void) doomed;
+    mizu_pool_destroy(s);
 
-  mizu_pool *s2;
-  assert(mizu_pool_attach(&s2, token, &b) == MIZU_OK);
-  mizu_task t = submit_bytes(s2, "alive", 5);
-  exec_calls = 0;
-  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
-  assert(exec_calls == 0);
-  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
-  assert(exec_calls == 1);
-  collect_bytes(s2, &t, "alive", 5);
-  mizu_pool_destroy(s2);
+    mizu_pool *s2;
+    assert(mizu_pool_attach(&s2, token, &b) == MIZU_OK);
+    mizu_task t = submit_bytes(s2, "alive", 5);
+    exec_calls = 0;
+    assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+    assert(exec_calls == 0);
+    assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+    assert(exec_calls == 1);
+    collect_bytes(s2, &t, "alive", 5);
+    mizu_pool_destroy(s2);
+  }
   pool_end();
   puts("ok sub_slot_recycle");
 }
@@ -1492,7 +1577,7 @@ static void zc_pool_pair(uint32_t workers, uint32_t joined, uint32_t max_sub,
 }
 
 static void spill_info(mizu_pool *p, uint32_t *fl, uint32_t *led) {
-  mizu_handle_spill_info((const mizu_handle *) p, fl, led);
+  mizu_handle_spill_info(mizu_handle_of(p), fl, led);
 }
 
 /* The lent-region ledger keys a worker handle's result regions by
@@ -1738,8 +1823,18 @@ static void test_zombie_entry(void) {
   assert(freed);
 
   /* slot reuse: the zombie entry (incarnation 1) queues ahead of the new
-     one (incarnation 2) — the guard drops it without executing */
+     one (incarnation 2) — the guard drops it without executing. Commit stamps
+     the new entry from the sequence already installed in the result slot. */
   mizu_task t2 = submit_bytes(ctrl, "second", 6);
+  size_t rings_off = 128 + (size_t) h.max_workers * sizeof(mizu_wk_slot) +
+    (size_t) h.max_submitters * sizeof(mizu_sub_slot) + MIZU_TIER_SIZE;
+  mizu_entry_hdr *new_eh = (mizu_entry_hdr *) (base + rings_off +
+                                               MIZU_INJ_META_SIZE + h.slot);
+  uint64_t committed = atomic_load_explicit(&rs0->state, memory_order_acquire);
+  assert(new_eh->rs_index == mizu_task_rs_index(&t2));
+  assert(new_eh->rs_seq == mizu_task_seq(&t2));
+  assert(mizu_rs_st(committed) == MIZU_RS_PENDING);
+  assert(mizu_rs_seq(committed) == new_eh->rs_seq);
   assert(mizu_pool_worker_join(&wk, token, 0, &wb) == MIZU_OK);
   exec_calls = 0;
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* the zombie */
@@ -1950,7 +2045,10 @@ static void test_hdr_validate(void) {
   const size_t region_size = mizu_shm_size(shm);
 
   mizu_pool_hdr v;
+  h.worker_ident = UINT64_MAX;
   assert(mizu_pool_hdr_validate(&h, region_size, &v) == NULL);
+  assert(v.worker_ident == 0);
+  assert(h.worker_ident == UINT64_MAX);
   assert(mizu_pool_hdr_validate(&h, 32, NULL) != NULL);
 
   mizu_pool_hdr bad = h;
@@ -2139,7 +2237,7 @@ static void test_handle_guards(void) {
   assert(mizu_pool_signals(NULL) == NULL);
   assert(mizu_pool_help_once(NULL) == -1);
   assert(mizu_pool_deque_pull(NULL, 1) == -1);
-  mizu_pool_submit_wake(NULL, 1);   /* total: a no-op */
+  mizu_pool_submit_batch_abandon_wake(NULL, 1);   /* total: a no-op */
   assert(mizu_pool_leave(NULL) == MIZU_OK);
   assert(mizu_pool_stop(NULL, 0) == MIZU_OK);
   assert(mizu_pool_retire(NULL, 0) == MIZU_ERR);
@@ -3318,6 +3416,70 @@ static void test_ready_claim_storm(void) {
   puts("ok ready_claim_storm");
 }
 
+#ifdef MIZU_DEBUG
+/* Reentry must recover first, and the recovered sink publishes exactly once. */
+static void test_exec_recovery_publish_asserts(void) {
+  for (volatile int republish = 0; republish < 2; republish++) {
+    assert(fflush(NULL) == 0);
+    int ready[2];
+    assert(pipe(ready) == 0);
+    pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+      close(ready[0]);
+      recovery_pool_pair();
+      if (write(ready[1], token, sizeof token) != sizeof token) _exit(2);
+      exec_mode = 3;
+      mizu_task t = submit_bytes(ctrl, "x", 1);
+      (void) t;
+      if (setjmp(abandon_jmp) == 0) {
+        mizu_pool_step(wk, 0);
+        _exit(3);
+      }
+      if (!mizu_pool_exec_recovery_active(wk)) _exit(4);
+      if (republish) {
+        mizu_result_sink sink;
+        if (mizu_pool_exec_recovery_sink(wk, &sink) != 1) _exit(5);
+        static const char emsg[] = "boom";
+        memcpy(sink.payload, emsg, sizeof(emsg));
+        if (mizu_result_publish_err(&sink, NULL, (uint32_t) sizeof(emsg)) != 1)
+          _exit(6);
+        (void) mizu_result_publish_err(&sink, NULL, (uint32_t) sizeof(emsg));
+        _exit(7);
+      }
+      mizu_pool_step(wk, 0);
+      _exit(8);
+    }
+    close(ready[1]);
+    char child_token[64];
+    assert(read(ready[0], child_token, sizeof child_token) ==
+           sizeof child_token);
+    close(ready[0]);
+    int status;
+    assert(waitpid(pid, &status, 0) == pid);
+    assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+
+    char name[64];
+    int n = snprintf(name, sizeof name, MIZU_PREFIX_LITERAL "%s", child_token);
+    assert(n > 0 && (size_t) n < sizeof name);
+    mizu_shm *orphan = mizu_shm_open_rw_heap(name, 0);
+    assert(orphan != NULL);
+    mizu_shm_close(orphan, 1);
+    const char *dir = mizu_live_dir();
+    assert(dir != NULL);
+    const char *suffixes[] = { ".owner", ".wk.0", ".sub.0" };
+    for (size_t i = 0; i < sizeof suffixes / sizeof *suffixes; i++) {
+      char path[MIZU_PATH_BUF];
+      n = snprintf(path, sizeof path, "%s/mizu_%s%s", dir, child_token,
+                   suffixes[i]);
+      assert(n > 0 && (size_t) n < sizeof path);
+      assert(unlink(path) == 0);
+    }
+  }
+  puts("ok exec_recovery_publish_asserts");
+}
+#endif
+
 /* The forked-child teardown: the fork guard refuses the verbs, then
    abandon frees only the child's copies — the parent's pool is
    unharmed. */
@@ -4317,7 +4479,7 @@ static void test_split_waiter(void) {
   opts.slot_size = 512;
   mizu_binding b, wb;
   make_binding(&b, 0);
-  b.flags = 2u;
+  b.flags = 4u;
   assert(mizu_pool_create(&ctrl, &opts, &b) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "unknown binding flags") != NULL);
   b.flags = MIZU_BINDING_SPLIT_WAITER;
@@ -4331,7 +4493,7 @@ static void test_split_waiter(void) {
   size_t n = 100 * 1024;
   unsigned char *big = malloc(n);
   for (size_t i = 0; i < n; i++) big[i] = (unsigned char) (i * 31u);
-  mizu_handle *h = (mizu_handle *) ctrl;
+  mizu_handle *h = mizu_handle_of(ctrl);
 
   mizu_task t = submit_bytes(ctrl, big, n);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
@@ -4766,9 +4928,9 @@ static void test_batch_abandon(void) {
   }
   stage_jmp_at = -1;
   assert(n_out == 2);
-  mizu_pool_submit_wake(sub, n_out);
-  mizu_pool_submit_wake(sub, 0);
-  mizu_pool_submit_wake(wk, n_out);   /* a worker handle: a no-op */
+  mizu_pool_submit_batch_abandon_wake(sub, n_out);
+  mizu_pool_submit_batch_abandon_wake(sub, 0);
+  mizu_pool_submit_batch_abandon_wake(wk, n_out);   /* a worker handle: a no-op */
   while (mizu_pool_step(wk, 0) == MIZU_STEP_TASK) { }
   for (size_t i = 0; i < n_out; i++)
     collect_bytes(sub, &ts[i], "x", 1);
@@ -4854,6 +5016,9 @@ int main(void) {
   test_collect_recheck();
   test_ready_claim_storm();
   test_abandon_fork();
+#ifdef MIZU_DEBUG
+  test_exec_recovery_publish_asserts();
+#endif
 #endif
   test_unpark_idle();
   test_unpark_waking();
@@ -4882,7 +5047,9 @@ int main(void) {
   test_infra_failure_and_reap();
   test_leave_fails_in_flight();
   test_leave_fails_executing();
-  test_unwind();
+  test_exec_recovery_capability();
+  test_exec_recovery();
+  test_exec_recovery_nested();
   test_retire_lame_duck();
   test_lame_duck_role_guard();
   test_orphan_drain();

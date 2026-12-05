@@ -834,6 +834,9 @@ struct mizu_arrow {
   size_t root_blob_len;
   int any_str;
   int sized;
+#ifdef MIZU_DEBUG
+  int validated;
+#endif
   size_t attrs_off;
   size_t root_size;      /* the root blob's byte count */
   size_t total;
@@ -841,10 +844,12 @@ struct mizu_arrow {
   size_t ix_size;        /* memoized complete inline frame size */
 };
 
+static size_t arrow_col_blob(const mizu_arrow *a, int64_t col, uint8_t *dst);
+
 static size_t arrow_ix_col_blob_size(const mizu_arrow *a, int64_t col) {
   arrow_scol *sc = &a->scols[col];
   if (sc->ix_blob_size == 0)
-    sc->ix_blob_size = mizu_arrow_col_blob(a, col, NULL);
+    sc->ix_blob_size = arrow_col_blob(a, col, NULL);
   return sc->ix_blob_size;
 }
 
@@ -1391,8 +1396,9 @@ static void arrow_size_col(mizu_arrow *a, int col, arrow_scol *c) {
     c->nulls += arrow_nulls(a, col, b);
 }
 
-/* Infallible — the batch vetting and the string walks ran at open. */
+/* Infallible — the batch vetting ran at open and local strings at validation. */
 static void arrow_size_pass(mizu_arrow *a) {
+  MIZU_ASSERT(a->validated);
   const int ncols = a->ncols;
   size_t cur = MIZU_ALIGN64(MIZU_HEADER_SIZE + MIZU_MIZL_ENTRY_SIZE * (size_t) ncols);
   int any_atomic_nulls = 0;
@@ -1476,6 +1482,7 @@ static void arrow_write_cvt(uint8_t *dst, const mizu_arrow *a, int col,
 static void arrow_write_str(uint8_t *block, mizu_arrow *a, int col,
                             int64_t rows, int has_nulls) {
   const arrow_pcol *pc = &a->cols[col];
+  MIZU_ASSERT(pc->kind == MIZU_ARROW_STR && pc->str_walked);
   mizu_mizs_geom g = mizu_mizs_geometry(rows);
   uint8_t *validity = block + g.validity;
   int64_t *offs = (int64_t *) (block + g.offsets);
@@ -1486,6 +1493,21 @@ static void arrow_write_str(uint8_t *block, mizu_arrow *a, int col,
   int64_t done = 0, run = 0;
   offs[0] = 0;
   if (!has_nulls && pc->str_form != 3) {
+    if (a->nb == 1 && pc->str_form == 2) {
+      const ArrowArray *ba = a->batches[0]->children[col];
+      if (ba->length > 0 && ba->offset == 0 &&
+          (uint64_t) ba->length <= (uint64_t) (SIZE_MAX / 8 - 1)) {
+        int64_t first;
+        memcpy(&first, ba->buffers[1], 8);
+        if (first == 0) {
+          /* Open-time validation proves the spans; this batch already has
+             the destination's offset width and origin. */
+          memcpy(offs, ba->buffers[1], 8 * ((size_t) ba->length + 1));
+          memcpy(data, ba->buffers[2], (size_t) pc->str_bytes);
+          return;
+        }
+      }
+    }
     for (size_t b = 0; b < a->nb; b++) {
       const ArrowArray *ba = a->batches[b]->children[col];
       if (ba->length == 0) continue;
@@ -1525,6 +1547,7 @@ static void arrow_write_str(uint8_t *block, mizu_arrow *a, int col,
    offsets narrowing as they go. */
 int64_t mizu_arrow_col_utf8(const mizu_arrow *a, int64_t col, int32_t *offs,
                             uint8_t *data) {
+  MIZU_ASSERT(a->validated);
   if (col < 0 || col >= a->ncols) return -1;
   const arrow_pcol *pc = &a->cols[col];
   if (pc->kind != MIZU_ARROW_STR || pc->str_form == 3 ||
@@ -1572,6 +1595,7 @@ static void arrow_write_dict(uint8_t *dst, const mizu_arrow *a, int col) {
   int64_t done = 0;
   for (size_t b = 0; b < a->nb; b++) {
     const ArrowArray *ba = a->batches[b]->children[col];
+    MIZU_ASSERT(ba->dictionary != NULL);
     const uint8_t *idx = (const uint8_t *) ba->buffers[1];
     const uint8_t *valid = arrow_nulls(a, col, b) != 0 ?
       (const uint8_t *) ba->buffers[0] : NULL;
@@ -1669,6 +1693,7 @@ static void arrow_bitmap_write(uint8_t *dst, const mizu_arrow *a, int col,
 
 int64_t mizu_arrow_col_validity(const mizu_arrow *a, int64_t col,
                                 uint8_t *dst) {
+  MIZU_ASSERT(a->validated);
   if (col < 0 || col >= a->ncols) return 0;
   int64_t nulls = 0;
   for (size_t b = 0; b < a->nb; b++) nulls += arrow_nulls(a, (int) col, b);
@@ -1699,14 +1724,14 @@ MIZU_STATIC_ASSERT(sizeof(arrow_elem) == MIZU_MIZL_ENTRY_SIZE &&
                    offsetof(arrow_elem, length) == MIZU_MIZL_LENGTH_OFF,
                    "arrow_elem prefixes the MIZL wire directory entry");
 
-void mizu_arrow_write(mizu_arrow *a, void *base_, mizu_arrow_warn *warn) {
+/* spill_get_zc owns the reserved-band clear on the staged path. */
+static void arrow_write_staged(mizu_arrow *a, void *base_,
+                               mizu_arrow_warn *warn) {
+  MIZU_ASSERT(a->validated);
   if (!a->sized) arrow_size_pass(a);
   uint8_t *base = (uint8_t *) base_;
   const int ncols = a->ncols;
   const int64_t rows = a->rows;
-  /* the reserved header band [24-63]: a recycled region carries stale
-     words — the zc refcount included, which retain_zc stores after */
-  memset(base + MIZU_ZC_REFCOUNT_OFF, 0, MIZU_HEADER_SIZE - MIZU_ZC_REFCOUNT_OFF);
   size_t cur = MIZU_ALIGN64(MIZU_HEADER_SIZE + MIZU_MIZL_ENTRY_SIZE * (size_t) ncols);
   int64_t *tab = a->tab;
   for (int i = 0; i < ncols; i++) {
@@ -1853,6 +1878,15 @@ void mizu_arrow_write(mizu_arrow *a, void *base_, mizu_arrow_warn *warn) {
     memcpy(base + MIZU_MIZL_ATTRS_OFF, &ao64, 8);
     memcpy(base + MIZU_MIZL_ATTRS_SIZE_OFF, &as64, 8);
   }
+}
+
+void mizu_arrow_write(mizu_arrow *a, void *base, mizu_arrow_warn *warn) {
+  MIZU_ASSERT(a->validated);
+  if (!a->sized) arrow_size_pass(a);
+  /* Direct writes keep the standalone recycled-region contract. */
+  memset((uint8_t *) base + MIZU_ZC_REFCOUNT_OFF, 0,
+         MIZU_HEADER_SIZE - MIZU_ZC_REFCOUNT_OFF);
+  arrow_write_staged(a, base, warn);
 }
 
 #ifdef MIZU_TEST_HOOKS
@@ -2018,6 +2052,9 @@ static mizu_status arrow_open(mizu_arrow **out, const ArrowSchema *schema,
         arrow_size_str(a, i) < 0)
       goto fail;
   }
+#ifdef MIZU_DEBUG
+  a->validated = !lazy;
+#endif
   *out = a;
   return MIZU_OK;
 fail:
@@ -2045,6 +2082,9 @@ mizu_status mizu_arrow_validate(mizu_arrow *a) {
     if (arrow_size_str(a, i) < 0) return MIZU_ERR;
     a->sized = 0;
   }
+#ifdef MIZU_DEBUG
+  a->validated = 1;
+#endif
   return MIZU_OK;
 }
 
@@ -2095,6 +2135,7 @@ static size_t arrow_body_bytes(int64_t rows, size_t width) {
 
 size_t mizu_arrow_col_body(const mizu_arrow *a, int64_t col, uint8_t *dst,
                            mizu_arrow_warn *warn) {
+  MIZU_ASSERT(a->validated);
   if (col < 0 || col >= a->ncols) return 0;
   const arrow_pcol *pc = &a->cols[col];
   const int64_t rows = a->rows;
@@ -2119,7 +2160,7 @@ size_t mizu_arrow_col_body(const mizu_arrow *a, int64_t col, uint8_t *dst,
   }
 }
 
-size_t mizu_arrow_col_blob(const mizu_arrow *a, int64_t col, uint8_t *dst) {
+static size_t arrow_col_blob(const mizu_arrow *a, int64_t col, uint8_t *dst) {
   if (col < 0 || col >= a->ncols) return 0;
   const arrow_pcol *pc = &a->cols[col];
   switch (pc->kind) {
@@ -2135,6 +2176,11 @@ size_t mizu_arrow_col_blob(const mizu_arrow *a, int64_t col, uint8_t *dst) {
     /* CVT / STR: no attribute dict on the by-value tiers */
     return 0;
   }
+}
+
+size_t mizu_arrow_col_blob(const mizu_arrow *a, int64_t col, uint8_t *dst) {
+  MIZU_ASSERT(a->validated);
+  return arrow_col_blob(a, col, dst);
 }
 
 static void arrow_ixe_body(arrow_ixe *e, const mizu_arrow *a, int64_t col,
@@ -2214,16 +2260,27 @@ static size_t arrow_ix_col_write(const mizu_arrow *a, int64_t col,
   return arrow_ixe_done(&e);
 }
 
+static size_t arrow_ix_str_size(const mizu_arrow *a, const arrow_pcol *pc) {
+  if (pc->str_bytes < 0) return SIZE_MAX;
+  size_t n = arrow_body_bytes(a->rows, 4);
+  n = arrow_ixe_size_add(n, MIZU_IX_TAG8_SIZE);
+  return arrow_ixe_size_add(n, (size_t) pc->str_bytes);
+}
+
 static size_t arrow_ix_col_size(const mizu_arrow *a, int64_t col) {
   arrow_scol *sc = &a->scols[col];
-  if (sc->ix_size == 0)
-    sc->ix_size = arrow_ix_col_write(a, col, NULL, 0, NULL);
+  if (sc->ix_size == 0) {
+    const arrow_pcol *pc = &a->cols[col];
+    sc->ix_size = pc->kind == MIZU_ARROW_STR && pc->str_walked ?
+      arrow_ix_str_size(a, pc) : arrow_ix_col_write(a, col, NULL, 0, NULL);
+  }
   return sc->ix_size;
 }
 
 size_t mizu_arrow_write_ix_col(const mizu_arrow *a, int64_t col,
                                uint8_t *dst, size_t cap,
                                mizu_arrow_warn *warn) {
+  MIZU_ASSERT(a->validated);
   if (col < 0 || col >= a->ncols) return 0;
   const size_t n = arrow_ix_col_size(a, col);
   if (dst == NULL) return n;
@@ -2272,6 +2329,7 @@ static size_t arrow_ix_frame_size(const mizu_arrow *a) {
 
 size_t mizu_arrow_write_ix(const mizu_arrow *a, uint8_t *dst, size_t cap,
                            mizu_arrow_warn *warn) {
+  MIZU_ASSERT(a->validated);
   const size_t n = arrow_ix_frame_size(a);
   if (dst == NULL) return n;
   if (n == SIZE_MAX || n > cap) return SIZE_MAX;
@@ -2308,12 +2366,14 @@ int mizu_arrow_remote(mizu_arrow *a, int64_t col, const char *ident,
 }
 
 void mizu_arrow_root_blob(mizu_arrow *a, const void *blob, size_t len) {
+  MIZU_ASSERT(a->validated);
   a->root_blob = blob;
   a->root_blob_len = len;
   a->sized = 0;
 }
 
 void mizu_arrow_tz(mizu_arrow *a, int64_t col, const char *tz) {
+  MIZU_ASSERT(a->validated);
   if (col < 0 || col >= a->ncols) return;
   a->cols[col].tz_o = tz;
   a->scols[col].ix_size = 0;
@@ -2323,14 +2383,13 @@ void mizu_arrow_tz(mizu_arrow *a, int64_t col, const char *tz) {
 }
 
 size_t mizu_arrow_size(mizu_arrow *a) {
+  MIZU_ASSERT(a->validated);
   if (!a->sized) arrow_size_pass(a);
   return a->total;
 }
 
-mizu_status mizu_arrow_stage(mizu_handle *h, mizu_arrow *a,
-                             mizu_slot_hdr *hdr, unsigned char *payload,
-                             mizu_arrow_warn *warn) {
-  /* the gate, touching no shared state */
+static mizu_status arrow_stage_gate(const mizu_handle *h,
+                                    const mizu_arrow *a) {
   const uint32_t need = MIZU_CAP_MIZL | MIZU_CAP_ATTRS |
     (a->any_str ? MIZU_CAP_MIZS : 0u);
   if ((a->peer_caps & need) != need) {
@@ -2343,16 +2402,23 @@ mizu_status mizu_arrow_stage(mizu_handle *h, mizu_arrow *a,
                         "the spill churn signal is raised");
     return MIZU_ERR;
   }
+  return MIZU_OK;
+}
+
+mizu_status mizu_arrow_stage(mizu_handle *h, mizu_arrow *a,
+                             mizu_slot_hdr *hdr, unsigned char *payload,
+                             mizu_arrow_warn *warn) {
+  if (arrow_stage_gate(h, a) != MIZU_OK) return MIZU_ERR;
   /* a lazy open's pending string walks (a no-op past an eager open or an
      explicit validate): the size pass needs every local byte total */
   if (mizu_arrow_validate(a) != MIZU_OK) return MIZU_ERR;
   if (!a->sized) arrow_size_pass(a);
   mizu_stage_reap(h);
   mizu_shm *shm;
-  if (mizu_stage_spill_get(h, a->total, &shm) != MIZU_OK) return MIZU_ERR;
+  if (mizu_stage_spill_get_zc(h, a->total, &shm) != MIZU_OK) return MIZU_ERR;
   uint8_t *base = (uint8_t *) shm->addr;
   memset(warn, 0, sizeof(*warn));
-  mizu_arrow_write(a, base, warn);
+  arrow_write_staged(a, base, warn);
   hdr->kind = MIZU_KIND_SHM_VEC;
   hdr->len = (uint32_t) shm->name_len;
   hdr->aux = mizu_aux_shm_vec(MIZU_TYPE_VEC, (uint64_t) a->total);

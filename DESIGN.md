@@ -64,6 +64,7 @@ The publisher clears the bit as it signals (the winner of the clear sends), so o
 The sender opens its cached tx before claiming the edge: an open failure leaves the announce in place and the next armed sighting retries, whereas claiming first could consume the edge without sending.
 The pool coalesces per submitter: the slot's gate selects the endpoint wake, and the first publisher past it clears the submitter's `notify` word, so there is one signal per burst, however many workers publish.
 That clear is load-gated: once the burst's first publisher has won the word, every later publish pays one shared acquire load, not a locked RMW on the submitter's line.
+All RMWs to the channel entity parked word and pool submitter notify word pass through the two internal wait-word accessors; `tools/check-rmw.sh` rejects direct writes. The sole plain-store exception is the reviewed one-writer reset when a new claimant owns a FREE submitter slot.
 Spurious and stale signals are absorbed by the drain-and-recheck; a datagram queued while disarmed is dropped at the handle's disarmed-to-armed transition, never at a re-arm: under a standing arm a clear word is a publish's signal in flight, left for the watch.
 That arm-time drain is an active consume on every platform (a non-blocking read of the endpoint socket on POSIX, a zero-timeout wait on the auto-reset event on Windows), so a signal queued while disarmed cannot fire a later-installed watch.
 A re-arm of a continuously armed word skips the drain, and skips the RMW when the announce stands, re-storing it when a publish cleared it; the fence and the caller's re-check still close the protocol.
@@ -72,7 +73,7 @@ The handle, not the word, knows which transition an arm is (the word's observed 
 A terminal that publishes nothing still wakes an armed consumer.
 The channel's watch chains the peer's death watch onto the same callback, and the close paths signal the endpoint alongside the parker unpark.
 The pool watch chains the owner's death the same way: a worker death is failed into result publishes by the reaper, which reach the armed submitter through the ordinary `waiter_slot` path, but an owner lost together with all its workers has nobody left to broadcast.
-The watch itself is a persistent registration on the death-listener machinery (Linux's epoll thread, macOS dispatch sources, Windows thread-pool waits), firing a pure-C callback off-thread; a hard kill leaves the POSIX socket path behind, which the survivor cleanup unlinks with the dead side's `.live.*` files (the reaper's exact region grammar never unlinks suffixed names, and unlink-before-bind absorbs any residue).
+The watch itself is a persistent registration on the death-listener machinery (Linux's epoll thread, macOS dispatch sources, Windows thread-pool waits), firing a pure-C callback off-thread. POSIX watches own a duplicate endpoint descriptor, so endpoint close and watch teardown have independent descriptor lifetimes; stop still synchronizes with an in-flight callback. A hard kill leaves the POSIX socket path behind, which the survivor cleanup unlinks with the dead side's `.live.*` files (the reaper's exact region grammar never unlinks suffixed names, and unlink-before-bind absorbs any residue).
 On Linux the listener snapshots the fired watches under its registry mutex and invokes the callbacks unlocked: a callback may stop watches (its own included) without deadlock, and a slow callback serializes nothing; a callback landing after a concurrent stop is the absorbed-stale-signal case the drains are built for, and stop waits out an in-flight callback before returning, so teardown keeps its "nothing touches the watch after stop" guarantee.
 
 ## Payload framing tiers
@@ -175,7 +176,7 @@ A worker cannot join a pool of another language (the pool word's exact-match joi
 
 Each channel side publishes its word in its entity block (`MIZU_ENTITY_IDENT` in `mizu.h`): the host at create, the peer at attach before `ready_set`.
 A pool has one word in its header (`worker_ident` in `mizu.h`): the first worker join CASes its binding's word in, an exact whole-word match joins, anything else fails.
-The word is read through the mapping (it is written after create, so a validated handle copy is stale), is never reset, and outlives any worker generation: homogeneity is per pool, not per worker generation.
+The word is read through the mapping because it is written after create; the header validator zeroes its output copy so no stale value can be consumed. The mapped word is never reset and outlives any worker generation: homogeneity is per pool, not per worker generation.
 
 Format words reject what they do not know; negotiation words tolerate it: the region header flags word (`mizu.h`, bytes [32-35]) and the task tag's flags reject a set bit they do not know, where the identity word's reserved bits 8–31 are ignored.
 
@@ -636,10 +637,17 @@ Four of them carry the correctness guarantees:
   A batch returns every message it consumed: a read failure after the first message ends the batch with `MIZU_OK` and the prefix, the failing slot stays at the head, and the next receive reproduces the failure and decides.
   A failed read may therefore run twice — once inside the batch, once at the next receive — so a decline must be re-runnable and leave shared state untouched (between trusted peers a re-run load may re-fire a partially executed unpickle; acceptable).
   A mid-batch failure records no generic error either: the record would be stale against the `MIZU_OK`-with-prefix return, and the next receive reproduces and records it.
-- `exec_fn` must not abandon.
+- `exec_fn` must not abandon without `MIZU_BINDING_EXEC_UNWIND`.
   The binding catches each task condition into the result sink.
   A worker that lets one escape degrades to worker death plus the reaper verdict.
   That is the hard-crash semantics, never the path for an ordinary task error.
+  Under the capability, only an outermost `catching = 0` execution may abandon to the binding's outer worker-loop handler.
+  The core saves that execution's result-slot identity only for an opted-in worker, and the recovery mark and sink are inert without the capability, so stale identity cannot mint a sink.
+  The binding marks the execution before its task eval, keeps the mark through the outcome publish, and clears it after a normal publish.
+  After an abandonment, `mizu_pool_exec_recovery_sink()` consumes the active mark exactly once and returns the saved sink; the handler publishes that sink exactly once before worker-loop reentry.
+  Reentry with an unrecovered mark is a contract violation and asserts in a debug build.
+  `mizu_pool_exec_recovery_active()` reads the mark without consuming it so a trace callback can lift and restore it around a non-task call.
+  Nested `catching != 0` help and inline execution retain the ordinary containment contract even on an opted-in worker and never replace the outermost recovery identity.
 - `check` runs at abandon-safe points only, once per spin or park iteration.
   A nonzero return unwinds the verb as `MIZU_ERR` with `MIZU_ERRCAT_INTERRUPTED` and consumes nothing.
 
@@ -664,7 +672,7 @@ Empty / NIL policy, pins, error translation, and write-mismatch handling stay bi
 It composes the stager services and is valid only during `stage_fn`.
 The churn signal is read at most once per stage, gated behind the zero-copy size gate.
 A NULL return hands the object to the binding's serialized tiers: a reservation failure degrades rather than erroring.
-Bare bytes carry no identifier, so the raw tiers pin nothing; the flat SHM_VEC reserve writes the MIZH header before `mizu_stage_retain_zc` stores the producer loan.
+Bare bytes carry no identifier, so the raw tiers pin nothing; the flat SHM_VEC reserve takes the zero-copy checkout, writes the MIZH header through its private no-clear staged path, then `mizu_stage_retain_zc` stores the producer loan.
 Object eligibility (which values are raw) stays binding-side, as do the string and list-tree layouts.
 
 ### Map morsel protocol
@@ -725,6 +733,8 @@ The consumer wraps the mapped pages as a view instead of copying.
 The cross-process refcount lives in bytes [24-31] of the region header.
 The offset macros are wire format (`MIZU_ZC_REFCOUNT_OFF` / `MIZU_ZC_FLAGS_OFF` in `mizu.h`); the `mizu_zc_rc` / `mizu_zc_flags_` accessors are core-owned binding surface (`mizu_ext.h`, dual-form).
 The producer stores 1 at stage.
+A staged SHM_VEC checkout goes through `mizu_stage_spill_get_zc`, which requires at least the 64-byte layout header and clears the whole reserved band [24, 64) exactly once before the private staged MIZH or Arrow writer and before `mizu_stage_retain_zc` stores the producer loan.
+Direct `mizu_mizh_write` and `mizu_arrow_write` calls retain their own standalone band clear; ordinary SHM_RAW and RAWSPILL checkouts do no clear.
 `mizu_shm_open_view` adds 1 at the open, after checking that the mapped region carries a layout magic (MIZH, MIZS or MIZL — a control region named by a torn REF would otherwise take the add on its own word at that offset): open implies counted, so add-before-consumer-done is structural.
 The `MIZU_OPEN_VIEW_NOCOUNT` form splits the two for a binding whose wrap can fail between map and count (an R ALTREP wrap can longjmp): open first, then `mizu_zc_ref` at wrap, still before the consumer-done signal.
 The release of the view subtracts 1.
@@ -743,6 +753,8 @@ The publish CAS expects RUNNING, this worker, this incarnation, so a result land
 A worker's park announce dies with the worker: the reap clears its bit in the parked mask, resets its park state, and replays one wake unconditionally, since a corpse found PARKED absorbed every directed wake until then (a pusher CASes it WAKING and reports the wake delivered).
 An entry a dead claimant left queued is a zombie: bound to a terminated incarnation, it drops at execute without running, consuming, or stamping the claimant bits.
 On the controller, where the kept-fd probe and the death-callback thread share one open file description, a per-slot reap-owner word admits exactly one reaper, because the flock re-acquire on one OFD is not a mutual exclusion.
+Worker and submitter reaps run only through a scoped grant that owns the acquired liveness lock and any reap-owner word; release keeps the kept-fd unlock versus by-path close distinction, and a successful dead-submitter claim explicitly transfers the grant's lock to the new claimant instead of releasing it.
+The callback and its reap graph receive only a `pool_reap_view`: mapped region geometry, parkers, liveness/reap words, notify state and deferred-verdict masks. Claim scratch, keeper tables, binding state and scan rotation are outside that type, so off-thread code cannot touch them.
 On Linux a region create fails fast when a statvfs probe shows the region cannot fit in tmpfs; the reservation itself (a one-fault-per-extent touch + `MADV_COLLAPSE` huge-folio create on kernels >= 6.1, `MADV_POPULATE_WRITE`, `posix_fallocate` on kernels < 5.14) remains the enforcement point, so no later write fault can SIGBUS.
 
 ## Threading contract
@@ -776,6 +788,9 @@ A full deque runs the task inline.
 A worker blocked in a nested collect helps (executes or steals) instead of sleeping.
 A task error never crosses as the caught condition itself.
 The ERR publish carries the flattened envelope of the binding, framed so that the publish cannot raise: fail the task, never the worker.
+Each submit's trace runs before its commit; one commit operation opens the result slot's next PENDING incarnation and only then stamps the ring or deque entry with that committed sequence, so the entry and returned task handle cannot name different incarnations.
+A batch submit reports its accepted prefix after every element so a binding abandonment can release those handles.
+If the binding keeps them instead, `mizu_pool_submit_batch_abandon_wake()` supplies the closing worker wake that the nonlocal exit skipped; it is not needed after a normal return.
 The batch collect (`mizu_pool_collect_terminal`, ext tier) serves event-driven drains.
 It claims every terminal task in a set in one call and never parks.
 A live slot is skipped, including a slot the reaper takes back to RUNNING.

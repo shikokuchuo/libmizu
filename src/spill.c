@@ -219,6 +219,20 @@ mizu_status mizu_stage_spill_get(mizu_handle *h, size_t n, mizu_shm **out) {
   return MIZU_OK;
 }
 
+mizu_status mizu_stage_spill_get_zc(mizu_handle *h, size_t n, mizu_shm **out) {
+  *out = NULL;
+  if (n < MIZU_HEADER_SIZE) {
+    mizu_err_record(h, MIZU_ERRCAT_OTHER,
+                    "zero-copy checkout smaller than the layout header");
+    return MIZU_ERR;
+  }
+  mizu_status st = mizu_stage_spill_get(h, n, out);
+  if (st != MIZU_OK) return st;
+  memset((uint8_t *) (*out)->addr + MIZU_ZC_REFCOUNT_OFF, 0,
+         MIZU_HEADER_SIZE - MIZU_ZC_REFCOUNT_OFF);
+  return MIZU_OK;
+}
+
 /* A mismatch or repeated retain is a binding bug: ignored in release, so
    the checkout rolls back instead of corrupting a table slot or loan. */
 void mizu_stage_retain(mizu_handle *h, mizu_shm *region) {

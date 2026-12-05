@@ -266,14 +266,17 @@ MIZU_API void mizu_handle_spill_info(const mizu_handle *,
      through the sink. ctx is a read ctx on the handle (outcome
      MIZU_RS_OK): decode reads ride it (mizu_read_region, ctx->gone), and
      the binding ctx remains reachable as ctx->binding_ctx. Must not
-     abandon: the binding catches every task
-     condition into the sink; an escape degrades to worker death plus
+     abandon without MIZU_BINDING_EXEC_UNWIND: the binding catches every
+     task condition into the sink; an escape degrades to worker death plus
      the reaper verdict (the hard-crash semantics, never the path for an
-     ordinary task error). catching marks a reentrant invocation
+     ordinary task error). Under that capability only, an outermost
+     catching = 0 invocation may abandon to the binding's outer worker-loop
+     handler, which recovers and publishes the result sink exactly once
+     before worker-loop reentry. catching marks a reentrant invocation
      (nested-collect help, nested submit's inline execute): contain task
      conditions there instead of letting them unwind through the worker
-     loop. Returns 0 on success; nonzero is infrastructure failure and
-     takes the worker down (MIZU_EXIT_ERROR).
+     loop, including under the capability. Returns 0 on success; nonzero is
+     infrastructure failure and takes the worker down (MIZU_EXIT_ERROR).
    check: interrupt/cancel poll, invoked from core wait/work loops at
      abandon-safe points only (no shared-state mutation in progress, no
      cleanup pending), once per spin/park iteration. Return 0 to
@@ -323,7 +326,12 @@ MIZU_API void mizu_handle_spill_info(const mizu_handle *,
      half costs that half at most its bounded park (the interrupt-check
      bound) before it re-checks. The error record is per thread either
      way (mizu.h, Error access): each thread reads its own last record on
-     the handle. */
+     the handle.
+     MIZU_BINDING_EXEC_UNWIND permits a pool worker's outermost catching = 0
+     exec_fn to abandon for mizu_pool_exec_recovery_sink() recovery. The
+     core saves that execution's identity only under this flag; the mark and
+     sink verbs are inert without it. Nested catching != 0 execution keeps
+     the ordinary containment contract. */
 
 typedef int (*mizu_stage_fn)(void *obj, mizu_slot_hdr *hdr,
                             uint8_t *payload, uint32_t inline_max,
@@ -384,11 +392,13 @@ typedef struct mizu_binding_s {
    zero from mizu_binding_init */
 } mizu_binding;
 
-/** mizu_binding.flags: the collect family may run on a second thread
-   (the seam comment above). The other bits are reserved; a set one
-   fails create/attach/join. */
+/** mizu_binding.flags: SPLIT_WAITER permits the collect family on a second
+   thread; EXEC_UNWIND permits outermost pool exec recovery (the seam comment
+   above). Other bits are reserved; a set one fails create/attach/join. */
 #define MIZU_BINDING_SPLIT_WAITER 1u
-#define MIZU_BINDING_FLAGS_ALL    MIZU_BINDING_SPLIT_WAITER
+#define MIZU_BINDING_EXEC_UNWIND  2u
+#define MIZU_BINDING_FLAGS_ALL \
+  (MIZU_BINDING_SPLIT_WAITER | MIZU_BINDING_EXEC_UNWIND)
 
 /** Zero and size-stamp a binding struct. Call before filling the fn pointers. */
 MIZU_API void mizu_binding_init(mizu_binding *);
@@ -415,6 +425,13 @@ MIZU_API uint64_t mizu_pool_worker_ident(const mizu_pool *);
      the free list or created fresh. Uncommitted until retained (below)
      and the frame publishes: rolls back to the free list at the next
      verb entry or at destroy, so a mid-stage abandon never leaks.
+   - spill_get_zc: the SHM_VEC checkout, with the same lifetime and rollback
+     contract. Requires n >= MIZU_HEADER_SIZE in every build, returning
+     MIZU_ERR with *out NULL and no checkout otherwise. On success, the whole
+     reserved header band [MIZU_ZC_REFCOUNT_OFF, MIZU_HEADER_SIZE) is zeroed
+     exactly once, before the layout write and retain_zc's producer-loan
+     store. Staged layout writers use this instead of clearing the band
+     themselves; generic SHM_RAW/RAWSPILL checkouts stay untouched.
    - retain / retain_zc: commit the checkout's kind: SPILL surrenders
      to the free list at the consumer-done release point; ZC runs the
      zero-copy refcount protocol (the producer-loan store happens here)
@@ -434,6 +451,8 @@ MIZU_API uint64_t mizu_pool_worker_ident(const mizu_pool *);
 MIZU_API void *mizu_stage_arena_alloc(mizu_handle *, size_t n, uint64_t *off);
 MIZU_API mizu_status mizu_stage_spill_get(mizu_handle *, size_t n,
                                        mizu_shm **out);
+MIZU_API mizu_status mizu_stage_spill_get_zc(mizu_handle *, size_t n,
+                                          mizu_shm **out);
 MIZU_API void mizu_stage_retain(mizu_handle *, mizu_shm *region);
 MIZU_API void mizu_stage_retain_zc(mizu_handle *, mizu_shm *region);
 MIZU_API void mizu_stage_pin(mizu_handle *, void *pin);
@@ -527,7 +546,8 @@ MIZU_EXT_INLINE void *mizu_stage_raw(mizu_handle *h, uint64_t n, int wire_type,
 MIZU_API mizu_shm *mizu_read_region(mizu_read_ctx *, const uint8_t *name,
                                  uint32_t len);
 
-/** Result publish, valid during exec only. publish stages value through the
+/** Result publish, valid during exec and on the one-shot recovered sink
+   after an unwind-capable exec abandons. publish stages value through the
    worker handle's stage_fn and publishes MIZU_RS_OK. A result past the
    inline budget spills to a region whose consumer is the submitter, so
    a large result never has to fit the slot. publish_err publishes
@@ -548,6 +568,9 @@ MIZU_API mizu_shm *mizu_read_region(mizu_read_ctx *, const uint8_t *name,
 MIZU_API int mizu_result_publish(mizu_result_sink *, void *value);
 MIZU_API int mizu_result_publish_err(mizu_result_sink *, void *flattened,
                                    uint32_t inline_n);
+#ifdef MIZU_TEST_HOOKS
+MIZU_API int mizu_pool_rk_test_fail_set(int on);
+#endif
 MIZU_API void mizu_result_publish_lost(mizu_result_sink *);
 
 // The built-in bytes binding -----------------------------------------------------
@@ -856,7 +879,7 @@ MIZU_API mizu_status mizu_pool_submit_flags(mizu_pool *, void *task_obj,
    worker per accepted task. A NULL, released or non-submitter handle
    is a no-op; never fails, never allocates. Not needed after a normal
    return. */
-MIZU_API void mizu_pool_submit_wake(mizu_pool *, size_t done);
+MIZU_API void mizu_pool_submit_batch_abandon_wake(mizu_pool *, size_t done);
 
 // Map morsel protocol (morsel.c) -------------------------------------------------
 
@@ -1057,7 +1080,7 @@ MIZU_API size_t mizu_morsel_lost(mizu_morsel_span *spans, size_t n,
                                uint64_t bound, mizu_morsel_span *out,
                                size_t out_cap);
 
-// The result sink and the unwind path (pool.c) ----------------------------------
+// The result sink and exec recovery (pool.c) -----------------------------------
 
 /** The result-sink struct: the core fills it from a claimed entry and
    hands it to exec_fn; the binding passes it back to the publish verbs.
@@ -1075,18 +1098,26 @@ struct mizu_result_sink_s {
   uint64_t      task_id;
 };
 
-/** The eval-in-flight marker a binding sets around its catching = 0 task
-   eval only (R: around Rf_eval, never the decode), so its unwind path
-   can tell a task error from infrastructure failure. The core heals it
-   at worker step/run entry. */
-MIZU_API void mizu_pool_eval_mark(mizu_pool *, int in_flight);
-/** The unwind path for a binding whose catching = 0 exec abandons (R's
-   longjmp): when the eval marker says a task eval was in flight, clears
-   it and mints that task's sink (from the identity the core saved at
-   execute) for the err publish. Returns 1 then; 0 when the abandonment
-   came from outside any task eval (infrastructure failure, so the worker
-   goes down). */
-MIZU_API int mizu_pool_unwind_sink(mizu_pool *, mizu_result_sink *out);
+/** The execution-recovery marker for an opted-in binding's outermost
+   catching = 0 exec_fn. Set it before the task eval and keep it set through
+   the outcome publish, clearing it only after that publish. This lets the
+   outer worker-loop handler distinguish a task abandonment from
+   infrastructure failure. A handle without MIZU_BINDING_EXEC_UNWIND ignores
+   the mark. Nested catching != 0 execution must contain its conditions and
+   never uses this recovery path. */
+MIZU_API void mizu_pool_exec_recovery_mark(mizu_pool *, int in_flight);
+/** Recover an abandoned outermost catching = 0 execution. With the
+   capability and an active mark, consumes the mark and mints the saved
+   task's sink for exactly one outcome publish before worker-loop reentry.
+   Returns 1 then; 0 without the capability or an active mark (an
+   infrastructure abandonment, so the worker goes down). Reentry with an
+   active mark is a contract violation and asserts in a debug build. */
+MIZU_API int mizu_pool_exec_recovery_sink(mizu_pool *, mizu_result_sink *out);
+/** Whether an opted-in execution recovery mark is active, without consuming
+   it. A trace or other binding callback uses this to lift and restore the
+   mark around a non-task call. NULL and capability-negative handles return
+   0. */
+MIZU_API int mizu_pool_exec_recovery_active(const mizu_pool *);
 
 // Zero-copy refcount words ---------------------------------------------------------
 
@@ -1643,10 +1674,11 @@ MIZU_EXT_INLINE int mizu_aux_type(uint64_t aux) {
 MIZU_EXT_INLINE uint64_t mizu_aux_hi(uint64_t aux) {
   return aux >> MIZU_AUX_HI_SHIFT;
 }
-/** The flat MIZH header: magic, type, element count, zero attrs, and the
-   reserved band [24, 64) zeroed. Write BEFORE mizu_stage_retain_zc: the
-   zeroing covers the zc refcount word (a recycled region carries a stale
-   count), and the retain stores the producer loan after. */
+/** The flat MIZH header for a direct caller: magic, type, element count,
+   zero attrs, and the reserved band [24, 64) zeroed. A direct zc region write
+   still runs BEFORE mizu_stage_retain_zc, whose producer-loan store follows.
+   Core staged SHM_VEC writes instead get that one clear from
+   mizu_stage_spill_get_zc and use their private no-clear layout writer. */
 MIZU_EXT_INLINE void mizu_mizh_write(void *base, int wire_type,
                                    int64_t n_elems) {
   const uint32_t magic = MIZU_MAGIC_VEC;
@@ -2807,9 +2839,10 @@ MIZU_API size_t mizu_arrow_size(mizu_arrow *);
    call. First the gate, touching no shared state: the capability
    conjunction (MIZU_CAP_MIZL | MIZU_CAP_ATTRS, plus MIZU_CAP_MIZS when any
    column is a string) off the classification and the peer_caps given at
-   open, then the churn check. Then mizu_stage_reap, the spill checkout,
-   the write, the SHM_VEC stamp (name payload, aux type VEC + used bytes)
-   and mizu_stage_retain_zc. MIZU_OK staged; otherwise a non-OK status
+   open, then the churn check. Then mizu_stage_reap, the zero-copy spill
+   checkout (which clears the reserved band once), the no-clear staged write,
+   the SHM_VEC stamp (name payload, aux type VEC + used bytes) and
+   mizu_stage_retain_zc. MIZU_OK staged; otherwise a non-OK status
    (the gate's decline, or the spill status when no region) with nothing
    claimed, so the caller's copy tiers take every non-OK alike. The caller
    pins nothing: the region is self-contained unless it registered remote

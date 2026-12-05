@@ -120,13 +120,13 @@ static void arena_test(void) {
   uint8_t payload[112];
   fill_sentinels(&hdr, payload, sizeof(payload));
   const size_t n = 512;
-  uint8_t *dst = mizu_stage_bytes((mizu_handle *) c, n, &hdr, payload, 112);
+  uint8_t *dst = mizu_stage_bytes(mizu_handle_of(c), n, &hdr, payload, 112);
   assert(dst != NULL && hdr.kind == MIZU_KIND_ARENA && hdr.len == 0);
   uint64_t framed_n = 0;
   memcpy(&framed_n, payload, sizeof(framed_n));
   assert(framed_n == n && hdr.aux < opts.arena_size);
   memset(dst, 0x7D, n);
-  assert(((mizu_handle *) c)->fl.staging == NULL);
+  assert((mizu_handle_of(c))->fl.staging == NULL);
   mizu_channel_destroy(c);
 }
 

@@ -42,7 +42,7 @@ static int bench_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
     rctx.size = (uint32_t) sizeof(rctx);
     rctx.outcome = MIZU_RS_OK;
     rctx.died_slot = -1;
-    rctx.handle = (mizu_handle *) sink->p;   /* the handle base is first */
+    rctx.handle = mizu_handle_of(sink->p);   /* the handle base is first */
     mizu_shm *shm = mizu_read_region(&rctx, payload, hdr->len);
     if (shm == NULL) return 1;
     b.data = shm->addr;

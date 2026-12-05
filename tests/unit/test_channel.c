@@ -419,6 +419,8 @@ int main(int argc, char **argv) {
   }
 
   assert(mizu_channel_ready_set(peer) == MIZU_OK);
+  mizu_channel_drop(peer, &db, &dn);
+  assert(dn == 0);
   assert(mizu_channel_ready_wait(host, 5000) == MIZU_OK);
   /* a repeat ready_wait keeps the armed death watch (no re-arm) */
   assert(mizu_channel_ready_wait(host, 5000) == MIZU_OK);
@@ -473,7 +475,7 @@ int main(int argc, char **argv) {
 
   /* the keeperless claim costs nothing: immediate kinds grow no
      tx-keeper count */
-  assert(mizu_handle_keep_out((const mizu_handle *) host) == 0);
+  assert(mizu_handle_keep_out(mizu_handle_of(host)) == 0);
 
   /* NIL round trip (the empty buffer) */
   send_bytes(host, NULL, 0);
@@ -485,11 +487,13 @@ int main(int argc, char **argv) {
   unsigned char mid[4096];
   for (size_t i = 0; i < sizeof(mid); i++) mid[i] = (unsigned char) i;
   send_bytes(host, mid, sizeof(mid));
-  assert(mizu_handle_keep_out((const mizu_handle *) host) == 0);
+  assert(mizu_handle_keep_out(mizu_handle_of(host)) == 0);
   recv_bytes(peer, mid, sizeof(mid));
+  send_bytes(peer, mid, sizeof(mid));
+  recv_bytes(host, mid, sizeof(mid));
 
   /* SHM_RAW: one tx keeper, reaped on the verb after consumption */
-  assert(mizu_handle_keep_out((const mizu_handle *) host) == 0);
+  assert(mizu_handle_keep_out(mizu_handle_of(host)) == 0);
 
   /* SHM_RAW round trip: past the arena, a spill region; then the
      free-list recycle + open-cache hit on the second pass */
@@ -498,14 +502,14 @@ int main(int argc, char **argv) {
   for (size_t i = 0; i < (size_t) (1 << 20); i++)
     big[i] = (unsigned char) (i * 31);
   send_bytes(host, big, 1 << 20);
-  assert(mizu_handle_keep_out((const mizu_handle *) host) == 1);
+  assert(mizu_handle_keep_out(mizu_handle_of(host)) == 1);
   recv_bytes(peer, big, 1 << 20);
 
   mizu_channel_info info = { .size = sizeof(mizu_channel_info) };
   assert(mizu_channel_info_get(host, &info) == MIZU_OK);
   assert(info.fl_entries == 0);      /* pinned by the outstanding keeper */
   send_bytes(host, "x", 1);          /* the reap trigger: head advanced */
-  assert(mizu_handle_keep_out((const mizu_handle *) host) == 0);
+  assert(mizu_handle_keep_out(mizu_handle_of(host)) == 0);
   recv_bytes(peer, "x", 1);
   assert(mizu_channel_info_get(host, &info) == MIZU_OK);
   assert(info.fl_entries == 1);      /* surrendered to the free list */
@@ -976,9 +980,9 @@ int main(int argc, char **argv) {
     unsigned char chunk[12288];
     for (size_t i = 0; i < sizeof(chunk); i++) chunk[i] = (unsigned char) i;
     for (int i = 0; i < 5; i++) send_bytes(host, chunk, sizeof(chunk));
-    assert(mizu_handle_keep_out((const mizu_handle *) host) == 0);
+    assert(mizu_handle_keep_out(mizu_handle_of(host)) == 0);
     send_bytes(host, chunk, sizeof(chunk));       /* arena full: SHM_RAW */
-    assert(mizu_handle_keep_out((const mizu_handle *) host) == 1);
+    assert(mizu_handle_keep_out(mizu_handle_of(host)) == 1);
     for (int i = 0; i < 6; i++) recv_bytes(peer, chunk, sizeof(chunk));
     mizu_channel_destroy(host);
     mizu_channel_destroy(peer);

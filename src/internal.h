@@ -318,6 +318,20 @@ void mizu_death_watch_abandon(mizu_death_watch *w);
 
 // Notify endpoints (notify.c; the watches ride wait_*.c) -------------------------
 
+/* The channel parked word and pool submitter notify word each have multiple
+   writers. All RMWs funnel through these two accessors; tools/check-rmw.sh
+   rejects direct writes. One-writer slot initialization is the reviewed
+   exception and stays a plain store at its claim site. */
+static inline MIZU_MAYBE_UNUSED uint32_t
+mizu_wait_or(_Atomic uint32_t *word, uint32_t bits, memory_order order) {
+  return atomic_fetch_or_explicit(word, bits, order);
+}
+
+static inline MIZU_MAYBE_UNUSED uint32_t
+mizu_wait_and(_Atomic uint32_t *word, uint32_t bits, memory_order order) {
+  return atomic_fetch_and_explicit(word, bits, order);
+}
+
 /* The endpoint/tx are heap records owned by one handle; the watch is the
    listener machinery's persistent registration. Path/address derivation
    takes the region name (the suffix discipline: both sides derive from
@@ -364,7 +378,8 @@ void mizu_notify_tx_close(mizu_notify_tx *tx);
    POSIX implementations drain the socket first). cb is pure C, may run
    on any thread, and its targets must stay valid until
    mizu_notify_watch_stop returns: stop synchronizes with an in-flight
-   callback. NULL on failure. */
+   callback. POSIX watches own a duplicate endpoint fd, so endpoint close
+   may follow watch creation independently. NULL on failure. */
 mizu_notify_watch *mizu_notify_watch_start(intptr_t ep_handle,
                                          void (*cb)(void *), void *ctx);
 void mizu_notify_watch_stop(mizu_notify_watch *w);
@@ -635,9 +650,15 @@ struct mizu_handle_s {
                                    handle-owned mutable ctx is safe. */
 };
 
-/* Initialize the handle's read-ctx template once the binding is in
-   (create/attach/join). */
-static inline MIZU_MAYBE_UNUSED void mizu_read_tmpl_init(mizu_handle *h) {
+static inline MIZU_MAYBE_UNUSED mizu_handle *mizu_handle_of(void *h) {
+  return (mizu_handle *) h;
+}
+
+static inline MIZU_MAYBE_UNUSED void mizu_handle_init(mizu_handle *h,
+                                                      uint8_t htype,
+                                                      const mizu_binding *b) {
+  h->htype = htype;
+  h->binding = *b;
   h->id = mizu_handle_next_id();
   memset(&h->read_tmpl, 0, sizeof(h->read_tmpl));
   h->read_tmpl.size = (uint32_t) sizeof(h->read_tmpl);
@@ -754,9 +775,10 @@ static inline MIZU_MAYBE_UNUSED int mizu_binding_check(const mizu_binding *b,
 // Arrow frame writer internals (arrow.c) ------------------------------------------
 
 /* The raw layout write into caller memory (base sized mizu_arrow_size) is
-   mizu_arrow_stage's writer and the unit/bench byte-compare surface; the
-   row count is test-only. The write runs the memoized size pass first when
-   mizu_arrow_size didn't. */
+   the direct-writer and unit/bench byte-compare surface; it clears the
+   reserved band itself. mizu_arrow_stage instead uses its private no-clear
+   writer after spill_get_zc. The write runs the memoized size pass first when
+   mizu_arrow_size didn't; the row count is test-only. */
 void mizu_arrow_write(mizu_arrow *, void *base, mizu_arrow_warn *);
 #ifdef MIZU_TEST_HOOKS
 int64_t mizu_arrow_rows(const mizu_arrow *);

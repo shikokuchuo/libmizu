@@ -12,9 +12,10 @@ Versions carry an ABI contract: any wire-format change bumps
 
 - `mizu_stage_bytes` (binding-author tier): reserve a writable INLINE,
   ARENA or SHM_RAW destination for a nonempty byte stream.
-- `mizu_pool_submit_wake` (binding-author tier): the batch submit's
-  closing worker wake, for a binding that abandons a batch midway and keeps
-  the tasks already accepted.
+- `mizu_stage_spill_get_zc` (binding-author tier): get an SHM_VEC region and
+  clear its reserved header band.
+- `mizu_pool_submit_batch_abandon_wake` (binding-author tier): wake workers
+  after a binding abandons a batch submit and keeps the accepted tasks.
 - `mizu_arrow_open_lazy`, `mizu_arrow_validate` and `mizu_arrow_size_floor`
   (binding-author tier): open an Arrow frame without walking its string
   columns, so a column registered as a remote leaf is never walked.
@@ -30,6 +31,13 @@ Versions carry an ABI contract: any wire-format change bumps
 
 ### Changed
 
+- `mizu_channel_ready_set()` now clears the peer's bootstrap drop view after
+  the peer consumes it.
+- The binding-author recovery API is now `mizu_pool_exec_recovery_mark()`,
+  `mizu_pool_exec_recovery_sink()` and `mizu_pool_exec_recovery_active()`.
+  Nonlocal-exit recovery requires `MIZU_BINDING_EXEC_UNWIND` and outermost
+  `catching = 0` execution. The binding must publish exactly one outcome before
+  worker-loop reentry. Debug builds reject an unrecovered mark at reentry.
 - Faster inline Arrow frame writes, especially for string and dictionary
   columns and wide frames.
 - `mizu_morsel_lost`, `mizu_arrow_write_ix` and `mizu_arrow_write_ix_col`

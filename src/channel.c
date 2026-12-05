@@ -27,11 +27,10 @@
 
 // Channel state -------------------------------------------------------------------
 
-/* One direction's ring. Shared pointers alias the mapped region;
-   everything below them is process-local — producer-local cursors on the
-   side that produces, consumer-local on the side that consumes; neither
-   is ever mirrored into shared memory. */
-typedef struct mizu_chan_ring_s {
+/* One direction's ring, narrowed by role so producer and consumer cursors
+   cannot cross by accident. Shared pointers alias the mapped region;
+   cursors stay process-local. */
+typedef struct mizu_chan_tx_s {
   _Atomic int64_t *tail;         /* shared: producer-published */
   _Atomic int64_t *head;         /* shared: consumer-published */
   unsigned char *slots;
@@ -40,19 +39,27 @@ typedef struct mizu_chan_ring_s {
   uint64_t mask;
   uint32_t cap;
   uint32_t slot;
-  /* producer-local */
   int64_t ltail;                 /* next slot to write */
   int64_t ptail;                 /* last published tail */
   int64_t cached_head;
   int64_t reaped_head;
   uint64_t aalloc, afree;        /* monotonic arena byte cursors */
   uint64_t *aend;                /* per-slot aalloc after that send */
-  /* consumer-local */
+} mizu_chan_tx;
+
+typedef struct mizu_chan_rx_s {
+  _Atomic int64_t *tail;         /* shared: producer-published */
+  _Atomic int64_t *head;         /* shared: consumer-published */
+  const unsigned char *slots;
+  const unsigned char *arena;    /* read-only consumer view */
+  uint64_t arena_size;
+  uint64_t mask;
+  uint32_t slot;
   int64_t lhead;                 /* next slot to read */
   int64_t phead;                 /* last published head */
   int64_t cached_tail;
   uint32_t unpublished;
-} mizu_chan_ring;
+} mizu_chan_rx;
 
 struct mizu_channel_s {
   struct mizu_handle_s h;
@@ -108,7 +115,8 @@ struct mizu_channel_s {
   /* Payload lifetime: the per-slot retain table (malloc'd, cap entries) */
   mizu_keeper *keepers;
 
-  mizu_chan_ring tx, rx;
+  mizu_chan_tx tx;
+  mizu_chan_rx rx;
 };
 
 MIZU_STATIC_ASSERT(offsetof(struct mizu_channel_s, h) == 0,
@@ -163,7 +171,7 @@ static void chan_wire(mizu_channel *c, const mizu_preamble *p) {
     (_Atomic uint32_t *) (b + MIZU_ENTITY_OFFSET(peer) + MIZU_ENTITY_REG);
 
   uint64_t ring_bytes = (uint64_t) p->cap * p->slot;
-  mizu_chan_ring hp = {0}, ph = {0};
+  mizu_chan_tx hp = {0}, ph = {0};
   hp.tail = (_Atomic int64_t *) (b + MIZU_OFF_HP_TAIL);
   hp.head = (_Atomic int64_t *) (b + MIZU_OFF_HP_HEAD);
   ph.tail = (_Atomic int64_t *) (b + MIZU_OFF_PH_TAIL);
@@ -180,7 +188,16 @@ static void chan_wire(mizu_channel *c, const mizu_preamble *p) {
   hp.mask = ph.mask = (uint64_t) p->cap - 1;
 
   c->tx = c->side == MIZU_ENTITY_HOST ? hp : ph;
-  c->rx = c->side == MIZU_ENTITY_HOST ? ph : hp;
+  const mizu_chan_tx *rxwire = c->side == MIZU_ENTITY_HOST ? &ph : &hp;
+  c->rx = (mizu_chan_rx) {
+    .tail = rxwire->tail,
+    .head = rxwire->head,
+    .slots = rxwire->slots,
+    .arena = rxwire->arena,
+    .arena_size = rxwire->arena_size,
+    .mask = rxwire->mask,
+    .slot = rxwire->slot,
+  };
 
   c->tx.ltail = c->tx.ptail = c->tx.cached_head = c->tx.reaped_head =
     atomic_load_explicit(c->tx.tail, memory_order_acquire);
@@ -240,11 +257,19 @@ static void chan_notify_signal(mizu_channel *c) {
       return;
     }
   }
-  if ((atomic_fetch_and_explicit(c->peer_parked, ~MIZU_WAIT_NOTIFY,
+  if ((mizu_wait_and(c->peer_parked, ~MIZU_WAIT_NOTIFY,
                                  memory_order_acq_rel) & MIZU_WAIT_NOTIFY) == 0)
     return;
   mizu_notify_tx_send(c->ntfy_tx);
   c->stat_notify_sends++;
+}
+
+/* After the close publication, this seq-cst precheck pairs with the arm's
+   announce/fence: either close sees the arm or its recheck sees close. */
+static void chan_notify_close(mizu_channel *c) {
+  if ((atomic_load_explicit(c->peer_parked, memory_order_seq_cst) &
+       MIZU_WAIT_NOTIFY) != 0)
+    chan_notify_signal(c);
 }
 
 // Peer-death ----------------------------------------------------------------------
@@ -303,9 +328,8 @@ static void chan_release(mizu_channel *c, int unlink_names) {
     mizu_death_watch_stop(c->watch);
     c->watch = NULL;
   }
-  /* notify teardown: the watch (and the death chain) stop before the
-     endpoint closes — the watch borrows its fd; the endpoint's macOS
-     socket path is ours, so it unlinks here */
+  /* stop the watch and its death chain before releasing their contexts;
+     the endpoint's macOS socket path is ours, so it unlinks here */
   if (c->ntfy_watch != NULL) {
     mizu_notify_watch_stop(c->ntfy_watch);
     c->ntfy_watch = NULL;
@@ -376,7 +400,7 @@ static void chan_failed(mizu_channel *c, int host) {
    no arena bytes, and has no lent regions outstanding skips the
    cross-core head load entirely. */
 static void chan_reap(mizu_channel *c, int force) {
-  mizu_chan_ring *r = &c->tx;
+  mizu_chan_tx *r = &c->tx;
   if (!force && c->keep_out == 0 && r->aalloc == r->afree &&
       c->h.fl.led_n == 0)
     return;
@@ -413,7 +437,7 @@ void mizu_stage_reap(mizu_handle *h) {
    pads to the start; the pad is accounted to the monotonic cursor and freed
    with the chunk). The consumer writes no arena state. */
 static int chan_arena_alloc(mizu_channel *c, uint64_t n, uint64_t *out) {
-  mizu_chan_ring *r = &c->tx;
+  mizu_chan_tx *r = &c->tx;
   if (r->arena == NULL || n == 0 || n > r->arena_size) return 0;
   for (int attempt = 0; ; attempt++) {
     uint64_t off = r->aalloc % r->arena_size;
@@ -439,7 +463,7 @@ void *mizu_stage_arena_alloc(mizu_handle *h, size_t n, uint64_t *off) {
 // Send ----------------------------------------------------------------------------
 
 static mizu_status chan_send1(mizu_channel *c, void *obj) {
-  mizu_chan_ring *r = &c->tx;
+  mizu_chan_tx *r = &c->tx;
   mizu_stage_rollback(&c->h);   /* reclaim a previous stage's abandoned
                                   checkout before staging anew */
 
@@ -498,7 +522,7 @@ static mizu_status chan_send1(mizu_channel *c, void *obj) {
    parked-gated, so the steady-state publish is a release store plus two
    loads and no syscall. */
 static void chan_flush(mizu_channel *c) {
-  mizu_chan_ring *r = &c->tx;
+  mizu_chan_tx *r = &c->tx;
   if (r->ptail == r->ltail) return;
   atomic_store_explicit(r->tail, r->ltail, memory_order_release);
   r->ptail = r->ltail;
@@ -522,7 +546,7 @@ static void chan_flush(mizu_channel *c) {
 // Recv ----------------------------------------------------------------------------
 
 static int chan_rx_avail(mizu_channel *c) {
-  mizu_chan_ring *r = &c->rx;
+  mizu_chan_rx *r = &c->rx;
   if (r->lhead < r->cached_tail) return 1;
   r->cached_tail = atomic_load_explicit(r->tail, memory_order_acquire);
   return r->lhead < r->cached_tail;
@@ -556,7 +580,7 @@ size_t mizu_channel_avail(mizu_channel *c) {
   /* total, as the other reads: a released handle's ring is unmapped, an
      inherited one belongs to the parent — both answer empty */
   if (c == NULL || c->released || c->self_pid != mizu_self_pid()) return 0;
-  mizu_chan_ring *r = &c->rx;
+  mizu_chan_rx *r = &c->rx;
   if (r->lhead < r->cached_tail) return (size_t) (r->cached_tail - r->lhead);
   r->cached_tail = atomic_load_explicit(r->tail, memory_order_acquire);
   return (size_t) (r->cached_tail - r->lhead);
@@ -565,7 +589,7 @@ size_t mizu_channel_avail(mizu_channel *c) {
 /* Publication is what signals the sender "keepers may drop"; the tx-keeper
    reap piggybacks on the same cadence — one extra shared load per batch. */
 static void chan_publish_head(mizu_channel *c) {
-  mizu_chan_ring *r = &c->rx;
+  mizu_chan_rx *r = &c->rx;
   if (r->phead != r->lhead) {
     atomic_store_explicit(r->head, r->lhead, memory_order_release);
     r->phead = r->lhead;
@@ -749,28 +773,28 @@ static mizu_status chan_wait_msg(mizu_channel *c, double timeout_ms) {
        epoch after our snapshot and the sleep returns immediately. A stale
        flag left by an abandoned wait costs one wasted wake. */
     uint32_t e = mizu_parker_snapshot(&c->self_pk);
-    atomic_fetch_or_explicit(c->self_parked, MIZU_WAIT_PARKED,
+    mizu_wait_or(c->self_parked, MIZU_WAIT_PARKED,
                              memory_order_relaxed);
     atomic_thread_fence(memory_order_seq_cst);
     if (chan_rx_avail(c) ||
         atomic_load_explicit(c->closedw, memory_order_acquire) != 0 ||
         (!held &&
          atomic_load_explicit(&c->peer_dead, memory_order_acquire) != 0)) {
-      atomic_fetch_and_explicit(c->self_parked, ~MIZU_WAIT_PARKED,
+      mizu_wait_and(c->self_parked, ~MIZU_WAIT_PARKED,
                               memory_order_relaxed);
       continue;
     }
     chan_publish_head(c);     /* always publish before parking */
     long ms = mizu_wait_ms(deadline);
     if (ms < 0) {
-      atomic_fetch_and_explicit(c->self_parked, ~MIZU_WAIT_PARKED,
+      mizu_wait_and(c->self_parked, ~MIZU_WAIT_PARKED,
                               memory_order_relaxed);
       return MIZU_TIMEOUT;
     }
     mizu_park_bracket(&c->h.binding, 1);
     mizu_park(&c->self_pk, e, ms);
     mizu_park_bracket(&c->h.binding, 0);
-    atomic_fetch_and_explicit(c->self_parked, ~MIZU_WAIT_PARKED,
+    mizu_wait_and(c->self_parked, ~MIZU_WAIT_PARKED,
                               memory_order_relaxed);
     if (mizu_check_interrupt(&c->h.binding)) return chan_intr(c);
     /* availability first: a wake that delivered a message returns OK at
@@ -794,7 +818,8 @@ static mizu_status chan_wait_msg(mizu_channel *c, double timeout_ms) {
 static mizu_status chan_consume1(mizu_channel *c, void **out,
                                 int may_consume_failure,
                                 const char **err_out) {
-  mizu_chan_ring *r = &c->rx;
+  mizu_chan_rx *r = &c->rx;
+  MIZU_ASSERT(r->lhead < r->cached_tail);
   uint32_t rflags = 0;
   int gone = 0;
   mizu_status st = chan_read(c, r->slots + ((uint64_t) r->lhead & r->mask) * r->slot,
@@ -906,9 +931,7 @@ mizu_status mizu_channel_create(mizu_channel **out,
     free(c);
     return MIZU_ERR;
   }
-  c->h.htype = MIZU_HTYPE_CHANNEL;
-  c->h.binding = *b;
-  mizu_read_tmpl_init(&c->h);
+  mizu_handle_init(&c->h, MIZU_HTYPE_CHANNEL, b);
   c->side = MIZU_ENTITY_HOST;
   c->self_pid = mizu_self_pid();
   c->wait_budget_ns = MIZU_SPIN_BUDGET_NS;
@@ -1065,9 +1088,7 @@ mizu_status mizu_channel_attach(mizu_channel **out, const char *token,
     free(c);
     return MIZU_ERR;
   }
-  c->h.htype = MIZU_HTYPE_CHANNEL;
-  c->h.binding = *b;
-  mizu_read_tmpl_init(&c->h);
+  mizu_handle_init(&c->h, MIZU_HTYPE_CHANNEL, b);
   c->side = MIZU_ENTITY_PEER;
   c->self_pid = mizu_self_pid();
   c->wait_budget_ns = MIZU_SPIN_BUDGET_NS;
@@ -1179,6 +1200,7 @@ uint64_t mizu_channel_peer_ident(const mizu_channel *c) {
 
 mizu_status mizu_channel_ready_set(mizu_channel *c) {
   if (chan_get(c) == NULL) return MIZU_ERR;
+  c->pre.drop_size = 0;
   atomic_store_explicit(c->peer_pid, (uint64_t) mizu_self_pid(),
                         memory_order_release);
   atomic_store_explicit(c->ready, 1u, memory_order_release);
@@ -1382,7 +1404,7 @@ mizu_status mizu_channel_close_signal(mizu_channel *c) {
   atomic_fetch_or_explicit(c->closedw, chan_closed_bit(c),
                            memory_order_seq_cst);
   mizu_unpark(&c->peer_pk);
-  chan_notify_signal(c);   /* an armed consumer's drain must surface CLOSED */
+  chan_notify_close(c);   /* an armed consumer's drain must surface CLOSED */
   return MIZU_OK;
 }
 
@@ -1395,7 +1417,7 @@ mizu_status mizu_channel_close(mizu_channel *c, double timeout_ms) {
   chan_flush(c);
   atomic_fetch_or_explicit(c->closedw, own, memory_order_seq_cst);
   mizu_unpark(&c->peer_pk);
-  chan_notify_signal(c);
+  chan_notify_close(c);
 
   /* rendezvous: the other side's bit, or its death confirmed */
   double deadline = mizu_deadline(timeout_ms);
@@ -1507,19 +1529,19 @@ static void chan_drain_wait(mizu_channel *c) {
     /* snapshot -> announce -> re-check -> sleep bounded: the consumer's
        head publish unparks us, a peer death fires the listener */
     uint32_t e = mizu_parker_snapshot(&c->self_pk);
-    atomic_fetch_or_explicit(c->self_parked, MIZU_WAIT_PARKED,
+    mizu_wait_or(c->self_parked, MIZU_WAIT_PARKED,
                              memory_order_relaxed);
     atomic_thread_fence(memory_order_seq_cst);
     if (atomic_load_explicit(c->tx.head, memory_order_acquire) >=
         atomic_load_explicit(c->tx.tail, memory_order_acquire)) {
-      atomic_fetch_and_explicit(c->self_parked, ~MIZU_WAIT_PARKED,
+      mizu_wait_and(c->self_parked, ~MIZU_WAIT_PARKED,
                               memory_order_relaxed);
       return;
     }
     mizu_park_bracket(&c->h.binding, 1);
     mizu_park(&c->self_pk, e, ms);
     mizu_park_bracket(&c->h.binding, 0);
-    atomic_fetch_and_explicit(c->self_parked, ~MIZU_WAIT_PARKED,
+    mizu_wait_and(c->self_parked, ~MIZU_WAIT_PARKED,
                               memory_order_relaxed);
   }
 }
@@ -1534,7 +1556,7 @@ void mizu_channel_destroy(mizu_channel *c) {
                                memory_order_seq_cst);
       if (c->pk_ok) {
         mizu_unpark(&c->peer_pk);
-        chan_notify_signal(c);
+        chan_notify_close(c);
       }
       /* the close protocol's rendezvous, payload half: a live peer reads
          the in-flight tail before either side's teardown unlinks its

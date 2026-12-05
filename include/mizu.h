@@ -503,8 +503,8 @@ typedef struct mizu_pool_hdr_s {
      worker join CASes its binding's word in; a join whose word differs fails,
      an exact match proceeds. Set for the pool's lifetime and never reset, so
      homogeneity is per pool, not per worker generation. The one field written
-     after create: read it through the mapping, never the validated handle copy,
-     which is stale the moment it lands. */
+     after create: read it through the mapping. The validator zeroes its output
+     copy so no stale value can be consumed. */
   MIZU_ATOMIC(uint64_t) worker_ident;
 } mizu_pool_hdr;
 
@@ -813,7 +813,8 @@ MIZU_API mizu_status mizu_channel_token(const mizu_channel *,
 MIZU_API mizu_status mizu_channel_attach(mizu_channel **out, const char *token,
                                       const mizu_binding *);
 /** The peer bootstrap payload staged at create (the preamble's drop): borrowed
-   bytes, valid until destroy. The peer's binding must consume them (for
+   bytes, valid on the peer until ready_set (which clears that handle's view),
+   and on the host until destroy. The peer's binding must consume them (for
    example, unserialize the expression) before ready_set, since the host holds
    everything they reference alive only until ready. */
 MIZU_API void mizu_channel_drop(const mizu_channel *, const uint8_t **bytes,

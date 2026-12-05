@@ -16,12 +16,47 @@
 
 // Pool state ----------------------------------------------------------------------
 
+/* The complete state available to an off-thread reap. In particular, no
+   binding handle, claim scratch, keeper table, or scan rotation is reachable
+   through this view. */
+typedef struct {
+  mizu_pool_hdr hdr;
+  unsigned char *base;
+  mizu_wk_slot *wk;
+  mizu_sub_slot *sub;
+  unsigned char *results;
+  _Atomic uint64_t *parked_workers;
+  mizu_parker *pks;
+  intptr_t *live_all;
+  _Atomic int *reap_owner;
+  _Atomic uint64_t force_pending;
+  _Atomic int64_t force_pid[MIZU_MAX_WORKERS];
+  int split_waiter;
+  const char *region_name;
+  const char *livedir;
+  _Atomic(mizu_notify_tx *) *_Atomic ntfy_tx;
+  _Atomic int ntfy_lock;
+  _Atomic uint64_t stat_notify_sends;
+} pool_reap_view;
+
 /* A death watch's callback target (the death-listener parcel arms the
    controller's per-worker watches). */
 struct mizu_reap_ctx_s {
-  mizu_pool *pool;
+  pool_reap_view *view;
   uint32_t slot;
 };
+
+#ifdef MIZU_DEBUG
+typedef struct {
+  uint32_t depth;
+  uint32_t rs_index;
+  uint64_t seq;
+  uint64_t task_id;
+  uint16_t sub_slot;
+  int published;
+  int recovery;
+} pool_exec_state;
+#endif
 
 struct mizu_pool_s {
   struct mizu_handle_s h;
@@ -84,29 +119,12 @@ struct mizu_pool_s {
   uint32_t keepers_n;
   mizu_keeper *sub_keepers;
   uint32_t sub_keepers_n;
-  /* The deferred-release masks (DESIGN.md, Threading contract).
-     rel_pending: one bit per task-table slot, set by any thread that
-     moves a slot terminal -> FREE without touching the free list — the
-     collect family under MIZU_BINDING_SPLIT_WAITER, mizu_pool_task_release
-     from any thread; rel_dirty counts sets since the last drain, so the
-     drain is one load when nothing is pending. force_pending: one bit per
-     worker slot whose confirmed death owes this handle's lent ledger a
-     force-reclaim, set where the verdict lands off the producing thread
-     (the collect family under the flag, the controller's death callback,
-     the backstop probes). Both drain on the producing thread: submit
-     entry, the worker loop's reap points, and the collect family when the
-     halves share a thread. Single-word atomics, no waiting anywhere.
-     force_pid carries each flagged slot's dead occupant (the ledger's
-     match key) from the verdict to the drain: written ahead of the
-     mask's fetch-or, read behind its exchange. Two verdicts on one slot
-     before a drain keep the later pid; the earlier occupant's entries
-     then wait for teardown — a leak, never a reclaim under a live
-     holder. */
+  /* rel_pending: one bit per task-table slot, set by any thread that moves
+     a slot terminal -> FREE without touching the free list; rel_dirty
+     counts sets since the last drain. The producing thread drains both. */
   _Atomic uint64_t *rel_pending;
   uint32_t rel_words;
   _Atomic uint32_t rel_dirty;
-  _Atomic uint64_t force_pending;
-  _Atomic int64_t force_pid[MIZU_MAX_WORKERS];
 
   /* worker-local */
   unsigned char *scratch;        /* slot-sized claim copy buffer */
@@ -116,10 +134,13 @@ struct mizu_pool_s {
   int announced;                 /* park announce (mask bit + park_state)
                                     not yet restored: gates the entry heal */
   int help_depth;                /* nested-collect help recursion depth */
-  /* identity of the outermost (unwind-path) task eval, for
-     mizu_pool_unwind_sink: written only by catching = 0 executes — inner
-     help / inline recursion clears the shm announce, so it cannot serve
-     the unwind path */
+#ifdef MIZU_DEBUG
+  pool_exec_state exec;          /* reentrant publish context */
+#endif
+  /* identity of the outermost recovery-path task eval, for
+     mizu_pool_exec_recovery_sink: written only by opted-in catching = 0
+     executes — inner help / inline recursion clears the shm announce, so it
+     cannot serve the recovery path */
   int in_eval;
   uint32_t cur_rs_index;
   uint64_t cur_seq, cur_task_id;
@@ -150,17 +171,11 @@ struct mizu_pool_s {
   mizu_notify_ep *ntfy_ep;
   mizu_notify_watch *ntfy_watch;
   mizu_death_watch *ntfy_dwatch;
-  _Atomic(mizu_notify_tx *) *_Atomic ntfy_tx;
-                             /* [max_submitters], lazily allocated; atomic
-                                slots keep the racing lazy open lock-free */
-  _Atomic int ntfy_lock;       /* serializes the lazy tx open (worker
-                                  publishes and the reaper race here) */
   _Atomic int ntfy_armed;      /* this handle's arm cycle: gates the
                                   arm-time drain (relaxed — arm-family
                                   calls are externally synchronized) */
-  _Atomic uint64_t stat_notify_sends;   /* the reap callback publishes
-                                           too: relaxed RMW, never a
-                                           plain increment */
+
+  pool_reap_view rv;
 };
 
 MIZU_STATIC_ASSERT(offsetof(struct mizu_pool_s, h) == 0,
@@ -240,6 +255,17 @@ static void pool_wire(mizu_pool *p) {
   p->shutdown = (_Atomic uint32_t *) (b + off + MIZU_CTRL_SHUTDOWN_OFF);
   p->parked_workers = (_Atomic uint64_t *) (b + off + MIZU_CTRL_PARKED_OFF);
   p->help_wanted = (_Atomic uint32_t *) (b + off + MIZU_CTRL_HELP_OFF);
+
+  p->rv.hdr = p->hdr;
+  p->rv.base = p->base;
+  p->rv.wk = p->wk;
+  p->rv.sub = p->sub;
+  p->rv.results = p->results;
+  p->rv.parked_workers = p->parked_workers;
+  p->rv.live_all = p->live_all;
+  p->rv.reap_owner = p->reap_owner;
+  p->rv.region_name = p->shm.name;
+  p->rv.livedir = p->livedir;
 }
 
 /* The layout accessors read only handle state but hand out pointers into
@@ -282,10 +308,9 @@ const char *mizu_pool_hdr_validate(const void *region, size_t region_size,
   if (region_size > ((uint64_t) 1 << 46))
     return "pool region exceeds the 2^46-byte layout bound";
   mizu_pool_hdr h;
-  /* the memcpy covers worker_ident: a plain read racing a joiner's CAS,
-     harmless — nothing reads the copied word; the getter and the join
-     CAS address it in the mapping */
   memcpy(&h, region, sizeof(h));
+  /* worker_ident is written after create: only the mapped atomic is valid. */
+  h.worker_ident = 0;
   if (h.magic != MIZU_POOL_MAGIC)
     return "bad magic: not a mizu pool region";
   if (h.version != MIZU_ABI_VERSION)
@@ -345,6 +370,7 @@ static int pool_parkers_attach(mizu_pool *p, int create) {
     }
   }
   p->pk_ok = 1;
+  p->rv.pks = p->pks;
   return 0;
 }
 
@@ -377,6 +403,63 @@ static int pool_probe_dead(const char *path, uint64_t dev, uint64_t ino,
   return 1;
 }
 
+/* A reap grant scopes the death verdict's lock ownership. close_on_release
+   distinguishes a by-path handle (close drops the OFD lock) from the
+   controller's kept fd (unlock only). owner is the worker probe/callback
+   serialization word, released after the lock. */
+typedef struct {
+  pool_reap_view *view;
+  uint32_t slot;
+  intptr_t lock;
+  _Atomic int *owner;
+  int close_on_release;
+  int held;
+} pool_reap;
+
+static void pool_reap_init(pool_reap *r, pool_reap_view *view, uint32_t slot,
+                           intptr_t lock, _Atomic int *owner,
+                           int close_on_release) {
+  r->view = view;
+  r->slot = slot;
+  r->lock = lock;
+  r->owner = owner;
+  r->close_on_release = close_on_release;
+  r->held = 0;
+}
+
+static void pool_reap_adopt(pool_reap *r) {
+  MIZU_ASSERT(!r->held);
+  r->held = 1;
+}
+
+static int pool_reap_acquire(pool_reap *r) {
+  MIZU_ASSERT(!r->held);
+  if (mizu_live_try(r->lock) != MIZU_LIVE_ACQUIRED) return 0;
+  r->held = 1;
+  return 1;
+}
+
+static void pool_reap_unlock(pool_reap *r) {
+  if (!r->held) return;
+  if (r->close_on_release) mizu_live_close(r->lock);
+  else mizu_live_unlock(r->lock);
+  r->held = 0;
+}
+
+static void pool_reap_release(pool_reap *r) {
+  pool_reap_unlock(r);
+  if (r->owner != NULL) {
+    atomic_store_explicit(r->owner, 0, memory_order_release);
+    r->owner = NULL;
+  }
+}
+
+static intptr_t pool_reap_transfer(pool_reap *r) {
+  MIZU_ASSERT(r->held && r->owner == NULL);
+  r->held = 0;
+  return r->lock;
+}
+
 // Forward declarations for the cross-section call graph ------------------------------
 
 static void pool_unpark_sub(mizu_pool *p, uint32_t j);
@@ -388,7 +471,7 @@ static void pool_fail_executing(mizu_pool *p, uint32_t slot);
 static int pool_reaping_free(mizu_wk_slot *w);
 static void pool_reaping_sweep(mizu_pool *p);
 static int pool_probe_worker(mizu_pool *p, uint32_t slot);
-static void pool_reap_submitter(mizu_pool *p, uint32_t j);
+static void pool_reap_submitter(pool_reap *r);
 static void pool_probe_submitter(mizu_pool *p, uint32_t j);
 static int pool_split_waiter(const mizu_pool *p);
 static int pool_rel_alloc(mizu_pool *p, uint32_t n);
@@ -494,9 +577,8 @@ static void pool_release(mizu_pool *p) {
         p->wk_watch[i] = NULL;
       }
   }
-  /* notify teardown: the watch stops before the endpoint closes (it
-     borrows the endpoint's fd); the endpoint's macOS socket path is ours,
-     so it unlinks here */
+  /* stop the watch before releasing its context; the endpoint's macOS
+     socket path is ours, so it unlinks here */
   if (p->ntfy_watch != NULL) {
     mizu_notify_watch_stop(p->ntfy_watch);
     p->ntfy_watch = NULL;
@@ -509,11 +591,11 @@ static void pool_release(mizu_pool *p) {
     mizu_notify_ep_close(p->ntfy_ep, 1);
     p->ntfy_ep = NULL;
   }
-  if (p->ntfy_tx != NULL) {
+  if (p->rv.ntfy_tx != NULL) {
     for (uint32_t j = 0; j < p->hdr.max_submitters; j++)
-      if (p->ntfy_tx[j] != NULL) mizu_notify_tx_close(p->ntfy_tx[j]);
-    free(p->ntfy_tx);
-    p->ntfy_tx = NULL;
+      if (p->rv.ntfy_tx[j] != NULL) mizu_notify_tx_close(p->rv.ntfy_tx[j]);
+    free(p->rv.ntfy_tx);
+    p->rv.ntfy_tx = NULL;
   }
   /* the submitter slot outlives its handle no longer than it has to:
        with nothing PENDING, FREE lets the next attach claim it outright
@@ -657,6 +739,21 @@ static int pool_sub_go_live(mizu_pool *p, uint32_t j, uint32_t per) {
 
 // Create (controller) -----------------------------------------------------------------
 
+static void pool_role_init(mizu_pool *p, int role) {
+  p->role = role;
+  p->rv.split_waiter = role != MIZU_ROLE_WORKER &&
+    (p->h.binding.flags & MIZU_BINDING_SPLIT_WAITER) != 0;
+}
+
+static void pool_handle_init(mizu_pool *p, const mizu_binding *b) {
+  mizu_handle_init(&p->h, MIZU_HTYPE_POOL, b);
+  p->self_pid = mizu_self_pid();
+  p->wk_slot = -1;
+  p->sub_slot = -1;
+  p->scan_budget_ns = MIZU_SPIN_BUDGET_NS;
+  p->collect_budget_ns = MIZU_COLLECT_SPIN_BUDGET_NS;
+}
+
 mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
                            const mizu_binding *b) {
   *out = NULL;
@@ -753,15 +850,9 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
     free(p);
     return MIZU_ERR;
   }
-  p->h.htype = MIZU_HTYPE_POOL;
-  p->h.binding = *b;
-  mizu_read_tmpl_init(&p->h);
-  p->role = MIZU_ROLE_CONTROLLER;
-  p->self_pid = mizu_self_pid();
-  p->wk_slot = -1;
+  pool_handle_init(p, b);
+  pool_role_init(p, MIZU_ROLE_CONTROLLER);
   p->sub_slot = 0;
-  p->scan_budget_ns = MIZU_SPIN_BUDGET_NS;
-  p->collect_budget_ns = MIZU_COLLECT_SPIN_BUDGET_NS;
   p->hdr = h;
   memcpy(p->livedir, livedir, livedir_len + 1);
 
@@ -988,11 +1079,11 @@ void mizu_pool_abandon(mizu_pool *p) {
       mizu_notify_ep_close(p->ntfy_ep, 0);
       p->ntfy_ep = NULL;
     }
-    if (p->ntfy_tx != NULL) {
+    if (p->rv.ntfy_tx != NULL) {
       for (uint32_t j = 0; j < p->hdr.max_submitters; j++)
-        if (p->ntfy_tx[j] != NULL) mizu_notify_tx_close(p->ntfy_tx[j]);
-      free(p->ntfy_tx);
-      p->ntfy_tx = NULL;
+        if (p->rv.ntfy_tx[j] != NULL) mizu_notify_tx_close(p->rv.ntfy_tx[j]);
+      free(p->rv.ntfy_tx);
+      p->rv.ntfy_tx = NULL;
     }
     mizu_stage_rollback(&p->h);
     mizu_keepers_teardown(&p->h, p->keepers, p->keepers_n);
@@ -1040,14 +1131,7 @@ static mizu_pool *pool_open_common(const char *token, const mizu_binding *b,
     free(p);
     return NULL;
   }
-  p->h.htype = MIZU_HTYPE_POOL;
-  p->h.binding = *b;
-  mizu_read_tmpl_init(&p->h);
-  p->self_pid = mizu_self_pid();
-  p->wk_slot = -1;
-  p->sub_slot = -1;
-  p->scan_budget_ns = MIZU_SPIN_BUDGET_NS;
-  p->collect_budget_ns = MIZU_COLLECT_SPIN_BUDGET_NS;
+  pool_handle_init(p, b);
 
   /* validate before touching any other field */
   const char *err = mizu_pool_hdr_validate(p->shm.addr, p->shm.size, &p->hdr);
@@ -1142,6 +1226,7 @@ static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
       return MIZU_ERR;
     }
     intptr_t h;
+    pool_reap r;
     if (atomic_load_explicit(&p->sub[j].status, memory_order_acquire) !=
         MIZU_SUB_FREE) {
       /* a stale LIVE/REAPING slot (a killed submitter, or a destroyed
@@ -1149,15 +1234,17 @@ static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
          lock — an acquire means it is gone. */
       mizu_sub_slot *s = &p->sub[j];
       if (!pool_probe_dead(path, s->live_dev, s->live_ino, &h)) continue;
+      pool_reap_init(&r, &p->rv, j, h, NULL, 1);
+      pool_reap_adopt(&r);
       int64_t dead_pid = s->pid;   /* the occupant, read ahead of the reap */
-      pool_reap_submitter(p, j);
+      pool_reap_submitter(&r);
       /* the zc death backstop, as in pool_probe_submitter: this handle's
          lent regions consumed by the dead submitter force-reclaim (on a
          worker's nested claim the ledger can hold them) */
       mizu_ledger_force(&p->h.fl, MIZU_LED_SUB, (int32_t) j, dead_pid);
       if (!pool_sub_go_live(p, j, per)) {
-        mizu_live_unlock(h);        /* another claimant beat us */
-        mizu_live_close(h);
+        mizu_live_unlock(r.lock);   /* another claimant beat us */
+        pool_reap_release(&r);
         continue;
       }
     } else {
@@ -1166,21 +1253,23 @@ static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
         mizu_live_close(h);
         continue;                  /* another claimant beat us */
       }
+      pool_reap_init(&r, &p->rv, j, h, NULL, 1);
+      pool_reap_adopt(&r);
       /* as at the worker join: a set shutdown word means this open
          re-created a liveness file teardown had already unlinked */
       if (atomic_load_explicit(p->shutdown, memory_order_acquire) != 0) {
-        mizu_live_close(h);
+        pool_reap_release(&r);
         (void) remove(path);
         mizu_err_record(&p->h, MIZU_ERRCAT_STOPPED,
                        "pool stopped or owner dead");
         return MIZU_ERR;
       }
       if (!pool_sub_go_live(p, j, per)) {
-        mizu_live_close(h);         /* stale FREE reading */
+        pool_reap_release(&r);      /* stale FREE reading */
         continue;
       }
     }
-    *lock_out = h;
+    *lock_out = pool_reap_transfer(&r);
     p->sub_slot = (int) j;
     break;
   }
@@ -1193,8 +1282,8 @@ static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
   me->pid = (int64_t) p->self_pid;
   atomic_store_explicit(&me->stat_spills, 0, memory_order_relaxed);
   atomic_store_explicit(&me->stat_spill_reuse, 0, memory_order_relaxed);
-  /* a previous holder's armed bit dies with it — hand the next claimant
-     no stray signal */
+  /* Reviewed one-writer exception: the claimed slot's previous holder is
+     dead, so its armed bit resets with a plain store, not an RMW. */
   atomic_store_explicit(&me->notify, 0, memory_order_relaxed);
   mizu_live_ident(*lock_out, &me->live_dev, &me->live_ino);
   return MIZU_OK;
@@ -1228,7 +1317,7 @@ mizu_status mizu_pool_worker_join(mizu_pool **out, const char *token,
   if (mizu_binding_check(b, "pool") != 0) return MIZU_ERR;
   mizu_pool *p = pool_open_common(token, b, 1);
   if (p == NULL) return MIZU_ERR;
-  p->role = MIZU_ROLE_WORKER;
+  pool_role_init(p, MIZU_ROLE_WORKER);
 
   if (slot >= p->hdr.max_workers) {
     mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "worker slot index out of range");
@@ -1467,7 +1556,7 @@ mizu_status mizu_pool_attach(mizu_pool **out, const char *token,
   if (mizu_binding_check(b, "pool") != 0) return MIZU_ERR;
   mizu_pool *p = pool_open_common(token, b, 0);
   if (p == NULL) return MIZU_ERR;
-  p->role = MIZU_ROLE_SUBMITTER;
+  pool_role_init(p, MIZU_ROLE_SUBMITTER);
   if (pool_owner_check(p) != 0) {
     pool_failed(p, 0);
     return MIZU_ERR;
@@ -1507,25 +1596,33 @@ mizu_status mizu_pool_attach(mizu_pool **out, const char *token,
    past it. The explicit-start variants exist for the reap paths, which
    run on the death listener's callback thread and must not touch the
    handle's process-local scan rotation. */
-static int pool_unpark_workers_from(mizu_pool *p, uint32_t start,
-                                    uint32_t want, uint64_t *woke) {
+static mizu_parker *pool_view_wk_pk(pool_reap_view *v, uint32_t i) {
+  return &v->pks[i];
+}
+
+static mizu_parker *pool_view_sub_pk(pool_reap_view *v, uint32_t j) {
+  return &v->pks[v->hdr.max_workers + j];
+}
+
+static int pool_view_unpark_workers_from(pool_reap_view *v, uint32_t start,
+                                         uint32_t want, uint64_t *woke) {
   /* pusher protocol: push, fence, then the mask load — either the parking
      worker's rescan sees the push or we see its bit. One snapshot serves
      the whole sweep: a worker announcing after it rescans past the push */
   atomic_thread_fence(memory_order_seq_cst);
-  uint64_t w = atomic_load_explicit(p->parked_workers, memory_order_relaxed);
+  uint64_t w = atomic_load_explicit(v->parked_workers, memory_order_relaxed);
   if (w == 0) return 0;
-  uint32_t mw = p->hdr.max_workers;
+  uint32_t mw = v->hdr.max_workers;
   uint32_t i = start % mw;
   for (uint32_t k = 0; k < mw && want > 0; k++, i = i + 1 == mw ? 0 : i + 1) {
     uint64_t bit = 1ull << i;
     if (!(w & bit)) continue;
     int32_t expected = MIZU_WPK_PARKED;
-    if (atomic_compare_exchange_strong_explicit(&p->wk[i].park_state,
+    if (atomic_compare_exchange_strong_explicit(&v->wk[i].park_state,
                                                 &expected, MIZU_WPK_WAKING,
                                                 memory_order_seq_cst,
                                                 memory_order_relaxed)) {
-      mizu_unpark(pool_wk_pk(p, i));
+      mizu_unpark(pool_view_wk_pk(v, i));
       if (woke != NULL) *woke |= bit;
       want--;
       continue;
@@ -1535,7 +1632,7 @@ static int pool_unpark_workers_from(mizu_pool *p, uint32_t start,
          this publish, so an uncontested wake is not safe to skip. Its epoch
          snapshot predates the announce, so this unpark turns the upcoming
          sleep into an immediate return; at worst one spurious wake. */
-      mizu_unpark(pool_wk_pk(p, i));
+      mizu_unpark(pool_view_wk_pk(v, i));
       want--;
       continue;
     }
@@ -1547,7 +1644,7 @@ static int pool_unpark_workers_from(mizu_pool *p, uint32_t start,
          The exception is a worker this burst's own earlier sweep woke
          (`woke`): that unpark was delivered, the worker is on its way to
          the burst, and it counts toward `want` with no second syscall. */
-      if (woke == NULL || !(*woke & bit)) mizu_unpark(pool_wk_pk(p, i));
+      if (woke == NULL || !(*woke & bit)) mizu_unpark(pool_view_wk_pk(v, i));
       want--;
       continue;
     }
@@ -1556,8 +1653,17 @@ static int pool_unpark_workers_from(mizu_pool *p, uint32_t start,
   return 1;   /* someone was mid-transition: no doorbell */
 }
 
+static int pool_view_unpark_worker_from(pool_reap_view *v, uint32_t start) {
+  return pool_view_unpark_workers_from(v, start, 1, NULL);
+}
+
+static int pool_unpark_workers_from(mizu_pool *p, uint32_t start,
+                                    uint32_t want, uint64_t *woke) {
+  return pool_view_unpark_workers_from(&p->rv, start, want, woke);
+}
+
 static int pool_unpark_worker_from(mizu_pool *p, uint32_t start) {
-  return pool_unpark_workers_from(p, start, 1, NULL);
+  return pool_view_unpark_worker_from(&p->rv, start);
 }
 
 /* The injection-publish wake: the unpark half, falling through to the
@@ -1669,21 +1775,21 @@ static mizu_notify_ep *pool_notify_ep(mizu_pool *p) {
    the edge without sending) — and the lazy open is serialized, with
    worker publishes and the off-thread reaper racing here: the cache
    slots are atomic so the armed fast path stays lock-free. */
-static void pool_notify_send(mizu_pool *p, uint32_t j) {
+static void pool_view_notify_send(pool_reap_view *v, uint32_t j) {
   _Atomic(mizu_notify_tx *) *txs =
-    atomic_load_explicit(&p->ntfy_tx, memory_order_acquire);
+    atomic_load_explicit(&v->ntfy_tx, memory_order_acquire);
   mizu_notify_tx *tx = txs != NULL ?
     atomic_load_explicit(&txs[j], memory_order_acquire) : NULL;
   if (tx == NULL) {
-    while (atomic_exchange_explicit(&p->ntfy_lock, 1, memory_order_acquire))
+    while (atomic_exchange_explicit(&v->ntfy_lock, 1, memory_order_acquire))
       { }
-    txs = atomic_load_explicit(&p->ntfy_tx, memory_order_relaxed);
+    txs = atomic_load_explicit(&v->ntfy_tx, memory_order_relaxed);
     if (txs == NULL) {
-      txs = calloc(p->hdr.max_submitters, sizeof(*txs));
+      txs = calloc(v->hdr.max_submitters, sizeof(*txs));
       if (txs != NULL) {
-        for (uint32_t k = 0; k < p->hdr.max_submitters; k++)
+        for (uint32_t k = 0; k < v->hdr.max_submitters; k++)
           atomic_init(&txs[k], NULL);
-        atomic_store_explicit(&p->ntfy_tx, txs, memory_order_release);
+        atomic_store_explicit(&v->ntfy_tx, txs, memory_order_release);
       }
     }
     if (txs != NULL) {
@@ -1691,32 +1797,32 @@ static void pool_notify_send(mizu_pool *p, uint32_t j) {
       if (tx == NULL) {
         char tag[16];
         snprintf(tag, sizeof(tag), "sub%u", j);
-        tx = mizu_notify_tx_open(p->livedir, p->shm.name, tag);
+        tx = mizu_notify_tx_open(v->livedir, v->region_name, tag);
         atomic_store_explicit(&txs[j], tx, memory_order_release);
       }
     }
-    atomic_store_explicit(&p->ntfy_lock, 0, memory_order_release);
+    atomic_store_explicit(&v->ntfy_lock, 0, memory_order_release);
     if (tx == NULL) return;
   }
-  if ((atomic_fetch_and_explicit(&p->sub[j].notify, ~MIZU_WAIT_NOTIFY,
-                                 memory_order_acq_rel) & MIZU_WAIT_NOTIFY) == 0)
+  if ((mizu_wait_and(&v->sub[j].notify, ~MIZU_WAIT_NOTIFY,
+                     memory_order_acq_rel) & MIZU_WAIT_NOTIFY) == 0)
     return;
   mizu_notify_tx_send(tx);
-  atomic_fetch_add_explicit(&p->stat_notify_sends, 1, memory_order_relaxed);
+  atomic_fetch_add_explicit(&v->stat_notify_sends, 1, memory_order_relaxed);
 }
 
 /* The submitter parker's one-waiter regime holds unless the binding split
    its halves across threads: wake-all is for that case alone, wake-one's
    directed handoff being the cheaper wake where the platform
    distinguishes them. */
-static void pool_unpark_sub(mizu_pool *p, uint32_t j) {
-  if (pool_split_waiter(p))
-    mizu_unpark_all(pool_sub_pk(p, j));
+static void pool_view_unpark_sub(pool_reap_view *v, uint32_t j) {
+  if (v->split_waiter)
+    mizu_unpark_all(pool_view_sub_pk(v, j));
   else
-    mizu_unpark(pool_sub_pk(p, j));
+    mizu_unpark(pool_view_sub_pk(v, j));
 }
 
-static void pool_unpark_result_waiter(mizu_pool *p, mizu_rs_hdr *rs) {
+static void pool_view_unpark_result_waiter(pool_reap_view *v, mizu_rs_hdr *rs) {
   /* seq_cst, not acquire: the collector's announce is store; seq_cst
      fence; status load, and the publisher's half is the seq_cst status
      CAS then this load — C11 orders a seq_cst load after a seq_cst RMW
@@ -1726,19 +1832,27 @@ static void pool_unpark_result_waiter(mizu_pool *p, mizu_rs_hdr *rs) {
   int32_t ws = atomic_load_explicit(&rs->waiter_slot, memory_order_seq_cst);
   if (ws < 0) return;
   uint32_t j = (uint32_t) (ws & ~MIZU_WS_NOTIFY);
-  if (j >= p->hdr.max_submitters) return;
+  if (j >= v->hdr.max_submitters) return;
   /* a NOTIFY announce wants the endpoint signal, a plain one the unpark;
      the un-announced case is the load and the not-taken branch exactly
      as without the feature */
   if ((ws & MIZU_WS_NOTIFY) == 0) {
-    pool_unpark_sub(p, j);
-  } else if ((atomic_load_explicit(&p->sub[j].notify, memory_order_acquire) &
+    pool_view_unpark_sub(v, j);
+  } else if ((atomic_load_explicit(&v->sub[j].notify, memory_order_acquire) &
               MIZU_WAIT_NOTIFY) != 0) {
     /* load-first: a burst's first publish clears the announce, so the
        steady state here is one shared load per result, not a locked RMW;
-       the clear inside pool_notify_send keeps the single-winner edge */
-    pool_notify_send(p, j);
+       the clear inside pool_view_notify_send keeps the single-winner edge */
+    pool_view_notify_send(v, j);
   }
+}
+
+static void pool_unpark_sub(mizu_pool *p, uint32_t j) {
+  pool_view_unpark_sub(&p->rv, j);
+}
+
+static void pool_unpark_result_waiter(mizu_pool *p, mizu_rs_hdr *rs) {
+  pool_view_unpark_result_waiter(&p->rv, rs);
 }
 
 /* Keeper-drop wake for the worker that produced a freed result slot, gated
@@ -1748,15 +1862,19 @@ static void pool_unpark_result_waiter(mizu_pool *p, mizu_rs_hdr *rs) {
    protocol as pool_wake_one_worker_from: either this fence-then-load sees
    the announce bit, or the worker's post-announce keeper sweep sees the
    FREE. Pure C — the submitter reaper calls it off the binding's thread. */
-static void pool_unpark_keeper_drop(mizu_pool *p, int32_t w) {
-  if (w < 0 || (uint32_t) w >= p->hdr.max_workers ||
+static void pool_view_unpark_keeper_drop(pool_reap_view *v, int32_t w) {
+  if (w < 0 || (uint32_t) w >= v->hdr.max_workers ||
       (uint32_t) w >= MIZU_MAX_WORKERS)   /* the validated bound, spelled
                                             out for the analyzer */
     return;
   atomic_thread_fence(memory_order_seq_cst);
-  if (atomic_load_explicit(p->parked_workers, memory_order_relaxed) &
+  if (atomic_load_explicit(v->parked_workers, memory_order_relaxed) &
       (1ull << (uint32_t) w))
-    mizu_unpark(pool_wk_pk(p, (uint32_t) w));
+    mizu_unpark(pool_view_wk_pk(v, (uint32_t) w));
+}
+
+static void pool_unpark_keeper_drop(mizu_pool *p, int32_t w) {
+  pool_view_unpark_keeper_drop(&p->rv, w);
 }
 
 /* Spill staging (SHM_RAW, SHM_VEC, or RAWSPILL) is the off-ramp from the
@@ -1823,8 +1941,7 @@ static mizu_status pool_alloc_rs(mizu_pool *p, mizu_keeper *keepers,
    worker's two halves are one thread by construction (exec reenters
    collect), so the flag is inert there. */
 static int pool_split_waiter(const mizu_pool *p) {
-  return p->role != MIZU_ROLE_WORKER &&
-    (p->h.binding.flags & MIZU_BINDING_SPLIT_WAITER) != 0;
+  return p->rv.split_waiter;
 }
 
 static int pool_rel_alloc(mizu_pool *p, uint32_t n) {
@@ -1897,24 +2014,29 @@ static void pool_rel_drain(mizu_pool *p) {
 /* Flag a worker slot whose confirmed death owes this handle's lent
    ledger a force-reclaim; any thread may set. pid is the dead occupant
    (the ledger match), stored ahead of the mask bit it rides. */
-static void pool_force_defer(mizu_pool *p, uint32_t slot, int64_t pid) {
+static void pool_view_force_defer(pool_reap_view *v, uint32_t slot,
+                                  int64_t pid) {
   if (slot < MIZU_MAX_WORKERS) {
-    atomic_store_explicit(&p->force_pid[slot], pid, memory_order_relaxed);
-    atomic_fetch_or_explicit(&p->force_pending, (uint64_t) 1 << slot,
+    atomic_store_explicit(&v->force_pid[slot], pid, memory_order_relaxed);
+    atomic_fetch_or_explicit(&v->force_pending, (uint64_t) 1 << slot,
                              memory_order_release);
   }
 }
 
+static void pool_force_defer(mizu_pool *p, uint32_t slot, int64_t pid) {
+  pool_view_force_defer(&p->rv, slot, pid);
+}
+
 static void pool_force_drain(mizu_pool *p) {
-  if (atomic_load_explicit(&p->force_pending, memory_order_acquire) == 0)
+  if (atomic_load_explicit(&p->rv.force_pending, memory_order_acquire) == 0)
     return;
-  uint64_t m = atomic_exchange_explicit(&p->force_pending, 0,
+  uint64_t m = atomic_exchange_explicit(&p->rv.force_pending, 0,
                                         memory_order_acq_rel);
   for (uint32_t s = 0; m != 0 && s < MIZU_MAX_WORKERS; s++) {
     if (!(m & ((uint64_t) 1 << s))) continue;
     m &= ~((uint64_t) 1 << s);
     mizu_ledger_force(&p->h.fl, MIZU_LED_WK, (int32_t) s,
-                      atomic_load_explicit(&p->force_pid[s],
+                      atomic_load_explicit(&p->rv.force_pid[s],
                                            memory_order_relaxed));
   }
 }
@@ -1925,45 +2047,38 @@ static void pool_deferred_drain(mizu_pool *p) {
   pool_force_drain(p);
 }
 
-/* The handle carries the sequence about to be installed at commit, so
-   until the bump it is simply stale. */
-static void pool_mint_task(mizu_pool *p, uint32_t rs_index, mizu_task *out) {
+/* Mint after staging and the trace so the commit uses the latest
+   pre-publication incarnation. */
+static uint64_t pool_mint_task(mizu_pool *p, uint32_t rs_index, mizu_task *out) {
   uint64_t seq = mizu_rs_seq(rs_load(pool_rs(p, rs_index))) + 1;
   *out = mizu_task_make(seq, rs_index);
+  return seq;
+}
+
+/* The id the next commit mints: the submit trace reads it ahead of the
+   commit. */
+static uint64_t pool_next_task_id(const mizu_pool *p) {
+  return ((uint64_t) p->sub_slot << 48) | (p->task_counter + 1);
 }
 
 /* Commit point: commit the staged keeper and open the slot as the next
    incarnation's PENDING — sequence bumped, claimant cleared, state set in
    one release store (the submitter owns a FREE slot from the allocation,
    so no CAS: nothing else writes a FREE word). Everything that can fail
-   ran before this. */
-static void pool_commit_rs(mizu_pool *p, mizu_keeper *keepers, uint32_t local,
-                           mizu_rs_hdr *rs) {
+   ran before this. The entry then stamps the committed incarnation. */
+static void pool_commit_entry(mizu_pool *p, mizu_keeper *keepers,
+                              uint32_t local, mizu_rs_hdr *rs,
+                              mizu_entry_hdr *eh, uint32_t rs_index,
+                              uint64_t seq, uint16_t flags) {
   mizu_keeper_commit(&p->h, keepers, local);
   p->rs_cursor = local + 1;
   atomic_store_explicit(&rs->waiter_slot, -1, memory_order_relaxed);
-  uint64_t cur = atomic_load_explicit(&rs->state, memory_order_relaxed);
-  MIZU_ASSERT(mizu_rs_st(cur) == MIZU_RS_FREE);
-  atomic_store_explicit(&rs->state,
-                        mizu_rs_pack(mizu_rs_seq(cur) + 1, -1,
-                                     MIZU_RS_PENDING),
+  MIZU_ASSERT(mizu_rs_st(rs_load(rs)) == MIZU_RS_FREE);
+  atomic_store_explicit(&rs->state, mizu_rs_pack(seq, -1, MIZU_RS_PENDING),
                         memory_order_release);
-}
-
-/* The id the next fill mints: the submit trace reads it ahead of the
-   commit. */
-static uint64_t pool_next_task_id(const mizu_pool *p) {
-  return ((uint64_t) p->sub_slot << 48) | (p->task_counter + 1);
-}
-
-/* Fill runs after pool_commit_rs, so the slot's sequence is already the
-   new incarnation's: stamping it binds the entry to that incarnation
-   (the zombie guard at pool_execute). */
-static void pool_fill_entry(mizu_pool *p, mizu_entry_hdr *eh,
-                            uint32_t rs_index, uint16_t flags) {
   eh->task_id = pool_next_task_id(p);
   p->task_counter++;
-  eh->rs_seq = mizu_rs_seq(rs_load(pool_rs(p, rs_index)));
+  eh->rs_seq = seq;
   eh->rs_index = rs_index;
   eh->submitter_slot = (uint16_t) p->sub_slot;
   eh->flags = flags;   /* assign, never OR: ring and deque slots are reused */
@@ -2013,9 +2128,8 @@ static mizu_status pool_submit_nested(mizu_pool *p, void *task_obj,
   pool_count_spill(p, (uint32_t) p->sub_slot, &eh->ph);
   pool_trace_emit(p, MIZU_TRACE_SUBMIT, pool_next_task_id(p));   /* ahead
       of the commit, as pool_submit1's */
-  pool_mint_task(p, rs_index, out);
-  pool_commit_rs(p, keepers, local, rs);
-  pool_fill_entry(p, eh, rs_index, flags);
+  const uint64_t seq = pool_mint_task(p, rs_index, out);
+  pool_commit_entry(p, keepers, local, rs, eh, rs_index, seq, flags);
   if (!inline_exec) {
     atomic_store_explicit(&w->deque_bottom, b + 1, memory_order_release);
     if (b <= t) pool_unpark_one_worker(p);   /* empty -> non-empty */
@@ -2059,11 +2173,10 @@ static mizu_status pool_submit1(mizu_pool *p, mizu_keeper *keepers,
      longjmp) leaves nothing observable — the staged checkout rolls back
      at the next verb and the slot stays FREE — where a hook past the
      commit would strand a committed task whose handle never reached the
-     binding. The id is the one pool_fill_entry mints below. */
+     binding. The id is the one pool_commit_entry mints below. */
   pool_trace_emit(p, MIZU_TRACE_SUBMIT, pool_next_task_id(p));
-  pool_mint_task(p, rs_index, out);
-  pool_commit_rs(p, keepers, local, rs);
-  pool_fill_entry(p, eh, rs_index, flags);
+  const uint64_t seq = pool_mint_task(p, rs_index, out);
+  pool_commit_entry(p, keepers, local, rs, eh, rs_index, seq, flags);
   p->inj_ltail++;
   return MIZU_OK;
 }
@@ -2112,7 +2225,7 @@ mizu_status mizu_pool_submit(mizu_pool *p, void *task_obj, mizu_task *out,
 
 /* Total: a NULL, released or non-submitter handle is a no-op (a worker's
    nested push pairs its own unpark). */
-void mizu_pool_submit_wake(mizu_pool *p, size_t done) {
+void mizu_pool_submit_batch_abandon_wake(mizu_pool *p, size_t done) {
   if (p == NULL || p->released || p->role == MIZU_ROLE_WORKER ||
       p->sub_slot < 0)
     return;
@@ -2198,7 +2311,8 @@ mizu_status mizu_pool_submit_batch_fn(mizu_pool *p, mizu_obj_supply supply,
                         hook that abandons mid-burst (a binding's longjmp)
                         leaves the accepted handles reported, so the
                         binding's unwind can release them — or keep them,
-                        in which case it owes mizu_pool_submit_wake */
+                        in which case it owes
+                        mizu_pool_submit_batch_abandon_wake */
     pool_inj_publish(p, ring);
     /* a worker per task still to come, never the whole pool for a short
        burst; the last publish is the closing wake's */
@@ -2289,7 +2403,24 @@ static void pool_reap_quota(mizu_pool *p) {
    by result_slots (rk_pos keys one record per slot, so the table never
    grows past it). Runs before the publish CAS: an allocation failure
    after publish would leave a pinned keeper the reap never visits. */
+#ifdef MIZU_TEST_HOOKS
+static int rk_fail;
+
+int mizu_pool_rk_test_fail_set(int on) {
+  const int old = rk_fail;
+  rk_fail = on;
+  return old;
+}
+#endif
+
 static int pool_rk_reserve(mizu_pool *p) {
+#ifdef MIZU_TEST_HOOKS
+  if (rk_fail) {
+    rk_fail = 0;
+    mizu_err_record(&p->h, MIZU_ERRCAT_NOMEMORY, "injected keeper reserve failure");
+    return -1;
+  }
+#endif
   if (p->rk != NULL) return 0;
   p->rk = calloc(p->hdr.result_slots, sizeof(*p->rk));
   p->rk_pos = calloc(p->hdr.result_slots, sizeof(*p->rk_pos));
@@ -2307,12 +2438,15 @@ static int pool_rk_reserve(mizu_pool *p) {
 }
 
 static void pool_rk_add(mizu_pool *p, uint32_t idx, uint64_t seq) {
+  MIZU_ASSERT(p->rk != NULL && p->rk_pos != NULL);
+  MIZU_ASSERT(idx < p->hdr.result_slots);
   uint32_t pos = p->rk_pos[idx];
   if (pos != 0) {          /* reused slot: the record follows the new
                               incarnation — publish replaced the keeper */
     p->rk[pos - 1].seq = seq;
     return;
   }
+  MIZU_ASSERT(p->rk_n < p->hdr.result_slots);
   p->rk[p->rk_n].idx = idx;
   p->rk[p->rk_n].seq = seq;
   p->rk_pos[idx] = ++p->rk_n;
@@ -2697,10 +2831,17 @@ static int pool_any_work(mizu_pool *p) {
 
 // Death reaping ---------------------------------------------------------------------------
 
-/* Everything in this section is pure SHM/CAS/flock/unpark code with no
-   binding state: the controller's death-listener callback runs it off the
-   handle's own thread, concurrently with whatever that thread is doing, so
-   nothing here touches scratch, keeper tables, or the scan rotation.
+static mizu_rs_hdr *pool_view_rs(pool_reap_view *v, uint32_t idx) {
+  return (mizu_rs_hdr *) (v->results + (size_t) idx * v->hdr.slot);
+}
+
+static unsigned char *pool_view_deque_entry_at(pool_reap_view *v,
+                                               mizu_wk_slot *w, int64_t i) {
+  return v->base + w->deque_buf_off +
+    ((uint64_t) i & ((uint64_t) w->deque_cap - 1)) * v->hdr.slot;
+}
+
+/* Off-thread reaps are pure SHM/CAS/flock/unpark code over pool_reap_view.
    Holding the slot's liveness lock is the reap grant; every store is
    CAS-guarded or idempotent, so concurrent or repeated reaps are harmless
    (a kept-fd flock re-acquire succeeds and re-runs the reap; a LockFileEx
@@ -2711,13 +2852,13 @@ static int pool_any_work(mizu_pool *p) {
    FREE (no collector waits, return the slot). Shared by the death reaper
    and a clean leave — an orderly exit after an infrastructure failure
    runs no reaper, and the claim would strand otherwise. */
-static void pool_fail_in_flight(mizu_pool *p, mizu_wk_slot *w) {
+static void pool_view_fail_in_flight(pool_reap_view *v, mizu_wk_slot *w) {
   int32_t inf = atomic_load_explicit(&w->in_flight_rs, memory_order_acquire);
-  if (inf >= 0 && (uint32_t) inf < p->hdr.result_slots) {
-    mizu_rs_hdr *rs = pool_rs(p, (uint32_t) inf);
+  if (inf >= 0 && (uint32_t) inf < v->hdr.result_slots) {
+    mizu_rs_hdr *rs = pool_view_rs(v, (uint32_t) inf);
     uint64_t seq = atomic_load_explicit(&w->in_flight_seq,
                                         memory_order_relaxed);
-    int32_t self = (int32_t) (w - p->wk);
+    int32_t self = (int32_t) (w - v->wk);
     /* The announce precedes the claim CAS, so a loser that died before
        its clear still names the entry. The state word tells the cases
        apart. RUNNING carries its claimant: another worker's claim is
@@ -2737,7 +2878,7 @@ static void pool_fail_in_flight(mizu_pool *p, mizu_wk_slot *w) {
       if (st == MIZU_RS_PENDING || (st == MIZU_RS_RUNNING && wk == self)) {
         rs_stamp_pid(rs, seen, w->pid);   /* the dead occupant, ahead of DIED */
         if (rs_cas(rs, &cur, mizu_rs_pack(seq, self, MIZU_RS_DIED))) {
-          pool_unpark_result_waiter(p, rs);
+          pool_view_unpark_result_waiter(v, rs);
           break;
         }
       } else if (st == MIZU_RS_CANCEL && (wk < 0 || wk == self)) {
@@ -2751,6 +2892,10 @@ static void pool_fail_in_flight(mizu_pool *p, mizu_wk_slot *w) {
   }
 }
 
+static void pool_fail_in_flight(mizu_pool *p, mizu_wk_slot *w) {
+  pool_view_fail_in_flight(&p->rv, w);
+}
+
 /* Fail every slot whose state word names this worker as claimant: tasks
    it was executing (at any nesting depth) whose announce a nested claim
    overwrote and whose publish clears it. The claimant rides the word, and
@@ -2758,9 +2903,9 @@ static void pool_fail_in_flight(mizu_pool *p, mizu_wk_slot *w) {
    recommitted can never read as this worker's. Shared by the death
    reaper and a clean leave — from leave only this worker could publish
    those slots, so the sweep is race-free. */
-static void pool_fail_executing(mizu_pool *p, uint32_t slot) {
-  for (uint32_t i = 0; i < p->hdr.result_slots; i++) {
-    mizu_rs_hdr *rs = pool_rs(p, i);
+static void pool_view_fail_executing(pool_reap_view *v, uint32_t slot) {
+  for (uint32_t i = 0; i < v->hdr.result_slots; i++) {
+    mizu_rs_hdr *rs = pool_view_rs(v, i);
     for (;;) {
       int64_t seen = atomic_load_explicit(&rs->claimant_pid,
                                           memory_order_acquire);
@@ -2768,9 +2913,9 @@ static void pool_fail_executing(mizu_pool *p, uint32_t slot) {
       if (mizu_rs_wk(cur) != (int32_t) slot) break;
       int32_t st = mizu_rs_st(cur);
       if (st == MIZU_RS_RUNNING) {
-        rs_stamp_pid(rs, seen, p->wk[slot].pid);
+        rs_stamp_pid(rs, seen, v->wk[slot].pid);
         if (rs_cas(rs, &cur, mizu_rs_with(cur, MIZU_RS_DIED))) {
-          pool_unpark_result_waiter(p, rs);
+          pool_view_unpark_result_waiter(v, rs);
           break;
         }
       } else if (st == MIZU_RS_CANCEL) {
@@ -2783,32 +2928,36 @@ static void pool_fail_executing(mizu_pool *p, uint32_t slot) {
   }
 }
 
+static void pool_fail_executing(mizu_pool *p, uint32_t slot) {
+  pool_view_fail_executing(&p->rv, slot);
+}
+
 /* Fail the dead worker's tasks — the announced claim, then a claimant
    sweep for whatever it was executing — unpark every waiter its orphaned
    deque names (their help scans then steal from it), and either wake a
    drainer or free the emptied slot. Read-only walk; resumable. */
-static void pool_orphan_and_finalize(mizu_pool *p, mizu_wk_slot *w,
-                                     uint32_t slot) {
+static void pool_view_orphan_and_finalize(pool_reap_view *v, mizu_wk_slot *w,
+                                          uint32_t slot) {
   /* The dead worker's park announce dies with it: a corpse left PARKED
      (or IDLE) in the mask takes the next pusher's wake —
      pool_unpark_worker_from CASes it WAKING, unparks nobody, and reports
      the wake delivered — so the task sits unclaimed while every live
      worker sleeps out its nominal park. Ahead of the orphan-drain unpark
      below, which must reach a live slot. */
-  atomic_fetch_and_explicit(p->parked_workers, ~(1ull << slot),
+  atomic_fetch_and_explicit(v->parked_workers, ~(1ull << slot),
                             memory_order_seq_cst);
   atomic_store_explicit(&w->park_state, MIZU_WPK_RUNNING,
                         memory_order_release);
-  pool_fail_in_flight(p, w);
+  pool_view_fail_in_flight(v, w);
   /* The announce covers claimed-but-not-yet-RUNNING (no claimant in the
      word yet); the claimant sweep finds whatever it was executing. */
-  pool_fail_executing(p, slot);
+  pool_view_fail_executing(v, slot);
   int64_t b = atomic_load_explicit(&w->deque_bottom, memory_order_acquire);
   for (int64_t i = atomic_load_explicit(&w->deque_top, memory_order_acquire);
        i < b; i++) {
-    mizu_entry_hdr *eh = (mizu_entry_hdr *) deque_entry_at(p, w, i);
-    if (eh->rs_index < p->hdr.result_slots)
-      pool_unpark_result_waiter(p, pool_rs(p, eh->rs_index));
+    mizu_entry_hdr *eh = (mizu_entry_hdr *) pool_view_deque_entry_at(v, w, i);
+    if (eh->rs_index < v->hdr.result_slots)
+      pool_view_unpark_result_waiter(v, pool_view_rs(v, eh->rs_index));
   }
   /* One wake, unconditionally: a corpse left PARKED absorbed every
      directed wake until the mask clear above (a pusher CASed it WAKING
@@ -2818,7 +2967,7 @@ static void pool_orphan_and_finalize(mizu_pool *p, mizu_wk_slot *w,
      scans anyway; one spurious wake is a beat. Orphaned deque work drains
      through the same wake (help-unreachable, so the unpark half is the
      whole mechanism). */
-  (void) pool_unpark_worker_from(p, slot);
+  (void) pool_view_unpark_worker_from(v, slot);
   if (atomic_load_explicit(&w->deque_top, memory_order_acquire) >= b) {
     int32_t expected = MIZU_WK_REAPING;
     atomic_compare_exchange_strong_explicit(&w->status, &expected,
@@ -2840,17 +2989,17 @@ static void pool_orphan_and_finalize(mizu_pool *p, mizu_wk_slot *w,
    submitter can retry, never the wedge this prevents. Concurrent
    finalizers converge: the DIED/FREE CASes are idempotent, and bottom is
    static with the owner gone. */
-static void pool_reaping_sweep(mizu_pool *p) {
-  uint32_t mw = p->hdr.max_workers;
+static void pool_view_reaping_sweep(pool_reap_view *v) {
+  uint32_t mw = v->hdr.max_workers;
   for (uint32_t i = 0; i < mw; i++) {
-    int32_t st = atomic_load_explicit(&p->wk[i].status,
+    int32_t st = atomic_load_explicit(&v->wk[i].status,
                                       memory_order_acquire);
     if (st == MIZU_WK_LIVE || st == MIZU_WK_LEAVING ||
         st == MIZU_WK_CLAIMING)
       return;
   }
   for (uint32_t i = 0; i < mw; i++) {
-    mizu_wk_slot *w = &p->wk[i];
+    mizu_wk_slot *w = &v->wk[i];
     if (atomic_load_explicit(&w->status, memory_order_acquire) !=
         MIZU_WK_REAPING)
       continue;
@@ -2859,9 +3008,9 @@ static void pool_reaping_sweep(mizu_pool *p) {
     for (int64_t k = atomic_load_explicit(&w->deque_top,
                                           memory_order_acquire);
          k < b; k++) {
-      mizu_entry_hdr *eh = (mizu_entry_hdr *) deque_entry_at(p, w, k);
-      if (eh->rs_index >= p->hdr.result_slots) continue;
-      mizu_rs_hdr *rs = pool_rs(p, eh->rs_index);
+      mizu_entry_hdr *eh = (mizu_entry_hdr *) pool_view_deque_entry_at(v, w, k);
+      if (eh->rs_index >= v->hdr.result_slots) continue;
+      mizu_rs_hdr *rs = pool_view_rs(v, eh->rs_index);
       /* a stale entry (the slot moved on: the claim's zombie-guard
          discipline) and a RUNNING slot (a worker that joined mid-sweep
          claimed it: it executes, and this is not its verdict) are left
@@ -2876,7 +3025,7 @@ static void pool_reaping_sweep(mizu_pool *p) {
           rs_stamp_pid(rs, seen, w->pid);
           if (rs_cas(rs, &cur, mizu_rs_pack(eh->rs_seq, (int32_t) i,
                                             MIZU_RS_DIED))) {
-            pool_unpark_result_waiter(p, rs);
+            pool_view_unpark_result_waiter(v, rs);
             break;
           }
         } else if (st == MIZU_RS_CANCEL && mizu_rs_wk(cur) < 0) {
@@ -2896,9 +3045,16 @@ static void pool_reaping_sweep(mizu_pool *p) {
   }
 }
 
-/* Precondition: the caller holds the slot's liveness lock. */
-static void pool_reap_worker(mizu_pool *p, uint32_t slot) {
-  mizu_wk_slot *w = &p->wk[slot];
+static void pool_reaping_sweep(mizu_pool *p) {
+  pool_view_reaping_sweep(&p->rv);
+}
+
+static void pool_reap_worker(pool_reap *r) {
+  MIZU_ASSERT(r->held);
+  if (!r->held) return;
+  pool_reap_view *v = r->view;
+  uint32_t slot = r->slot;
+  mizu_wk_slot *w = &v->wk[slot];
   for (;;) {
     int32_t expected = atomic_load_explicit(&w->status,
                                             memory_order_acquire);
@@ -2908,10 +3064,10 @@ static void pool_reap_worker(mizu_pool *p, uint32_t slot) {
                                                    memory_order_seq_cst,
                                                    memory_order_relaxed))
         continue;
-      pool_orphan_and_finalize(p, w, slot);
+      pool_view_orphan_and_finalize(v, w, slot);
     } else if (expected == MIZU_WK_REAPING) {
       /* predecessor reaper died mid-walk: re-running it is harmless */
-      pool_orphan_and_finalize(p, w, slot);
+      pool_view_orphan_and_finalize(v, w, slot);
     } else if (expected == MIZU_WK_CLAIMING) {
       /* died between its lock acquire and CLAIMING -> LIVE: deque
          uninitialized, nothing in flight — lock-before-CAS in the join is
@@ -2924,7 +3080,7 @@ static void pool_reap_worker(mizu_pool *p, uint32_t slot) {
     }
     /* the dead slot is FREE or finalized REAPING: this exit runs the
        drainer-free finalize whenever no other worker stays behind */
-    pool_reaping_sweep(p);
+    pool_view_reaping_sweep(v);
     return;   /* FREE: predecessor reap complete */
   }
 }
@@ -2962,13 +3118,14 @@ static int pool_probe_worker(mizu_pool *p, uint32_t slot) {
           MIZU_WK_FREE)
         return 0;    /* the callback's reap freed the slot */
     }
-    if (mizu_live_try(p->live_all[slot]) != MIZU_LIVE_ACQUIRED) {
-      atomic_store_explicit(&p->reap_owner[slot], 0, memory_order_release);
+    pool_reap r;
+    pool_reap_init(&r, &p->rv, slot, p->live_all[slot], &p->reap_owner[slot], 0);
+    if (!pool_reap_acquire(&r)) {
+      pool_reap_release(&r);
       return 0;
     }
-    pool_reap_worker(p, slot);
-    mizu_live_unlock(p->live_all[slot]);
-    atomic_store_explicit(&p->reap_owner[slot], 0, memory_order_release);
+    pool_reap_worker(&r);
+    pool_reap_release(&r);
     dead = 1;
   } else {
     char path[MIZU_PATH_BUF];
@@ -2976,8 +3133,11 @@ static int pool_probe_worker(mizu_pool *p, uint32_t slot) {
     if (pool_live_path(p, path, sizeof(path), "wk", slot) != 0) return 0;
     dead = pool_probe_dead(path, w->live_dev, w->live_ino, &h);
     if (dead) {
-      pool_reap_worker(p, slot);
-      mizu_live_close(h);
+      pool_reap r;
+      pool_reap_init(&r, &p->rv, slot, h, NULL, 1);
+      pool_reap_adopt(&r);
+      pool_reap_worker(&r);
+      pool_reap_release(&r);
     }
   }
   /* the zc death backstop: this handle's lent regions consumed by the
@@ -2990,14 +3150,17 @@ static int pool_probe_worker(mizu_pool *p, uint32_t slot) {
   return dead;
 }
 
-/* Precondition: the caller holds the dead submitter's liveness lock.
-   Cancels its PENDING slots (mid-execution workers observe the publish-CAS
-   failure and discard), frees its published-but-uncollected results
-   (releasing the producing workers' keepers), and leaves CANCEL slots
+/* Cancels the dead submitter's PENDING slots (mid-execution workers observe
+   the publish-CAS failure and discard), frees its published-but-uncollected
+   results (releasing the producing workers' keepers), and leaves CANCEL slots
    alone — they free at pop, which is what keeps release-at-reuse safe for
    entries still queued in the dead submitter's ring. */
-static void pool_reap_submitter(mizu_pool *p, uint32_t j) {
-  mizu_sub_slot *s = &p->sub[j];
+static void pool_reap_submitter(pool_reap *r) {
+  MIZU_ASSERT(r->held);
+  if (!r->held) return;
+  pool_reap_view *v = r->view;
+  uint32_t j = r->slot;
+  mizu_sub_slot *s = &v->sub[j];
   int32_t expected = MIZU_SUB_LIVE;
   if (!atomic_compare_exchange_strong_explicit(&s->status, &expected,
                                                MIZU_SUB_REAPING,
@@ -3006,18 +3169,18 @@ static void pool_reap_submitter(mizu_pool *p, uint32_t j) {
       expected != MIZU_SUB_REAPING)
     return;                                  /* FREE: nothing to do */
   for (uint32_t k = 0; k < s->rs_count; k++) {
-    mizu_rs_hdr *rs = pool_rs(p, s->rs_start + k);
+    mizu_rs_hdr *rs = pool_view_rs(v, s->rs_start + k);
     for (;;) {
       uint64_t cur = rs_load(rs);
       int32_t st = mizu_rs_st(cur);
       if (mizu_rs_live(st)) {
         if (!rs_cas(rs, &cur, mizu_rs_with(cur, MIZU_RS_CANCEL)))
           continue;
-        pool_unpark_result_waiter(p, rs);
+        pool_view_unpark_result_waiter(v, rs);
       } else if (mizu_rs_collectible(st)) {
         if (!rs_cas(rs, &cur, mizu_rs_with(cur, MIZU_RS_FREE)))
           continue;
-        pool_unpark_keeper_drop(p, mizu_rs_wk(cur));
+        pool_view_unpark_keeper_drop(v, mizu_rs_wk(cur));
       }
       break;
     }
@@ -3035,18 +3198,23 @@ static void pool_probe_submitter(mizu_pool *p, uint32_t j) {
   int64_t dead_pid = s->pid;   /* the occupant, read ahead of the reap */
   if (p->live_all != NULL) {
     intptr_t h = p->live_all[p->hdr.max_workers + j];
-    if (mizu_live_try(h) != MIZU_LIVE_ACQUIRED) return;
-    pool_reap_submitter(p, j);
-    mizu_live_unlock(h);
+    pool_reap r;
+    pool_reap_init(&r, &p->rv, j, h, NULL, 0);
+    if (!pool_reap_acquire(&r)) return;
+    pool_reap_submitter(&r);
+    pool_reap_release(&r);
     reaped = 1;
   } else {
     char path[MIZU_PATH_BUF];
     intptr_t h;
     if (pool_live_path(p, path, sizeof(path), "sub", j) != 0) return;
     if (pool_probe_dead(path, s->live_dev, s->live_ino, &h)) {
-      pool_reap_submitter(p, j);
+      pool_reap r;
+      pool_reap_init(&r, &p->rv, j, h, NULL, 1);
+      pool_reap_adopt(&r);
+      pool_reap_submitter(&r);
       reaped = 1;
-      mizu_live_close(h);
+      pool_reap_release(&r);
     }
   }
   /* the zc death backstop rides the submitter reap: this handle's lent
@@ -3064,25 +3232,28 @@ static void pool_probe_submitter(mizu_pool *p, uint32_t j) {
    is absorbed by the lock (the impostor holds nothing here). */
 static void pool_wk_death_cb(void *arg) {
   struct mizu_reap_ctx_s *c = arg;
-  mizu_pool *p = c->pool;
+  pool_reap_view *v = c->view;
   /* one reaper per slot (the owner word at pool_probe_worker): a probe
      already holding it runs the identical verdict and reap, so a lost
      race skips rather than double-enters through the same OFD */
   int expected = 0;
-  if (!atomic_compare_exchange_strong_explicit(&p->reap_owner[c->slot],
+  if (!atomic_compare_exchange_strong_explicit(&v->reap_owner[c->slot],
                                                &expected, 1,
                                                memory_order_acq_rel,
                                                memory_order_relaxed))
     return;
-  if (mizu_live_try(p->live_all[c->slot]) == MIZU_LIVE_ACQUIRED) {
-    int64_t dead_pid = p->wk[c->slot].pid;   /* ahead of the reap's FREE */
-    pool_reap_worker(p, c->slot);
-    mizu_live_unlock(p->live_all[c->slot]);
+  pool_reap r;
+  pool_reap_init(&r, v, c->slot, v->live_all[c->slot],
+                 &v->reap_owner[c->slot], 0);
+  if (pool_reap_acquire(&r)) {
+    int64_t dead_pid = v->wk[c->slot].pid;   /* ahead of the reap's FREE */
+    pool_reap_worker(&r);
+    pool_reap_unlock(&r);
     /* the verdict's force-reclaim of this handle's regions lent to the
        dead worker runs on the handle thread, at its next drain point */
-    pool_force_defer(p, c->slot, dead_pid);
+    pool_view_force_defer(v, c->slot, dead_pid);
   }
-  atomic_store_explicit(&p->reap_owner[c->slot], 0, memory_order_release);
+  pool_reap_release(&r);
 }
 
 /* The controller points its death listener at every LIVE target slot's
@@ -3120,7 +3291,7 @@ static int pool_watch_workers(mizu_pool *p, const uint32_t *slots, size_t n) {
       p->wk_watch[s] = NULL;
     }
     atomic_store_explicit(&p->wk_dead[s], 0, memory_order_relaxed);
-    p->reap_ctx[s].pool = p;
+    p->reap_ctx[s].view = &p->rv;
     p->reap_ctx[s].slot = s;
     /* NULL leaves the probes and the teardown sweep as the backstops */
     p->wk_watch[s] = mizu_death_watch_start2((long) w->pid, &p->wk_dead[s],
@@ -3202,10 +3373,36 @@ static mizu_result_sink pool_make_sink(mizu_pool *p, uint32_t rs_index,
   return sink;
 }
 
+#ifdef MIZU_DEBUG
+static void pool_exec_publish_assert(const mizu_result_sink *sink) {
+  const mizu_pool *p = sink->p;
+  MIZU_ASSERT(p->exec.depth != 0 || p->exec.recovery);
+  MIZU_ASSERT(!p->exec.published);
+  MIZU_ASSERT(sink->rs_index == p->exec.rs_index &&
+              sink->seq == p->exec.seq &&
+              sink->task_id == p->exec.task_id &&
+              sink->sub_slot == p->exec.sub_slot);
+  MIZU_ASSERT(sink->rs == pool_rs(p, sink->rs_index));
+  MIZU_ASSERT(sink->payload == (unsigned char *) sink->rs + sizeof(mizu_rs_hdr));
+  MIZU_ASSERT(sink->inline_max == p->inline_rs);
+}
+
+static void pool_exec_publish_done(mizu_pool *p) {
+  p->exec.published = 1;
+  p->exec.recovery = 0;
+}
+#  define MIZU_POOL_EXEC_PUBLISH_ASSERT(sink) pool_exec_publish_assert(sink)
+#  define MIZU_POOL_EXEC_PUBLISH_DONE(p) pool_exec_publish_done(p)
+#else
+#  define MIZU_POOL_EXEC_PUBLISH_ASSERT(sink) ((void) 0)
+#  define MIZU_POOL_EXEC_PUBLISH_DONE(p) ((void) 0)
+#endif
+
 /* Payload writes are plain stores into a slot no allocator can touch
    (status stays RUNNING/CANCEL until the FREE transition); the publish
    CAS is the release barrier a collector's acquire load pairs with. */
 static int pool_publish_tail(mizu_result_sink *sink, int ok) {
+  MIZU_POOL_EXEC_PUBLISH_DONE(sink->p);
   mizu_pool *p = sink->p;
   mizu_rs_hdr *rs = sink->rs;
   uint8_t kind = p->h.fl.staging_kind;
@@ -3276,14 +3473,18 @@ static int pool_publish_stale(mizu_result_sink *sink) {
   return 1;
 }
 
-/* The sink verbs, invoked by the binding's exec (and the unwind path's
+/* The sink verbs, invoked by the binding's exec (and the recovery path's
    err publish). Each rolls back any uncommitted spill checkout, drops a
    claim whose slot moved on, and reserves the keeper-drop table ahead of
    staging, so nothing past the CAS can fail. */
 int mizu_result_publish(mizu_result_sink *sink, void *value) {
+  MIZU_POOL_EXEC_PUBLISH_ASSERT(sink);
   mizu_pool *p = sink->p;
   mizu_stage_rollback(&p->h);
-  if (pool_publish_stale(sink)) return 0;
+  if (pool_publish_stale(sink)) {
+    MIZU_POOL_EXEC_PUBLISH_DONE(p);
+    return 0;
+  }
   if (pool_rk_reserve(p) != 0) return -1;
   if (p->h.binding.stage(value, &sink->rs->ph, sink->payload,
                          sink->inline_max, &p->h, p->h.binding.ctx) != 0) {
@@ -3295,9 +3496,13 @@ int mizu_result_publish(mizu_result_sink *sink, void *value) {
 
 int mizu_result_publish_err(mizu_result_sink *sink, void *flattened,
                            uint32_t inline_n) {
+  MIZU_POOL_EXEC_PUBLISH_ASSERT(sink);
   mizu_pool *p = sink->p;
   mizu_stage_rollback(&p->h);
-  if (pool_publish_stale(sink)) return 0;
+  if (pool_publish_stale(sink)) {
+    MIZU_POOL_EXEC_PUBLISH_DONE(p);
+    return 0;
+  }
   if (pool_rk_reserve(p) != 0) return -1;
   if (inline_n != 0) {
     /* the binding framed the flattened envelope INLINE: a self-contained
@@ -3331,6 +3536,8 @@ int mizu_result_publish_err(mizu_result_sink *sink, void *flattened,
    worker death: the claim performs no force-reclaim of this worker's
    lent regions and builds no claimant record. */
 void mizu_result_publish_lost(mizu_result_sink *sink) {
+  MIZU_POOL_EXEC_PUBLISH_ASSERT(sink);
+  MIZU_POOL_EXEC_PUBLISH_DONE(sink->p);
   mizu_pool *p = sink->p;
   mizu_rs_hdr *rs = sink->rs;
   uint64_t cur = mizu_rs_pack(sink->seq, p->wk_slot, MIZU_RS_RUNNING);
@@ -3407,7 +3614,8 @@ static int pool_execute(mizu_pool *p, int catching) {
      releases it to the collector */
   atomic_store_explicit(&rs->claimant_pid, (int64_t) p->self_pid,
                         memory_order_relaxed);
-  if (!catching) {
+  if (!catching &&
+      (p->h.binding.flags & MIZU_BINDING_EXEC_UNWIND) != 0) {
     p->cur_rs_index = rs_index;
     p->cur_seq = seq;
     p->cur_task_id = task_id;
@@ -3436,9 +3644,25 @@ static int pool_execute(mizu_pool *p, int catching) {
      died_slot -1, gone and flags zeroed by the template). */
   mizu_read_ctx rctx = p->h.read_tmpl;
   rctx.outcome = MIZU_RS_OK;
-  if (p->h.binding.exec(&eh->ph, p->scratch + sizeof(mizu_entry_hdr),
-                        (size_t) p->inline_entry, &sink, catching,
-                        &rctx) != 0) {
+#ifdef MIZU_DEBUG
+  pool_exec_state saved = p->exec;
+  MIZU_ASSERT(catching || saved.depth == 0);
+  MIZU_ASSERT(!saved.recovery);
+  p->exec.depth++;
+  p->exec.rs_index = rs_index;
+  p->exec.seq = seq;
+  p->exec.task_id = task_id;
+  p->exec.sub_slot = sub_slot;
+  p->exec.published = 0;
+  p->exec.recovery = 0;
+#endif
+  int exec_rc = p->h.binding.exec(&eh->ph, p->scratch + sizeof(mizu_entry_hdr),
+                                  (size_t) p->inline_entry, &sink, catching,
+                                  &rctx);
+#ifdef MIZU_DEBUG
+  p->exec = saved;
+#endif
+  if (exec_rc != 0) {
     mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
                    "the binding's exec_fn failed (infrastructure failure)");
     return 1;
@@ -3446,16 +3670,33 @@ static int pool_execute(mizu_pool *p, int catching) {
   return 0;
 }
 
-void mizu_pool_eval_mark(mizu_pool *p, int in_flight) {
-  p->in_eval = in_flight;
+void mizu_pool_exec_recovery_mark(mizu_pool *p, int in_flight) {
+  if (p != NULL && (p->h.binding.flags & MIZU_BINDING_EXEC_UNWIND) != 0)
+    p->in_eval = in_flight;
 }
 
-int mizu_pool_unwind_sink(mizu_pool *p, mizu_result_sink *out) {
-  if (p == NULL || !p->in_eval) return 0;
+int mizu_pool_exec_recovery_sink(mizu_pool *p, mizu_result_sink *out) {
+  if (p == NULL || (p->h.binding.flags & MIZU_BINDING_EXEC_UNWIND) == 0 ||
+      !p->in_eval)
+    return 0;
   p->in_eval = 0;
+#ifdef MIZU_DEBUG
+  MIZU_ASSERT(p->exec.depth == 1 && !p->exec.published);
+  MIZU_ASSERT(p->exec.rs_index == p->cur_rs_index &&
+              p->exec.seq == p->cur_seq &&
+              p->exec.task_id == p->cur_task_id &&
+              p->exec.sub_slot == p->cur_sub_slot);
+  p->exec.depth = 0;
+  p->exec.recovery = 1;
+#endif
   *out = pool_make_sink(p, p->cur_rs_index, p->cur_sub_slot, p->cur_seq,
                         p->cur_task_id);
   return 1;
+}
+
+int mizu_pool_exec_recovery_active(const mizu_pool *p) {
+  return p != NULL && (p->h.binding.flags & MIZU_BINDING_EXEC_UNWIND) != 0 &&
+    p->in_eval;
 }
 
 // The worker loop --------------------------------------------------------------------
@@ -3485,11 +3726,13 @@ static int pool_step_impl(mizu_pool *p, double timeout_ms, int single) {
   uint64_t my_bit = 1ull << p->wk_slot;
   double deadline = mizu_deadline(timeout_ms);
 
-  /* heal any announce (or unwind-path eval flag) left dangling by an
-     abandoned previous step: a stale bit costs the pusher one failed CAS.
-     Gated on the process-local flag — only this worker ever sets its own
-     bit, so the flag is exact and a clean previous exit skips a per-task
-     seq_cst RMW on the mask line every worker shares. */
+  /* heal any announce left dangling by an abandoned previous step: a stale
+     bit costs the pusher one failed CAS. Gated on the process-local flag —
+     only this worker ever sets its own bit, so the flag is exact and a clean
+     previous exit skips a per-task seq_cst RMW on the mask line every worker
+     shares. An unrecovered exec mark instead breaks the recovery contract:
+     debug rejects reentry; release retains the defensive reset. */
+  MIZU_ASSERT(!p->in_eval);
   p->in_eval = 0;
   if (p->announced) {
     atomic_store_explicit(&me->park_state, MIZU_WPK_RUNNING,
@@ -4112,9 +4355,10 @@ static mizu_status pool_collect_resolve(mizu_pool *p, const mizu_task *tasks,
 /* The collect_any / collect_all wait: loop until the set's predicate
    holds — any slot terminal (found / st report the first, input order),
    or with `all` every slot terminal. MIZU_OK leaves the announcements
-   standing for the caller to withdraw and rss the caller's; any other
-   status has withdrawn them and freed rss. `all` is a constant at both
-   call sites, so the forced inline folds the predicate choice away.
+   standing for the caller to withdraw; any other status has withdrawn
+   them. The caller owns and frees rss on every return. `all` is a
+   constant at both call sites, so the forced inline folds the predicate
+   choice away.
    deadline and t_wait persist across a caller's take-back retry. */
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((always_inline))
@@ -4136,16 +4380,12 @@ static inline mizu_status pool_wait_set(mizu_pool *p, mizu_rs_hdr **rss,
       int helped = pool_help_beat(p);
       if (helped < 0) {
         pool_any_unannounce(rss, n);
-        free(rss);
         return MIZU_ERR;
       }
       if (helped > 0) continue;
     }
 
-    if (timeout_ms == 0) {
-      free(rss);
-      return MIZU_TIMEOUT;
-    }
+    if (timeout_ms == 0) return MIZU_TIMEOUT;
 
     double now = mizu_now();
     if (*t_wait < 0) *t_wait = now;
@@ -4183,7 +4423,6 @@ static inline mizu_status pool_wait_set(mizu_pool *p, mizu_rs_hdr **rss,
     long ms = mizu_wait_ms(*deadline);
     if (ms < 0) {
       pool_any_unannounce(rss, n);
-      free(rss);
       return MIZU_TIMEOUT;
     }
     mizu_park_bracket(&p->h.binding, 1);
@@ -4192,7 +4431,6 @@ static inline mizu_status pool_wait_set(mizu_pool *p, mizu_rs_hdr **rss,
     p->st_collect_parks++;
     if (mizu_check_interrupt(&p->h.binding)) {
       pool_any_unannounce(rss, n);
-      free(rss);
       return pool_intr(p);
     }
     if (POOL_SET_DONE()) {
@@ -4209,7 +4447,6 @@ static inline mizu_status pool_wait_set(mizu_pool *p, mizu_rs_hdr **rss,
     if (*deadline >= 0 && mizu_now() >= *deadline &&
         !POOL_SET_DONE()) {
       pool_any_unannounce(rss, n);
-      free(rss);
       return MIZU_TIMEOUT;
     }
   }
@@ -4240,7 +4477,10 @@ again:
   {
     mizu_status ws = pool_wait_set(p, rss, n, 0, timeout_ms, &deadline,
                                   &t_wait, &found, &st);
-    if (ws != MIZU_OK) return ws;
+    if (ws != MIZU_OK) {
+      free(rss);
+      return ws;
+    }
   }
 
   pool_any_unannounce(rss, n);
@@ -4281,7 +4521,10 @@ again:
   {
     mizu_status ws = pool_wait_set(p, rss, n, 1, timeout_ms, &deadline,
                                   &t_wait, NULL, NULL);
-    if (ws != MIZU_OK) return ws;
+    if (ws != MIZU_OK) {
+      free(rss);
+      return ws;
+    }
   }
 
   pool_any_unannounce(rss, n);
@@ -4940,7 +5183,7 @@ mizu_status mizu_pool_dump_get(const mizu_pool *p, mizu_pool_dump *out) {
   out->help_wanted =
     (int32_t) atomic_load_explicit(p->help_wanted, memory_order_acquire);
   out->notify_sends =
-    atomic_load_explicit(&p->stat_notify_sends, memory_order_relaxed);
+    atomic_load_explicit(&p->rv.stat_notify_sends, memory_order_relaxed);
   return MIZU_OK;
 }
 
