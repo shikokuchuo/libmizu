@@ -2399,10 +2399,11 @@ static void pool_reap_quota(mizu_pool *p) {
   mizu_ledger_sweep(&p->h.fl, MIZU_REAP_QUOTA);
 }
 
-/* First use allocates the table and the slot -> record map, both bounded
-   by result_slots (rk_pos keys one record per slot, so the table never
-   grows past it). Runs before the publish CAS: an allocation failure
-   after publish would leave a pinned keeper the reap never visits. */
+/* First retained result allocates the table and the slot -> record map,
+   both bounded by result_slots (rk_pos keys one record per slot, so the
+   table never grows past it). Runs after staging and before the publish
+   CAS: an allocation failure after publish would leave a pinned keeper
+   the reap never visits. */
 #ifdef MIZU_TEST_HOOKS
 static int rk_fail;
 
@@ -3475,8 +3476,9 @@ static int pool_publish_stale(mizu_result_sink *sink) {
 
 /* The sink verbs, invoked by the binding's exec (and the recovery path's
    err publish). Each rolls back any uncommitted spill checkout, drops a
-   claim whose slot moved on, and reserves the keeper-drop table ahead of
-   staging, so nothing past the CAS can fail. */
+   claim whose slot moved on, and reserves the keeper-drop table for a
+   retained result after staging but before the CAS, so nothing past the
+   CAS can fail. */
 int mizu_result_publish(mizu_result_sink *sink, void *value) {
   MIZU_POOL_EXEC_PUBLISH_ASSERT(sink);
   mizu_pool *p = sink->p;
@@ -3485,12 +3487,14 @@ int mizu_result_publish(mizu_result_sink *sink, void *value) {
     MIZU_POOL_EXEC_PUBLISH_DONE(p);
     return 0;
   }
-  if (pool_rk_reserve(p) != 0) return -1;
   if (p->h.binding.stage(value, &sink->rs->ph, sink->payload,
                          sink->inline_max, &p->h, p->h.binding.ctx) != 0) {
     mizu_err_record(&p->h, MIZU_ERRCAT_STAGE, "staging failed");
     return -1;
   }
+  if (p->h.fl.staging_kind != MIZU_KEEP_FREE &&
+      pool_rk_reserve(p) != 0)
+    return -1;
   return pool_publish_tail(sink, 1);
 }
 
@@ -3503,7 +3507,6 @@ int mizu_result_publish_err(mizu_result_sink *sink, void *flattened,
     MIZU_POOL_EXEC_PUBLISH_DONE(p);
     return 0;
   }
-  if (pool_rk_reserve(p) != 0) return -1;
   if (inline_n != 0) {
     /* the binding framed the flattened envelope INLINE: a self-contained
        stream pins nothing, so the frame stamps the keeperless claim for
@@ -3526,6 +3529,9 @@ int mizu_result_publish_err(mizu_result_sink *sink, void *flattened,
       return -1;
     }
   }
+  if (p->h.fl.staging_kind != MIZU_KEEP_FREE &&
+      pool_rk_reserve(p) != 0)
+    return -1;
   return pool_publish_tail(sink, 0);
 }
 

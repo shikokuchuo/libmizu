@@ -2671,15 +2671,14 @@ static void test_lazy_open(void) {
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_ERR);
   assert(mizu_arrow_open_lazy(&a, &root, batches, 1, 0) == MIZU_OK);
   assert(mizu_arrow_validate(a) == MIZU_ERR);
+  assert(mizu_arrow_validate(a) == MIZU_ERR);   /* a failure is not memoized */
   assert(strstr(mizu_last_error_message(), "invalid Arrow string") != NULL);
-  mizu_arrow_close(a);
 
-  /* the same column registered remote ahead of the validate is skipped:
-     the frame writes with the remote leaf, its buffers never read */
+  /* the failed column registered remote is skipped on retry: the frame
+     writes with the remote leaf, its buffers never read */
   size_t reftotal;
   uint8_t *ref = ref_region(0, 3, &reftotal);
   const char *ident = "/mizu_testref";
-  assert(mizu_arrow_open_lazy(&a, &root, batches, 1, 0) == MIZU_OK);
   assert(mizu_arrow_remote(a, 0, ident, strlen(ident), ref, reftotal,
                            0) == 0);
   assert(mizu_arrow_validate(a) == MIZU_OK);

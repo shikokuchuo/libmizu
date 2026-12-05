@@ -40,6 +40,7 @@ Versions carry an ABI contract: any wire-format change bumps
   worker-loop reentry. Debug builds reject an unrecovered mark at reentry.
 - Faster inline Arrow frame writes, especially for string and dictionary
   columns and wide frames.
+- Faster Arrow validation and keeperless pool result publication.
 - `mizu_morsel_lost`, `mizu_arrow_write_ix` and `mizu_arrow_write_ix_col`
   (binding-author tier) now validate their output capacities before writing.
 - `mizu_arrow_col_utf8` (binding-author tier) also concatenates a null-free
