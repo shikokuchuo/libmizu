@@ -3419,7 +3419,7 @@ static void test_ready_claim_storm(void) {
 #ifdef MIZU_DEBUG
 /* Reentry must recover first, and the recovered sink publishes exactly once. */
 static void test_exec_recovery_publish_asserts(void) {
-  for (int republish = 0; republish < 2; republish++) {
+  for (volatile int republish = 0; republish < 2; republish++) {
     assert(fflush(NULL) == 0);
     int ready[2];
     assert(pipe(ready) == 0);
