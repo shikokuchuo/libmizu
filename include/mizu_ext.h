@@ -888,12 +888,13 @@ MIZU_API int mizu_pool_help_once(mizu_pool *);
 MIZU_API int mizu_pool_deque_pull(mizu_pool *, uint32_t n);
 /** A map's batch-sizing inputs: claims the worker's nested-submitter slot
    when unclaimed (as a first nested submit does), then reports the
-   caller's FREE result slots, the injection cap, and the entry inline
-   budget. Only this process allocates from its own subrange, so the
-   FREE count can only grow under it. Returns -1 on a claim failure (the
-   handle error slot holds it). */
+   caller's FREE result slots, the injection cap, the entry inline
+   budget, and the live-worker count. Only this process allocates from its
+   own subrange, so the FREE count can only grow under it. Returns -1 on a
+   claim failure (the handle error slot holds it). */
 MIZU_API int mizu_pool_map_caps(mizu_pool *, uint32_t *free_rs,
-                              uint32_t *inj_cap, uint32_t *inline_entry);
+                              uint32_t *inj_cap, uint32_t *inline_entry,
+                              uint32_t *live_workers);
 /** The map runner's submit: mizu_pool_submit plus the entry flags
    (MIZU_ENTRY_RUNNER marks a map's join ticket, which a doorbell help
    beat re-homes onto the helper's own deque instead of executing). */

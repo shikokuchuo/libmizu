@@ -43,6 +43,8 @@ Versions carry an ABI contract: any wire-format change bumps
 
 ### Changed
 
+- `mizu_pool_map_caps()` now includes a live-worker count, so map setup no
+  longer needs a full pool snapshot.
 - `mizu_channel_ready_set()` now clears the peer's bootstrap drop view after
   the peer consumes it.
 - The binding-author recovery API is now `mizu_pool_exec_recovery_mark()`,

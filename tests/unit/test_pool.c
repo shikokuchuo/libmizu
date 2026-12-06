@@ -1446,9 +1446,10 @@ static void test_introspection(void) {
    by it, and the test-harness deque pull. */
 static void test_map_support(void) {
   pool_pair(1, (mizu_pool_opts) {0});
-  uint32_t free_rs = 0, inj_cap = 0, inline_entry = 0;
-  assert(mizu_pool_map_caps(ctrl, &free_rs, &inj_cap, &inline_entry) == 0);
-  assert(free_rs == 8 && inj_cap == 64);
+  uint32_t free_rs = 0, inj_cap = 0, inline_entry = 0, live = 0;
+  assert(mizu_pool_map_caps(ctrl, &free_rs, &inj_cap, &inline_entry,
+                            &live) == 0);
+  assert(live == 1 && free_rs == 8 && inj_cap == 64);
   assert(inline_entry == 512 - (uint32_t) sizeof(mizu_entry_hdr));
 
   mizu_pool_sig *sig = mizu_pool_signals(ctrl);
@@ -1493,8 +1494,11 @@ static void test_map_support(void) {
   collect_bytes(ctrl, &t2, "y", 1);
 
   /* a worker's first map_caps claims its nested-submitter slot */
-  assert(mizu_pool_map_caps(wk, &free_rs, NULL, NULL) == 0);
+  assert(mizu_pool_map_caps(wk, &free_rs, NULL, NULL, NULL) == 0);
   assert(free_rs == 8);
+  assert(mizu_pool_leave(wk) == MIZU_OK);
+  assert(mizu_pool_map_caps(ctrl, NULL, NULL, NULL, &live) == 0);
+  assert(live == 0);
   free(sig);
   pool_end();
   puts("ok map_support");
@@ -2271,7 +2275,7 @@ static void test_handle_guards(void) {
   assert(mizu_pool_cancel(NULL, &t) == 0);
   assert(mizu_pool_task_release(NULL, &t) == 0);
   assert(mizu_pool_task_state(NULL, &t) == MIZU_RS_FREE);
-  assert(mizu_pool_map_caps(NULL, &free_rs, &inj_cap, &inline_entry) == -1);
+  assert(mizu_pool_map_caps(NULL, &free_rs, &inj_cap, &inline_entry, NULL) == -1);
   assert(mizu_pool_signals(NULL) == NULL);
   assert(mizu_pool_help_once(NULL) == -1);
   assert(mizu_pool_deque_pull(NULL, 1) == -1);
@@ -2297,7 +2301,7 @@ static void test_handle_guards(void) {
   assert(mizu_pool_tasks_get(ctrl, rows, 1, &nrows) == MIZU_ERR);
   assert(mizu_pool_token(ctrl, token, sizeof(token)) == MIZU_ERR);
   assert(mizu_pool_signals(ctrl) == NULL);
-  assert(mizu_pool_map_caps(ctrl, &free_rs, NULL, NULL) == -1);
+  assert(mizu_pool_map_caps(ctrl, &free_rs, NULL, NULL, NULL) == -1);
   assert(mizu_pool_stop(ctrl, 0) == MIZU_OK);   /* idempotent */
   mizu_pool_destroy(wk);
   wk = NULL;
@@ -2664,7 +2668,7 @@ static void test_stop_interrupt(void) {
 static void test_map_caps_errors(void) {
   pool_pair(1, (mizu_pool_opts) { .max_submitters = 1 });   /* ctrl owns the only sub slot */
   uint32_t free_rs = 9, inj = 9, inl = 9;
-  assert(mizu_pool_map_caps(wk, &free_rs, &inj, &inl) == -1);
+  assert(mizu_pool_map_caps(wk, &free_rs, &inj, &inl, NULL) == -1);
   assert(strstr(mizu_pool_error(wk), "submitter registry full") != NULL);
   /* a nested submit fails the same way */
   mizu_bytes b = { (void *) "x", 1 };
@@ -2674,7 +2678,7 @@ static void test_map_caps_errors(void) {
   /* a stop with the worker still live times out, but the teardown
      runs — and the worker then reads the shutdown word */
   assert(mizu_pool_stop(ctrl, 100) == MIZU_TIMEOUT);
-  assert(mizu_pool_map_caps(wk, &free_rs, &inj, &inl) == -1);
+  assert(mizu_pool_map_caps(wk, &free_rs, &inj, &inl, NULL) == -1);
   assert(mizu_pool_errcat(wk) == MIZU_ERRCAT_STOPPED);
   mizu_task t2;
   assert(mizu_pool_submit_batch_fn(wk, NULL, NULL, 0, &t2, &(size_t) { 0 },
