@@ -162,6 +162,8 @@ tests/unit/%: tests/unit/%.c $(TEST_STATIC)
 	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) \
 	  -o $@ $< $(TEST_STATIC) $(LDLIBS)
 
+tests/unit/test_arrow tests/unit/test_layout: tests/unit/test_fixture.h
+
 tests/integration/%: tests/integration/%.c $(TEST_STATIC)
 	$(CC) $(filter-out -Isrc,$(CPPFLAGS)) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) \
 	  -o $@ $< $(TEST_STATIC) $(LDLIBS)
@@ -336,6 +338,8 @@ test-amalgamation:
 build/release/%: tests/unit/%.c $(STATIC)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(STATIC) $(LDLIBS)
+
+build/release/test_arrow: tests/unit/test_fixture.h
 
 check-release: test-abi test-abi-policy build/release/test_assert \
                build/release/test_wire build/release/test_spill \

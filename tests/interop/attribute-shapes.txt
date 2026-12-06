@@ -1,0 +1,51 @@
+# Hand-authored read-side gate verdicts for the attr-* cases in cases.txt.
+# One case per line: id | mizu | pymizu
+# Verdicts are accept or reject. The value and its bytes live only in
+# cases.txt and the generated corpus.txt; this table is never generated.
+attr-factor-valid | accept | accept
+attr-factor-ordered | accept | accept
+attr-factor-class-invalid | reject | reject
+attr-factor-class-wrong-type | reject | reject
+attr-factor-levels-missing | reject | reject
+attr-factor-levels-wrong-type | reject | reject
+attr-factor-extra-attr | reject | reject
+attr-factor-code-zero | reject | reject
+attr-factor-code-high | reject | reject
+attr-factor-level-na | reject | reject
+attr-factor-levels-duplicate | reject | accept
+attr-factor-value-wrong-type | reject | reject
+attr-date-valid | accept | accept
+attr-date-na | accept | accept
+attr-date-class-invalid | reject | reject
+attr-date-class-missing | reject | reject
+attr-date-extra-attr | reject | reject
+attr-date-fractional | reject | reject
+attr-date-nonfinite | reject | reject
+attr-date-int-values | reject | reject
+attr-date-large | accept | reject
+attr-posixct-valid | accept | accept
+attr-posixct-naive | accept | accept
+attr-posixct-class-invalid | reject | reject
+attr-posixct-class-missing | reject | reject
+attr-posixct-extra-attr | reject | reject
+attr-posixct-tzone-vector | reject | accept
+attr-posixct-tzone-nonstring | reject | accept
+attr-posixct-tzone-na | reject | reject
+attr-posixct-int-values | reject | reject
+attr-posixct-large | accept | reject
+attr-posixct-nonfinite | accept | reject
+attr-difftime-secs | accept | accept
+attr-difftime-mins | accept | accept
+attr-difftime-hours | accept | accept
+attr-difftime-days | accept | accept
+attr-difftime-weeks | accept | accept
+attr-difftime-units-strv1 | accept | reject
+attr-difftime-units-missing | reject | reject
+attr-difftime-units-wrong-type | reject | reject
+attr-difftime-units-vector | reject | reject
+attr-difftime-units-na | reject | reject
+attr-difftime-units-unknown | reject | reject
+attr-difftime-class-invalid | reject | reject
+attr-difftime-extra-attr | reject | reject
+attr-difftime-large | accept | reject
+attr-difftime-nonfinite | accept | reject

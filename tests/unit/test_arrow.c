@@ -1,8 +1,9 @@
 /* Unit tier: the Arrow -> MIZL frame writer (arrow.c). Crafted
    ArrowSchema / ArrowArray structs through mizu_arrow_open / _size /
    _write / _rows, read back through the mizu_miz*_check parsers and
-   mizu_ix_open on every blob; one hand-stamped region per layout form
-   byte-compared. Assert-based; run via `make test`. */
+   mizu_ix_open on every blob; the canonical frame fixtures byte-compared.
+   Assert-based; run via `make test` from the repo root (fixture paths are
+   relative). */
 
 #include <assert.h>
 #include <stdio.h>
@@ -16,6 +17,7 @@
 #endif
 
 #include "internal.h"
+#include "test_fixture.h"
 
 // Crafting helpers ---------------------------------------------------------------
 
@@ -91,12 +93,6 @@ static void blob_check(const uint8_t *blob, size_t len) {
   assert(mizu_ix_end(&cur) == MIZU_OK);
 }
 
-static void p32(uint8_t *d, size_t off, int32_t v) { memcpy(d + off, &v, 4); }
-static void p64(uint8_t *d, size_t off, int64_t v) { memcpy(d + off, &v, 8); }
-static void raw(uint8_t *d, size_t off, const void *s, size_t n) {
-  memcpy(d + off, s, n);
-}
-
 static uint64_t test_rng(uint64_t *state) {
   uint64_t x = *state;
   x ^= x >> 12;
@@ -128,81 +124,53 @@ static const void *find_span(const void *hay, size_t hay_n, const void *ndl,
   return NULL;
 }
 
-// The hand-stamped regions ----------------------------------------------------------
+// The canonical frame and its literal fixture ---------------------------------------
 
-static void expect_frame_a(uint8_t *e) {
-  p32(e, 0, (int32_t) MIZU_MAGIC_LIST);
-  p32(e, 4, 2);
-  p64(e, 8, 448);                        /* attrs_off */
-  p64(e, 16, 93);                        /* attrs_size */
-  p64(e, 40, 640);                       /* validity: table at 640 */
-  p64(e, 48, 1);                         /*   one null tallied */
-  /* directory: x at 128 (12 bytes INT), s at 192 (195-byte MIZS block) */
-  p64(e, 64, 128); p64(e, 72, 12); p32(e, 80, MIZU_TYPE_INT);
-  p32(e, 84, 0); p64(e, 88, 3);
-  p64(e, 96, 192); p64(e, 104, 195); p32(e, 112, MIZU_TYPE_STR);
-  p32(e, 116, 0); p64(e, 120, 3);
-  /* the int32 body: 1, the NA sentinel (slot 1 is 0x05's clear bit), 999 */
-  p32(e, 128, 1); p32(e, 132, MIZU_NA_INT32); p32(e, 136, 999);
-  /* the MIZS block at 192: validity 11111101 (the unused high bits stay
-     set — the tail bitmap, producer-verbatim, keeps them clear), offsets
-     0/1/1/3, enc 1/0/1 */
-  e[192] = 0xFD;
-  p64(e, 256, 0); p64(e, 264, 1); p64(e, 272, 1); p64(e, 280, 3);
-  e[320] = MIZU_CE_UTF8; e[321] = 0; e[322] = MIZU_CE_UTF8;
-  raw(e, 384, "abc", 3);
-  /* the root blob at 448 (93 bytes) */
-  size_t o = 448;
-  e[o] = 0x49; e[o + 1] = 0x01; o += 2;                 /* 'I' header */
-  e[o] = 0x0d; p64(e, o + 1, 3); o += 9;                /* dict(3) */
-  p32(e, o, 5); raw(e, o + 4, "names", 5); o += 9;      /* key */
-  e[o] = 0x0b; p64(e, o + 1, 2); o += 9;                /* strv(2) */
-  p32(e, o, 1); e[o + 4] = 'x'; o += 5;
-  p32(e, o, 1); e[o + 4] = 's'; o += 5;
-  p32(e, o, 5); raw(e, o + 4, "class", 5); o += 9;
-  e[o] = 0x04; p32(e, o + 1, 10); raw(e, o + 5, "data.frame", 10); o += 15;
-  p32(e, o, 9); raw(e, o + 4, "row.names", 9); o += 13;
-  e[o] = 0x07; p64(e, o + 1, 2); o += 9;                /* intv(2) */
-  p32(e, o, MIZU_NA_INT32); p32(e, o + 4, -3); o += 8;
-  assert(o == 448 + 93);
-  /* the tail: x's bitmap at 576, the table at 640 */
-  e[576] = 0x05;
-  p64(e, 640, 576); p64(e, 648, 1);
-  p64(e, 656, 0); p64(e, 664, 0);
+typedef struct {
+  ArrowSchema cx, cs, root;
+  ArrowSchema *kids[2];
+  uint8_t bm_x, bm_s;
+  int32_t xdata[3], soffs[4];
+  char sbytes[3];
+  const void *xbufs[2], *sbufs[3];
+  ArrowArray ax, as, batch;
+  ArrowArray *bkids[2];
+  const ArrowArray *batches[1];
+} frame_a;
+
+static void mk_frame_a(frame_a *f) {
+  memset(f, 0, sizeof *f);
+  f->bm_x = f->bm_s = 0x05;
+  f->xdata[0] = 1; f->xdata[1] = -2; f->xdata[2] = 999;
+  f->soffs[0] = 0; f->soffs[1] = 1; f->soffs[2] = 1; f->soffs[3] = 3;
+  memcpy(f->sbytes, "abc", 3);
+  f->kids[0] = &f->cx; f->kids[1] = &f->cs;
+  mk_schema(&f->cx, "i", "x", NULL, 0, NULL, 0);
+  mk_schema(&f->cs, "u", "s", NULL, 0, NULL, 0);
+  mk_schema(&f->root, "+s", NULL, f->kids, 2, NULL, 0);
+  f->xbufs[0] = &f->bm_x; f->xbufs[1] = f->xdata;
+  f->sbufs[0] = &f->bm_s; f->sbufs[1] = f->soffs; f->sbufs[2] = f->sbytes;
+  f->bkids[0] = &f->ax; f->bkids[1] = &f->as;
+  mk_array(&f->ax, 3, 1, 0, 2, f->xbufs, NULL, NULL);
+  mk_array(&f->as, 3, 1, 0, 3, f->sbufs, NULL, NULL);
+  mk_array(&f->batch, 3, 0, 0, 1, NULL, f->bkids, NULL);
+  f->batch.n_children = 2;
+  f->batches[0] = &f->batch;
 }
 
 static void test_frame_a(void) {
-  ArrowSchema cx, cs, root;
-  ArrowSchema *kids[2] = { &cx, &cs };
-  mk_schema(&cx, "i", "x", NULL, 0, NULL, 0);
-  mk_schema(&cs, "u", "s", NULL, 0, NULL, 0);
-  mk_schema(&root, "+s", NULL, kids, 2, NULL, 0);
-
-  const uint8_t bm_x = 0x05, bm_s = 0x05;
-  const int32_t xdata[3] = { 1, -2, 999 };
-  const int32_t soffs[4] = { 0, 1, 1, 3 };
-  const char sbytes[3] = { 'a', 'b', 'c' };
-  const void *xbufs[2] = { &bm_x, xdata };
-  const void *sbufs[3] = { &bm_s, soffs, sbytes };
-  ArrowArray ax, as, batch;
-  ArrowArray *bkids[2] = { &ax, &as };
-  mk_array(&ax, 3, 1, 0, 2, xbufs, NULL, NULL);
-  mk_array(&as, 3, 1, 0, 3, sbufs, NULL, NULL);
-  mk_array(&batch, 3, 0, 0, 1, NULL, bkids, NULL);
-  batch.n_children = 2;
-  const ArrowArray *batches[1] = { &batch };
-
+  frame_a f;
+  mk_frame_a(&f);
   size_t total;
   mizu_arrow_warn warn;
   mizu_arrow *a;
-  uint8_t *buf = frame_write(&root, batches, 1, 0, &total, &warn, &a);
+  uint8_t *buf = frame_write(&f.root, f.batches, 1, 0, &total, &warn, &a);
   assert(total == 672);
   check_arrow_rows(a, 3);
   assert(warn.n_range == 0 && warn.n_intmin == 0);
 
-  uint8_t *exp = calloc(1, total);
-  assert(exp != NULL);
-  expect_frame_a(exp);
+  uint8_t exp[672];
+  assert(test_layout_fixture("frame-a-mizl", exp, sizeof exp) == total);
   assert(memcmp(buf, exp, total) == 0);
 
   int64_t aoff, asz, valid[2];
@@ -217,7 +185,6 @@ static void test_frame_a(void) {
          e.valid[1] == 0);
   blob_check(buf + aoff, (size_t) asz);
 
-  free(exp);
   free(buf);
   mizu_arrow_close(a);
 }
@@ -1206,6 +1173,8 @@ static void test_dict_declines(void) {
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "ordered factor capability") !=
          NULL);
+  assert(strstr(mizu_last_error_message(), "polars") == NULL);
+  assert(strstr(mizu_last_error_message(), "Categorical") == NULL);
   ArrowArray cdict, ca, cb2;
   ArrowArray *ck[1] = { &ca };
   const void *cdb[3] = { NULL, levoffs, levbytes };
@@ -2911,24 +2880,8 @@ static int arrow_stage_fn(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
 }
 
 static void test_stage(void) {
-  ArrowSchema ci, cs, root;
-  ArrowSchema *kids[2] = { &ci, &cs };
-  mk_schema(&ci, "i", "x", NULL, 0, NULL, 0);
-  mk_schema(&cs, "u", "s", NULL, 0, NULL, 0);
-  mk_schema(&root, "+s", NULL, kids, 2, NULL, 0);
-  const uint8_t bm = 0x05;
-  const int32_t x[3] = { 1, -2, 999 };
-  const int32_t so[4] = { 0, 1, 1, 3 };
-  const char sb[3] = { 'a', 'b', 'c' };
-  const void *xb[2] = { &bm, x };
-  const void *sbv[3] = { &bm, so, sb };
-  ArrowArray ax, as, batch;
-  ArrowArray *bk[2] = { &ax, &as };
-  mk_array(&ax, 3, 1, 0, 2, xb, NULL, NULL);
-  mk_array(&as, 3, 1, 0, 3, sbv, NULL, NULL);
-  mk_array(&batch, 3, 0, 0, 1, NULL, bk, NULL);
-  batch.n_children = 2;
-  const ArrowArray *batches[1] = { &batch };
+  frame_a f;
+  mk_frame_a(&f);
 
   mizu_binding b;
   mizu_binding_init(&b);
@@ -2952,7 +2905,7 @@ static void test_stage(void) {
 
   /* caps short of the conjunction (MIZS missing, a string column
      present): the stage declines, nothing claimed */
-  assert(mizu_arrow_open(&stage_arrow, &root, batches, 1,
+  assert(mizu_arrow_open(&stage_arrow, &f.root, f.batches, 1,
                          MIZU_CAP_MIZL | MIZU_CAP_ATTRS) == MIZU_OK);
   assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_ERR);
   assert(stage_rc == MIZU_ERR);
@@ -2961,7 +2914,7 @@ static void test_stage(void) {
 
   /* the full conjunction: staged SHM_VEC, the bytes equal the raw write */
   const uint32_t caps = MIZU_CAP_MIZL | MIZU_CAP_ATTRS | MIZU_CAP_MIZS;
-  assert(mizu_arrow_open(&stage_arrow, &root, batches, 1, caps) ==
+  assert(mizu_arrow_open(&stage_arrow, &f.root, f.batches, 1, caps) ==
          MIZU_OK);
   size_t total = mizu_arrow_size(stage_arrow);
   uint8_t *exp = calloc(1, total);
@@ -3033,7 +2986,7 @@ static void test_stage(void) {
 
   /* the churn signal declines ahead of the region checkout */
   mizu_arrow_close(stage_arrow);
-  assert(mizu_arrow_open(&stage_arrow, &root, batches, 1, caps) ==
+  assert(mizu_arrow_open(&stage_arrow, &f.root, f.batches, 1, caps) ==
          MIZU_OK);
   (mizu_handle_of(host))->fl.churn = 1;
   assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_ERR);
@@ -3346,37 +3299,6 @@ static void test_col_concat(void) {
 
 // The inline small-table form (mizu_arrow_write_ix) -----------------------------
 
-/* Frame A ("x" int32 {1, NA, 999}, "s" utf8 {"a", NA, "bc"}) as the
-   complete 'I' stream — 148 bytes, the pin for byte identity with the
-   bindings' inline emitters. */
-static void expect_stream_a(uint8_t *e) {
-  size_t o = 0;
-  e[o] = 0x49; e[o + 1] = 0x01; o += 2;                 /* 'I' header */
-  e[o] = MIZU_IX_TAG_ATTR; o += 1;
-  e[o] = MIZU_IX_TAG_LIST; p64(e, o + 1, 2); o += 9;    /* list(2) */
-  /* x: intv(3) {1, NA, 999} */
-  e[o] = MIZU_IX_TAG_INTV; p64(e, o + 1, 3); o += 9;
-  p32(e, o, 1); p32(e, o + 4, MIZU_NA_INT32); p32(e, o + 8, 999); o += 12;
-  /* s: strv(3) {"a", NA, "bc"} (the null put as len -1) */
-  e[o] = MIZU_IX_TAG_STRV; p64(e, o + 1, 3); o += 9;
-  p32(e, o, 1); e[o + 4] = 'a'; o += 5;
-  p32(e, o, -1); o += 4;
-  p32(e, o, 2); raw(e, o + 4, "bc", 2); o += 6;
-  /* the root dict {names, class, row.names} */
-  e[o] = MIZU_IX_TAG_DICT; p64(e, o + 1, 3); o += 9;
-  p32(e, o, 5); raw(e, o + 4, "names", 5); o += 9;
-  e[o] = MIZU_IX_TAG_STRV; p64(e, o + 1, 2); o += 9;
-  p32(e, o, 1); e[o + 4] = 'x'; o += 5;
-  p32(e, o, 1); e[o + 4] = 's'; o += 5;
-  p32(e, o, 5); raw(e, o + 4, "class", 5); o += 9;
-  e[o] = MIZU_IX_TAG_STR; p32(e, o + 1, 10);
-  raw(e, o + 5, "data.frame", 10); o += 15;
-  p32(e, o, 9); raw(e, o + 4, "row.names", 9); o += 13;
-  e[o] = MIZU_IX_TAG_INTV; p64(e, o + 1, 2); o += 9;
-  p32(e, o, MIZU_NA_INT32); p32(e, o + 4, -3); o += 8;
-  assert(o == 148);
-}
-
 static void check_ix_frame_capacity(const mizu_arrow *a, size_t n,
                                     const uint8_t *expected) {
   assert(n > 0 && n < SIZE_MAX);
@@ -3395,6 +3317,7 @@ static void check_ix_frame_capacity(const mizu_arrow *a, size_t n,
   memset(buf, 0xA5, n + 1);
   assert(mizu_arrow_write_ix(a, buf, n, &warn) == n);
   assert(memcmp(buf, expected, n) == 0 && buf[n] == 0xA5);
+  blob_check(buf, n);
   free(buf);
 }
 
@@ -3421,28 +3344,10 @@ static void check_ix_col_capacity(const mizu_arrow *a, int64_t col, size_t n,
 }
 
 static void test_write_ix(void) {
-  /* frame A's arrays (test_frame_a) through the inline writer */
-  ArrowSchema cx, cs, root;
-  ArrowSchema *kids[2] = { &cx, &cs };
-  mk_schema(&cx, "i", "x", NULL, 0, NULL, 0);
-  mk_schema(&cs, "u", "s", NULL, 0, NULL, 0);
-  mk_schema(&root, "+s", NULL, kids, 2, NULL, 0);
-  const uint8_t bm_x = 0x05, bm_s = 0x05;
-  const int32_t xdata[3] = { 1, -2, 999 };
-  const int32_t soffs[4] = { 0, 1, 1, 3 };
-  const char sbytes[3] = { 'a', 'b', 'c' };
-  const void *xbufs[2] = { &bm_x, xdata };
-  const void *sbufs[3] = { &bm_s, soffs, sbytes };
-  ArrowArray ax, as, batch;
-  ArrowArray *bkids[2] = { &ax, &as };
-  mk_array(&ax, 3, 1, 0, 2, xbufs, NULL, NULL);
-  mk_array(&as, 3, 1, 0, 3, sbufs, NULL, NULL);
-  mk_array(&batch, 3, 0, 0, 1, NULL, bkids, NULL);
-  batch.n_children = 2;
-  const ArrowArray *batches[1] = { &batch };
-
+  frame_a f;
+  mk_frame_a(&f);
   mizu_arrow *a = NULL;
-  assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_OK);
+  assert(mizu_arrow_open(&a, &f.root, f.batches, 1, 0) == MIZU_OK);
   mizu_arrow_warn warn;
   memset(&warn, 0, sizeof warn);
   size_t n = mizu_arrow_write_ix(a, NULL, 0, &warn);
@@ -3452,9 +3357,8 @@ static void test_write_ix(void) {
   uint8_t *buf = calloc(1, n);
   assert(buf != NULL);
   assert(mizu_arrow_write_ix(a, buf, n, &warn) == n);
-  uint8_t *exp = calloc(1, n);
-  assert(exp != NULL);
-  expect_stream_a(exp);
+  uint8_t exp[148];
+  assert(test_layout_fixture("frame-a-ix", exp, sizeof exp) == n);
   assert(memcmp(buf, exp, n) == 0);
   blob_check(buf, n);
   check_ix_frame_capacity(a, n, exp);
@@ -3477,8 +3381,66 @@ static void test_write_ix(void) {
   uint8_t untouched = 0xA5;
   assert(mizu_arrow_write_ix_col(a, 2, &untouched, 0, &warn) == 0);
   assert(untouched == 0xA5);
-  free(exp);
   free(buf);
+  mizu_arrow_close(a);
+}
+
+static void test_write_ix_root_blob(void) {
+  frame_a f;
+  mk_frame_a(&f);
+  mizu_arrow *a = NULL;
+  assert(mizu_arrow_open(&a, &f.root, f.batches, 1, 0) == MIZU_OK);
+  mizu_arrow_warn warn = { 0, 0, 0 };
+  const size_t auto_n = mizu_arrow_write_ix(a, NULL, 0, &warn);
+  const size_t auto_region = mizu_arrow_size(a);
+  uint8_t automatic[148];
+  assert(auto_n == sizeof automatic);
+  assert(mizu_arrow_write_ix(a, automatic, auto_n, &warn) == auto_n);
+
+  uint8_t blob[128];
+  size_t bn = 0;
+  bn += mizu_ix_put_header(blob + bn);
+  bn += mizu_ix_put_dict_begin(blob + bn, 2);
+  bn += mizu_ix_put_key(blob + bn, "names", 5);
+  bn += mizu_ix_put_strv_begin(blob + bn, 2);
+  bn += mizu_ix_put_strelt(blob + bn, "x", 1);
+  bn += mizu_ix_put_strelt(blob + bn, "s", 1);
+  bn += mizu_ix_put_key(blob + bn, "class", 5);
+  bn += mizu_ix_put_str(blob + bn, "tbl", 3);
+
+  const size_t prefix = auto_n - 91;
+  mizu_arrow_root_blob(a, blob, bn);
+  const size_t custom_n = mizu_arrow_write_ix(a, NULL, 0, &warn);
+  assert(custom_n == prefix + bn - 2);
+  assert(mizu_arrow_size(a) != auto_region);
+  uint8_t expected[148];
+  assert(custom_n <= sizeof expected);
+  memcpy(expected, automatic, prefix);
+  memcpy(expected + prefix, blob + 2, bn - 2);
+  check_ix_frame_capacity(a, custom_n, expected);
+  blob_check(blob, bn);
+
+  /* A short non-NULL blob is rejected, preserving the installed override. */
+  mizu_arrow_root_blob(a, blob, 1);
+  assert(mizu_arrow_write_ix(a, NULL, 0, &warn) == custom_n);
+  check_ix_frame_capacity(a, custom_n, expected);
+
+  /* Clearing after both size passes restores the automatic root and sizes. */
+  mizu_arrow_root_blob(a, NULL, 0);
+  assert(mizu_arrow_write_ix(a, NULL, 0, &warn) == auto_n);
+  assert(mizu_arrow_size(a) == auto_region);
+  check_ix_frame_capacity(a, auto_n, automatic);
+  mizu_arrow_root_blob(a, blob, 1);
+  assert(mizu_arrow_write_ix(a, NULL, 0, &warn) == auto_n);
+
+  /* Root-size overflow declines before touching the destination. */
+  mizu_arrow_root_blob(a, blob, SIZE_MAX);
+  assert(mizu_arrow_write_ix(a, NULL, 0, &warn) == SIZE_MAX);
+  uint8_t untouched = 0xA5;
+  assert(mizu_arrow_write_ix(a, &untouched, 1, &warn) == SIZE_MAX);
+  assert(untouched == 0xA5);
+  mizu_arrow_root_blob(a, NULL, 0);
+  assert(mizu_arrow_write_ix(a, NULL, 0, &warn) == auto_n);
   mizu_arrow_close(a);
 }
 
@@ -3843,6 +3805,7 @@ int main(void) {
   test_col_writers();
   test_col_concat();
   test_write_ix();
+  test_write_ix_root_blob();
   test_write_ix_kinds();
   test_write_ix_reuse_wide();
   printf("test_arrow: OK\n");

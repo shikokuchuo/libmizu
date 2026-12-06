@@ -14,6 +14,23 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class InteropCorpusTests(unittest.TestCase):
+    @staticmethod
+    def fixture_ids(path):
+        return [
+            line.split("|", 1)[0].strip()
+            for line in Path(path).read_text().splitlines()
+            if line.strip() and not line.startswith("#")
+        ]
+
+    def validate_shapes(self, text, cases=None, generated=None):
+        temporary = tempfile.TemporaryDirectory(dir=os.environ.get("PA_SCRATCH_DIR"))
+        self.addCleanup(temporary.cleanup)
+        table = Path(temporary.name) / "attribute-shapes.txt"
+        table.write_text(text)
+        cases = ["attr-one"] if cases is None else cases
+        generated = cases if generated is None else generated
+        return corpus.validate_attribute_shapes(table, cases, generated)
+
     def run_rows(self, text):
         temporary = tempfile.TemporaryDirectory(dir=os.environ.get("PA_SCRATCH_DIR"))
         self.addCleanup(temporary.cleanup)
@@ -43,6 +60,66 @@ class InteropCorpusTests(unittest.TestCase):
             "wd-policy | write-decline | all | nil | binding policy (binding)\n"
         )
         self.assertEqual(result, 0)
+
+    def test_attribute_shape_verdicts(self):
+        rows = self.validate_shapes(
+            "attr-one | accept | reject\n"
+            "attr-two | reject | accept\n",
+            cases=["attr-one", "attr-two"],
+        )
+        self.assertEqual(rows, [
+            ("attr-one", "accept", "reject"),
+            ("attr-two", "reject", "accept"),
+        ])
+
+    def test_attribute_shape_duplicate_id(self):
+        with self.assertRaisesRegex(ValueError, "duplicate id"):
+            self.validate_shapes(
+                "attr-one | accept | accept\n"
+                "attr-one | reject | reject\n"
+            )
+
+    def test_attribute_shape_verdict_vocabulary(self):
+        for row in ("attr-one | yes | accept", "attr-one | accept | no"):
+            with self.subTest(row=row), self.assertRaisesRegex(
+                ValueError, "bad verdict"
+            ):
+                self.validate_shapes(row)
+
+    def test_attribute_shape_case_and_corpus_membership(self):
+        for cases, generated in (
+            (["attr-other"], ["attr-one"]),
+            (["attr-one", "attr-one"], ["attr-one"]),
+        ):
+            with self.subTest(cases=cases), self.assertRaisesRegex(
+                ValueError, "one cases.txt row"
+            ):
+                self.validate_shapes(
+                    "attr-one | accept | accept", cases=cases,
+                    generated=generated,
+                )
+        for generated in ([], ["attr-one", "attr-one"]):
+            with self.subTest(generated=generated), self.assertRaisesRegex(
+                ValueError, "one corpus.txt row"
+            ):
+                self.validate_shapes(
+                    "attr-one | accept | accept", generated=generated
+                )
+
+    def test_attribute_shape_complete_case_coverage(self):
+        with self.assertRaisesRegex(ValueError, "coverage mismatch"):
+            self.validate_shapes(
+                "attr-one | accept | accept",
+                cases=["attr-one", "attr-two"],
+            )
+
+    def test_repository_attribute_shape_table(self):
+        rows = corpus.validate_attribute_shapes(
+            ROOT / "tests/interop/attribute-shapes.txt",
+            self.fixture_ids(ROOT / "tests/interop/cases.txt"),
+            self.fixture_ids(ROOT / "tests/interop/corpus.txt"),
+        )
+        self.assertEqual(len(rows), 47)
 
     def test_repository_corpus_covers_all_decline_rows(self):
         with contextlib.redirect_stdout(io.StringIO()):
