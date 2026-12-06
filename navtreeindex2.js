@@ -1,5 +1,18 @@
 var NAVTREEINDEX2 =
 {
+"structmizu__sub__slot__s.html#ab392fd6d72326d115a536032e6799286":[9,0,32,1],
+"structmizu__sub__slot__s.html#ac9b94f6e9920bb14aeba8ab05a54fe52":[9,0,32,3],
+"structmizu__sub__slot__s.html#adf46d48bb76361ddcc8153e3c3638f28":[9,0,32,2],
+"structmizu__sub__stat__s.html":[9,0,33],
+"structmizu__sub__stat__s.html#a00b7cba25bc2994ec6d08dc421aabeca":[9,0,33,4],
+"structmizu__sub__stat__s.html#a5f43d981076258e94bef24f3be2acea2":[9,0,33,5],
+"structmizu__sub__stat__s.html#ad67aa384bd90b24c679b1e89494fcf95":[9,0,33,0],
+"structmizu__sub__stat__s.html#adc7159b17211fb735ee6c115539e0a61":[9,0,33,2],
+"structmizu__sub__stat__s.html#add2e885bd7f329529915e326171f12c9":[9,0,33,1],
+"structmizu__sub__stat__s.html#ae0afd5da8bb3554665316242854b2f87":[9,0,33,3],
+"structmizu__task__s.html":[9,0,34],
+"structmizu__wk__slot__s.html":[9,0,35],
+"structmizu__wk__slot__s.html#a5c8ea5bd812556cef1f9eb6fe3d99f82":[9,0,35,0],
 "structmizu__wk__slot__s.html#a5d310891f1f929039cb0d13bd3e0990e":[9,0,35,1],
 "structmizu__wk__slot__s.html#a60273667a6ad21510a071e19df2918c0":[9,0,35,3],
 "structmizu__wk__slot__s.html#a7245c6f5901460c212bd006443e87eb9":[9,0,35,5],

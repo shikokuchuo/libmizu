@@ -64,15 +64,16 @@ var NAVTREE =
       [ "[Unreleased]", "md_CHANGELOG.html#autotoc_md33", [
         [ "Added", "md_CHANGELOG.html#autotoc_md34", null ],
         [ "Changed", "md_CHANGELOG.html#autotoc_md35", null ],
-        [ "Fixed", "md_CHANGELOG.html#autotoc_md36", null ]
+        [ "Removed", "md_CHANGELOG.html#autotoc_md36", null ],
+        [ "Fixed", "md_CHANGELOG.html#autotoc_md37", null ]
       ] ],
-      [ "[0.2.0] - 2026-11-12", "md_CHANGELOG.html#autotoc_md37", [
-        [ "Added", "md_CHANGELOG.html#autotoc_md38", null ],
-        [ "Changed", "md_CHANGELOG.html#autotoc_md39", null ],
-        [ "Fixed", "md_CHANGELOG.html#autotoc_md40", null ]
+      [ "[0.2.0] - 2026-11-12", "md_CHANGELOG.html#autotoc_md38", [
+        [ "Added", "md_CHANGELOG.html#autotoc_md39", null ],
+        [ "Changed", "md_CHANGELOG.html#autotoc_md40", null ],
+        [ "Fixed", "md_CHANGELOG.html#autotoc_md41", null ]
       ] ],
-      [ "[0.1.0] - 2026-11-04", "md_CHANGELOG.html#autotoc_md41", [
-        [ "Added", "md_CHANGELOG.html#autotoc_md42", null ]
+      [ "[0.1.0] - 2026-11-04", "md_CHANGELOG.html#autotoc_md42", [
+        [ "Added", "md_CHANGELOG.html#autotoc_md43", null ]
       ] ]
     ] ],
     [ "Data Structures", "annotated.html", [
@@ -100,8 +101,8 @@ var NAVTREE =
 var NAVTREEINDEX =
 [
 "annotated.html",
-"mizu__ext_8h.html#a9627fa244448348229bd367d7657cb01",
-"structmizu__wk__slot__s.html#a5d310891f1f929039cb0d13bd3e0990e"
+"mizu__ext_8h.html#a8a9378445c65242815206965b1193ab7",
+"structmizu__sub__slot__s.html#ab392fd6d72326d115a536032e6799286"
 ];
 
 var SYNCONMSG = 'click to disable panel synchronization';
