@@ -42,8 +42,9 @@ Conventions:
   `tests/abi_manifest.c` is the single source table for cross-process structs,
   enums, constants, and layout geometry. It excludes process-local ext layouts.
   The `make test-abi` target builds the ABI probe with test/debug defines and
-  with release defines. Both builds must produce identical output. The target
-  then checks `abi/baseline.manifest` with `tools/abi_manifest.py`.
+  with release defines. Both builds must produce identical output. The
+  `make test-abi-policy` target, also run by `make test-tools`, checks
+  `abi/baseline.manifest` with `tools/abi_manifest.py`.
   If `MIZU_ABI_VERSION` is unchanged, the check rejects changed or removed
   entries. Each addition needs an exact key in `abi/compatibility.json`, with
   an owner, a rationale, and an `additive/backward-compatible` classification.

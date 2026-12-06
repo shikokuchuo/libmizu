@@ -113,8 +113,8 @@ FUZZ_CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Werror \
               -g -O1 $(FUZZ_SAN) -fno-omit-frame-pointer
 
 .PHONY: all static shared test test-unit test-tools test-ext test-abi \
-        check-abi-release abi-manifest test-integration test-soak test-fuzz \
-        test-amalgamation check-release bench coverage coverage-run \
+        test-abi-policy check-abi-release abi-manifest test-integration test-soak \
+        test-fuzz test-amalgamation check-release bench coverage coverage-run \
         coverage-export install uninstall clean amalgamation tidy docs
 
 all: static shared
@@ -197,7 +197,9 @@ $(ABI_RELEASE_MANIFEST): $(ABI_RELEASE_PROBE)
 	./$< > $@
 
 test-abi: $(ABI_DEBUG_MANIFEST) $(ABI_RELEASE_MANIFEST)
-	cmp $(ABI_DEBUG_MANIFEST) $(ABI_RELEASE_MANIFEST)
+	./$(ABI_DEBUG_PROBE) --compare $(ABI_DEBUG_MANIFEST) $(ABI_RELEASE_MANIFEST)
+
+test-abi-policy: $(ABI_RELEASE_MANIFEST)
 	python3 tools/abi_manifest.py check --baseline abi/baseline.manifest \
 	  --current $(ABI_RELEASE_MANIFEST) --records abi/compatibility.json
 
@@ -212,7 +214,7 @@ check-abi-release: test-abi
 
 test: test-unit test-ext test-abi
 
-test-tools:
+test-tools: test-abi-policy
 	python3 tools/test_paired_ab.py
 	python3 tools/test_interop_corpus.py
 	python3 tools/test_abi_manifest.py
@@ -335,9 +337,9 @@ build/release/%: tests/unit/%.c $(STATIC)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(STATIC) $(LDLIBS)
 
-check-release: test-abi build/release/test_assert build/release/test_wire \
-               build/release/test_spill build/release/test_stage_bytes \
-               build/release/test_arrow
+check-release: test-abi test-abi-policy build/release/test_assert \
+               build/release/test_wire build/release/test_spill \
+               build/release/test_stage_bytes build/release/test_arrow
 	./build/release/test_assert
 	./build/release/test_wire
 	./build/release/test_spill

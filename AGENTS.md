@@ -172,7 +172,8 @@ RngStreams, doxygen-awesome-css).
   table, C sizeof/offsetof probe and semantic checker. `abi/baseline.manifest`
   is the reviewed release baseline; `abi/compatibility.json` holds only exact
   additive/backward-compatible key records at unchanged ABI. `make test-abi`
-  proves debug+hook/release output identical and checks policy;
+  proves debug+hook/release output identical with the C probe;
+  `make test-abi-policy` (part of `make test-tools`) checks policy, and
   `tools/test_abi_manifest.py` covers policy with synthetic fixtures.
 - `tools/check-release.sh` — proves the release archive excludes debug/test
   helpers and defines the production Arrow writer; run by `make check-release`.
@@ -206,7 +207,8 @@ make test             # unit + ext + ABI manifest tiers (per-PR)
 make test-unit        # unit tier only
 make test-tools       # paired A/B, interop corpus, ABI, RMW and release-check tools
 make test-ext         # ext surface tier (EXT_PROBE_EXPORTS mode)
-make test-abi         # debug/release manifest equivalence + baseline policy
+make test-abi         # debug/release manifest equivalence (C only)
+make test-abi-policy  # baseline compatibility policy (Python)
 make check-abi-release RELEASE=vX.Y.Z # release baseline/tag + empty-record gate
 make test-integration # fork/spawn tier
 make test-soak        # soak tier (on demand; SOAK_SECONDS / MIZU_SOAK_SECONDS)

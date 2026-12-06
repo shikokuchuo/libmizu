@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "mizu_ext.h"
 
@@ -99,7 +100,45 @@ typedef struct mizu_entity_s {
     GEOMETRY("MIZU_MIZS_DATA_OFF(" #n ")", MIZU_MIZS_DATA_OFF(n)); \
   } while (0)
 
-int main(void) {
+static int manifest_compare(const char *left_path, const char *right_path) {
+  FILE *left = fopen(left_path, "rb");
+  if (left == NULL) {
+    perror(left_path);
+    return 2;
+  }
+  FILE *right = fopen(right_path, "rb");
+  if (right == NULL) {
+    perror(right_path);
+    fclose(left);
+    return 2;
+  }
+  int result = 0;
+  for (;;) {
+    const int l = fgetc(left), r = fgetc(right);
+    if (l != r) {
+      result = 1;
+      break;
+    }
+    if (l == EOF) break;
+  }
+  if (result == 1)
+    fprintf(stderr, "ABI manifests differ: %s %s\n", left_path, right_path);
+  else if (ferror(left) || ferror(right)) {
+    fprintf(stderr, "failed to read ABI manifests\n");
+    result = 2;
+  }
+  if (fclose(left) != 0 && result == 0) result = 2;
+  if (fclose(right) != 0 && result == 0) result = 2;
+  return result;
+}
+
+int main(int argc, char **argv) {
+  if (argc == 4 && strcmp(argv[1], "--compare") == 0)
+    return manifest_compare(argv[2], argv[3]);
+  if (argc != 1) {
+    fprintf(stderr, "usage: %s [--compare LEFT RIGHT]\n", argv[0]);
+    return 2;
+  }
   printf("# libmizu wire ABI manifest\n");
   printf("release v%u.%u.%u\n", MIZU_VERSION_MAJOR, MIZU_VERSION_MINOR,
          MIZU_VERSION_PATCH);
