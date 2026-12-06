@@ -18,26 +18,29 @@ static unsigned int mizu_counter_seed(uint64_t x) {
   return (unsigned int) x;
 }
 
+static int mizu_hex_valid(const char *s) {
+  if (*s == '\0') return 0;
+  for (; *s != '\0'; s++)
+    if (!((*s >= '0' && *s <= '9') || (*s >= 'a' && *s <= 'f'))) return 0;
+  return 1;
+}
+
+static int mizu_region_suffix_valid(const char *s) {
+  const char *q = s;
+  while ((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f')) q++;
+  return q != s && *q == '_' && mizu_hex_valid(q + 1);
+}
+
 /* A wire-carried region name must be exactly the prefix plus
    "<hex>_<hex>": it is length-bounded only before concatenation into
    "/dev/shm%s" or handoff to the OS open, so a "/../" name would open
-   an arbitrary same-user file. One hex run, one underscore, one hex
-   run, NUL — nothing else. */
+   an arbitrary same-user file. */
 int mizu_name_valid(const char *name) {
   if (name == NULL) return 0;
-  const char *p = MIZU_PREFIX_LITERAL;
-  for (const char *q = p; *q != '\0'; q++)
-    if (name[q - p] != *q) return 0;
-  const char *q = name + strlen(p);
-  if (*q == '\0') return 0;
-  for (; *q != '\0'; q++)
-    if (!((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f'))) break;
-  if (*q != '_' || q == name + strlen(p)) return 0;
-  q++;
-  if (*q == '\0') return 0;
-  for (; *q != '\0'; q++)
-    if (!((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f'))) return 0;
-  return 1;
+  const size_t prefix_len = sizeof(MIZU_PREFIX_LITERAL) - 1;
+  for (size_t i = 0; i < prefix_len; i++)
+    if (name[i] != MIZU_PREFIX_LITERAL[i]) return 0;
+  return mizu_region_suffix_valid(name + prefix_len);
 }
 
 // Platform-specific SHM implementations --------------------------------------
@@ -511,17 +514,17 @@ char **mizu_shm_reap(int *n) {
   while ((ent = readdir(dir)) != NULL) {
     const char *fname = ent->d_name;
     if (strncmp(fname, prefix, prefix_len) != 0) continue;
-
-    char shm_name[MIZU_NAME_MAX];                    /* shm name = "/" + entry */
-    int wn = snprintf(shm_name, sizeof(shm_name), "/%s", fname);
-    if (wn <= 0 || (size_t) wn >= sizeof(shm_name) ||
-        !mizu_name_valid(shm_name))
-      continue;                 /* also excludes every suffixed lock file */
+    if (strlen(fname) + 1 >= MIZU_NAME_MAX) continue;
 
     const char *pid_str = fname + prefix_len;
+    if (!mizu_region_suffix_valid(pid_str))
+      continue;                 /* also excludes every suffixed lock file */
     long pid = strtol(pid_str, NULL, 16);
     if (mizu_pid_alive((pid_t) pid)) continue;
 
+    char shm_name[MIZU_NAME_MAX];                    /* shm name = "/" + entry */
+    int wn = snprintf(shm_name, sizeof(shm_name), "/%s", fname);
+    if (wn <= 0 || (size_t) wn >= sizeof(shm_name)) continue;
     if (mizu_reap_unlink(shm_name, &list, &cap, &count) != 0) break;
   }
   closedir(dir);
@@ -535,14 +538,10 @@ char **mizu_shm_reap(int *n) {
   while ((ent = readdir(dir)) != NULL) {
     const char *fname = ent->d_name;
     if (strncmp(fname, prefix, prefix_len) != 0) continue;
-
-    char candidate[MIZU_NAME_MAX];
-    int cn = snprintf(candidate, sizeof(candidate), "/%s_0", fname);
-    if (cn <= 0 || (size_t) cn >= sizeof(candidate) ||
-        !mizu_name_valid(candidate))
-      continue;
+    if (strlen(fname) + 3 >= MIZU_NAME_MAX) continue;
 
     const char *pid_str = fname + prefix_len;
+    if (!mizu_hex_valid(pid_str)) continue;
     long pid = strtol(pid_str, NULL, 16);
     if (mizu_pid_alive((pid_t) pid)) continue;
 

@@ -404,6 +404,10 @@ static void test_reap_skips_malformed_names(void) {
     assert(pn > 0 && (size_t) pn < sizeof(paths[count]));
     count++;
   }
+  int on = snprintf(paths[count], sizeof(paths[count]),
+                    "/dev/shm/mizu_%024lx_9", (unsigned long) pid);
+  assert(on > 0 && (size_t) on < sizeof(paths[count]));
+  count++;
 #else
   char scratch[PATH_MAX];
   int sn = snprintf(scratch, sizeof(scratch), "/tmp/mizu_test_bad_reap_%ld",
@@ -425,6 +429,10 @@ static void test_reap_skips_malformed_names(void) {
     assert(pn > 0 && (size_t) pn < sizeof(paths[count]));
     count++;
   }
+  int on = snprintf(paths[count], sizeof(paths[count]), "%s/mizu_%024lx",
+                    regdir, (unsigned long) pid);
+  assert(on > 0 && (size_t) on < sizeof(paths[count]));
+  count++;
 #endif
   for (size_t i = 0; i < count; i++) {
     FILE *f = fopen(paths[i], "we");
