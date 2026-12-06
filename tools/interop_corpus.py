@@ -31,6 +31,7 @@ import os
 import re
 import struct
 import sys
+from collections import Counter
 
 VERSION = 0x01
 DEPTH_MAX = 64
@@ -621,6 +622,8 @@ def has_tuple(v):
 
 def validate_attribute_shapes(table_path, case_ids, corpus_ids):
     """Check the hand-authored attr-* read-gate table against the corpus."""
+    case_counts = Counter(case_ids)
+    corpus_counts = Counter(corpus_ids)
     rows = []
     seen = set()
     with open(table_path, encoding="utf-8") as f:
@@ -640,10 +643,10 @@ def validate_attribute_shapes(table_path, case_ids, corpus_ids):
                     pymizu not in ("accept", "reject"):
                 raise ValueError("attribute-shapes line %d: bad verdict"
                                  % lineno)
-            if case_ids.count(cid) != 1:
+            if case_counts[cid] != 1:
                 raise ValueError("attribute-shapes line %d: %r needs exactly "
                                  "one cases.txt row" % (lineno, cid))
-            if corpus_ids.count(cid) != 1:
+            if corpus_counts[cid] != 1:
                 raise ValueError("attribute-shapes line %d: %r needs exactly "
                                  "one corpus.txt row" % (lineno, cid))
             seen.add(cid)

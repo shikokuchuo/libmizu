@@ -2758,8 +2758,9 @@ typedef struct mizu_arrow_col_s {
    stage's capability conjunction and the per-column leaf choices key off
    it. The whole-frame forms decline rows past INT32_MAX even when a root
    override will replace the automatic row.names; mizu_arrow_open_vector is
-   exempt. MIZU_OK, or MIZU_ERR with the decline in the thread-local slot
-   (mizu_last_error_message) naming the column, its format and the remedy. */
+   exempt. MIZU_OK, or MIZU_ERR with a thread-local diagnostic
+   (mizu_last_error_message) describing the decline, including the column,
+   format and remedy where applicable. */
 MIZU_API mizu_status mizu_arrow_open(mizu_arrow **out,
                                      const ArrowSchema *schema,
                                      const ArrowArray *const *batches,
