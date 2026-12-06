@@ -93,15 +93,16 @@ enum {
 static void cvt_run(uint8_t *dst, const uint8_t *src, size_t n,
                     const mizu_cvt_row *row, mizu_arrow_warn *warn) {
   switch (row->cvt) {
-  case MIZU_CVT_COPY:
   case ARROW_CVT_COPY_V:
+    memcpy(dst, src, n * row->w_out);
+    break;
+  case MIZU_CVT_COPY:
     /* Fuse the genuine-sentinel count into the copy: the int32/int64
        identity rows read a sentinel as NA in R, so their count rides the
-       run rather than re-reading src in a second pass. The verbatim i64
-       conversion code (a cap-peer's agreed values) skips that count. The
-       count rides a local — a warn-> store per lane would alias-block
-       vectorization. */
-    if (warn != NULL && row->cvt == MIZU_CVT_COPY) {
+       run rather than re-reading src in a second pass. The verbatim arm
+       above skips that count (a cap-peer's agreed values). The count rides
+       a local — a warn-> store per lane would alias-block vectorization. */
+    if (warn != NULL) {
       uint64_t cnt = 0;
       if (row->wire == MIZU_TYPE_INT) {
         /* The int32 count is lane-bound (2x lanes per byte moved), so the
