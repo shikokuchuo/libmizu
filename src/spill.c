@@ -43,12 +43,6 @@ int mizu_handle_churn(const mizu_handle *h) {
   return h->fl.churn;
 }
 
-void mizu_handle_spill_info(const mizu_handle *h, uint32_t *fl_entries,
-                           uint32_t *ledger_entries) {
-  *fl_entries = h->fl.n;
-  *ledger_entries = h->fl.led_n;
-}
-
 // Free list --------------------------------------------------------------------
 
 static size_t spill_round(size_t n) {
@@ -195,9 +189,9 @@ mizu_shm *mizu_spill_region_get(mizu_spill_fl *fl, size_t n) {
     fl->hits++;
   } else {
     size_t cap = fl != NULL && n <= MIZU_SPILL_FL_BYTES ? spill_round(n) : n;
-    int rc = mizu_shm_create_heap(&shm, cap);
+    mizu_errcat rc = mizu_shm_create_heap(&shm, cap);
     if (rc != MIZU_ERRCAT_NONE) {
-      mizu_err_record_create((mizu_errcat) rc, "payload region", cap);
+      mizu_err_record_create(rc, "payload region", cap);
       return NULL;
     }
   }
@@ -281,11 +275,19 @@ static void spill_staging_clear(mizu_spill_fl *fl) {
   fl->staging_kind = MIZU_KEEP_FREE;
 }
 
-static void spill_surrender(mizu_spill_fl *fl, mizu_shm *shm, uint8_t kind,
-                           int32_t key, int64_t pid) {
+static void spill_surrender(mizu_spill_fl *fl, mizu_shm *shm,
+                           mizu_keep_kind kind, int32_t key, int64_t pid) {
   if (shm == NULL) return;
-  if (kind == MIZU_KEEP_ZC) mizu_zc_release(fl, shm, key, pid);
-  else mizu_spill_fl_insert(fl, shm);
+  switch (kind) {
+  case MIZU_KEEP_ZC:
+    mizu_zc_release(fl, shm, key, pid);
+    break;
+  case MIZU_KEEP_FREE:
+  case MIZU_KEEP_SPILL:
+  case MIZU_KEEP_PIN:
+    mizu_spill_fl_insert(fl, shm);
+    break;
+  }
 }
 
 void mizu_stage_rollback(mizu_handle *h) {
@@ -302,7 +304,7 @@ void mizu_keeper_commit(mizu_handle *h, mizu_keeper *tab, uint32_t at) {
   MIZU_ASSERT(tab[at].kind == MIZU_KEEP_FREE);
   tab[at].region = fl->staging;
   tab[at].pin = fl->staging_pin;
-  tab[at].key = -1;
+  tab[at].key = MIZU_LED_CHANNEL;
   tab[at].pid = 0;
   tab[at].kind = fl->staging_kind;
   spill_staging_clear(fl);
@@ -310,7 +312,7 @@ void mizu_keeper_commit(mizu_handle *h, mizu_keeper *tab, uint32_t at) {
 
 void mizu_keeper_release(mizu_handle *h, mizu_keeper *tab, uint32_t at) {
   mizu_keeper *k = &tab[at];
-  uint8_t kind = k->kind;
+  mizu_keep_kind kind = (mizu_keep_kind) k->kind;
   if (kind == MIZU_KEEP_FREE) return;
   mizu_shm *shm = k->region;
   int32_t key = k->key;
@@ -318,7 +320,7 @@ void mizu_keeper_release(mizu_handle *h, mizu_keeper *tab, uint32_t at) {
   void *pin = k->pin;
   k->kind = MIZU_KEEP_FREE;
   k->region = NULL;
-  k->key = -1;
+  k->key = MIZU_LED_CHANNEL;
   k->pid = 0;
   k->pin = NULL;
   spill_pin_drop(h, pin);
@@ -327,12 +329,12 @@ void mizu_keeper_release(mizu_handle *h, mizu_keeper *tab, uint32_t at) {
 
 void mizu_keeper_discard(mizu_handle *h) {
   mizu_spill_fl *fl = &h->fl;
-  uint8_t kind = fl->staging_kind;
+  mizu_keep_kind kind = (mizu_keep_kind) fl->staging_kind;
   mizu_shm *shm = fl->staging;
   void *pin = fl->staging_pin;
   spill_staging_clear(fl);
   spill_pin_drop(h, pin);
-  spill_surrender(fl, shm, kind, -1, 0);
+  spill_surrender(fl, shm, kind, MIZU_LED_CHANNEL, 0);
 }
 
 /* No free-list surrender and no refcount sub — the handle is dying. */
@@ -344,7 +346,7 @@ void mizu_keepers_teardown(mizu_handle *h, mizu_keeper *tab, uint32_t n) {
     spill_pin_drop(h, tab[i].pin);
     tab[i].kind = MIZU_KEEP_FREE;
     tab[i].region = NULL;
-    tab[i].key = -1;
+    tab[i].key = MIZU_LED_CHANNEL;
     tab[i].pid = 0;
     tab[i].pin = NULL;
   }
@@ -583,7 +585,7 @@ void mizu_ledger_sweep(mizu_spill_fl *fl, uint32_t quota) {
    their own mappings), never force-reclaim. */
 void mizu_ledger_force(mizu_spill_fl *fl, int32_t kind, int32_t slot,
                        int64_t pid) {
-  int32_t key = kind < 0 ? -1 : MIZU_LED_KEY(kind, slot);
+  int32_t key = kind < 0 ? MIZU_LED_CHANNEL : MIZU_LED_KEY(kind, slot);
   uint32_t i = 0;
   while (i < fl->led_n) {
     if ((key >= 0 && fl->led_key[i] != key) ||

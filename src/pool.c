@@ -63,7 +63,7 @@ struct mizu_pool_s {
   mizu_shm shm;                   /* our mapping; unmapped only in release */
   mizu_pool_hdr hdr;
   unsigned char *base;
-  int role;                      /* MIZU_ROLE_* */
+  mizu_role role;
   int released;
   long self_pid;                 /* fork guard */
   int wk_slot;                   /* our worker slot (-1 unless worker) */
@@ -305,7 +305,7 @@ const char *mizu_pool_hdr_validate(const void *region, size_t region_size,
                                   mizu_pool_hdr *out) {
   if (region_size < 64)
     return "region is smaller than a pool header";
-  if (region_size > ((uint64_t) 1 << 46))
+  if (region_size > MIZU_REGION_SIZE_MAX)
     return "pool region exceeds the 2^46-byte layout bound";
   mizu_pool_hdr h;
   memcpy(&h, region, sizeof(h));
@@ -319,12 +319,12 @@ const char *mizu_pool_hdr_validate(const void *region, size_t region_size,
   if (h.max_workers == 0 || h.max_workers > MIZU_MAX_WORKERS ||
       h.max_submitters == 0 || h.max_submitters > MIZU_MAX_SUBMITTERS)
     return "registry capacities out of range";
-  if ((h.inj_cap & (h.inj_cap - 1)) != 0 || h.inj_cap < 2 ||
-      h.inj_cap > (1u << 24) ||
-      (h.deque_cap & (h.deque_cap - 1)) != 0 || h.deque_cap < 2 ||
-      h.deque_cap > (1u << 24) ||
+  if ((h.inj_cap & (h.inj_cap - 1)) != 0 || h.inj_cap < MIZU_QUEUE_CAP_MIN ||
+      h.inj_cap > MIZU_QUEUE_CAP_MAX ||
+      (h.deque_cap & (h.deque_cap - 1)) != 0 ||
+      h.deque_cap < MIZU_QUEUE_CAP_MIN || h.deque_cap > MIZU_QUEUE_CAP_MAX ||
       (h.slot & (h.slot - 1)) != 0 || h.slot < MIZU_POOL_SLOT_MIN ||
-      h.slot > (1u << 20))
+      h.slot > MIZU_SLOT_SIZE_MAX)
     return "queue capacities or slot size are not valid powers of two";
   if (h.result_slots == 0 || h.result_slots > MIZU_RS_SLOTS_MAX ||
       h.result_slots % h.max_submitters != 0)
@@ -374,15 +374,25 @@ static int pool_parkers_attach(mizu_pool *p, int create) {
   return 0;
 }
 
-/* kind is "wk" / "sub" (with idx) or "owner" (idx ignored). All paths live in
-   the controller-chosen directory recorded in the header — no participant
-   ever resolves the directory independently. */
+typedef enum { POOL_LIVE_WK, POOL_LIVE_SUB, POOL_LIVE_OWNER } pool_live_kind;
+
+/* All paths live in the controller-chosen directory recorded in the header —
+   no participant ever resolves the directory independently. */
 static int pool_live_path(mizu_pool *p, char *buf, size_t size,
-                          const char *kind, uint32_t idx) {
+                          pool_live_kind kind, uint32_t idx) {
   const char *suffix = p->shm.name + strlen(MIZU_PREFIX_LITERAL);
-  int n = strcmp(kind, "owner") == 0 ?
-    snprintf(buf, size, "%s/mizu_%s.owner", p->livedir, suffix) :
-    snprintf(buf, size, "%s/mizu_%s.%s.%u", p->livedir, suffix, kind, idx);
+  int n = -1;
+  switch (kind) {
+  case POOL_LIVE_WK:
+    n = snprintf(buf, size, "%s/mizu_%s.wk.%u", p->livedir, suffix, idx);
+    break;
+  case POOL_LIVE_SUB:
+    n = snprintf(buf, size, "%s/mizu_%s.sub.%u", p->livedir, suffix, idx);
+    break;
+  case POOL_LIVE_OWNER:
+    n = snprintf(buf, size, "%s/mizu_%s.owner", p->livedir, suffix);
+    break;
+  }
   return (n > 0 && (size_t) n < size) ? 0 : -1;
 }
 
@@ -782,18 +792,20 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
                        MIZU_MAX_SUBMITTERS);
     return MIZU_ERR;
   }
-  if (!mizu_pow2_u64(inj_cap) || inj_cap < 2 || inj_cap > ((uint64_t) 1 << 24)) {
+  if (!mizu_pow2_u64(inj_cap) || inj_cap < MIZU_QUEUE_CAP_MIN ||
+      inj_cap > MIZU_QUEUE_CAP_MAX) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                        "injection_cap must be a power of two between 2 and 2^24");
     return MIZU_ERR;
   }
-  if (!mizu_pow2_u64(deque_cap) || deque_cap < 2 || deque_cap > ((uint64_t) 1 << 24)) {
+  if (!mizu_pow2_u64(deque_cap) || deque_cap < MIZU_QUEUE_CAP_MIN ||
+      deque_cap > MIZU_QUEUE_CAP_MAX) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                        "per_worker_cap must be a power of two between 2 and 2^24");
     return MIZU_ERR;
   }
   if (!mizu_pow2_u64(slot) || slot < MIZU_POOL_SLOT_MIN ||
-      slot > ((uint64_t) 1 << 20)) {
+      slot > MIZU_SLOT_SIZE_MAX) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                        "slot_size must be a power of two between 128 and 2^20");
     return MIZU_ERR;
@@ -837,7 +849,7 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
   h.livedir_offset = MIZU_ALIGN64(fixed);
   h.livedir_size = livedir_len;
   uint64_t total = h.livedir_offset + livedir_len;
-  if (total > ((uint64_t) 1 << 46)) {
+  if (total > MIZU_REGION_SIZE_MAX) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER, "pool region too large");
     return MIZU_ERR;
   }
@@ -847,7 +859,7 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
     mizu_err_record_tls(MIZU_ERRCAT_NOMEMORY, "allocation failure");
     return MIZU_ERR;
   }
-  int rc = mizu_shm_create_populate(&p->shm, (size_t) total);
+  mizu_errcat rc = mizu_shm_create_populate(&p->shm, (size_t) total);
   if (rc != MIZU_ERRCAT_NONE) {
     mizu_err_record_create((mizu_errcat) rc, "pool region", total);
     free(p);
@@ -893,7 +905,7 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
   char path[MIZU_PATH_BUF];
   for (uint32_t i = 0; i < h.max_workers + h.max_submitters; i++) {
     int is_wk = i < h.max_workers;
-    if (pool_live_path(p, path, sizeof(path), is_wk ? "wk" : "sub",
+    if (pool_live_path(p, path, sizeof(path), is_wk ? POOL_LIVE_WK : POOL_LIVE_SUB,
                        is_wk ? i : i - h.max_workers) != 0) {
       mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "liveness file path too long");
       pool_failed(p, 1);
@@ -906,7 +918,7 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
       return MIZU_ERR;
     }
   }
-  if (pool_live_path(p, path, sizeof(path), "owner", 0) != 0) {
+  if (pool_live_path(p, path, sizeof(path), POOL_LIVE_OWNER, 0) != 0) {
     mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "liveness file path too long");
     pool_failed(p, 1);
     return MIZU_ERR;
@@ -1199,7 +1211,7 @@ static mizu_pool *pool_open_common(const char *token, const mizu_binding *b,
    momentarily-held lock). */
 static mizu_status pool_owner_check(mizu_pool *p) {
   char path[MIZU_PATH_BUF];
-  if (pool_live_path(p, path, sizeof(path), "owner", 0) != 0) {
+  if (pool_live_path(p, path, sizeof(path), POOL_LIVE_OWNER, 0) != 0) {
     mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "liveness file path too long");
     return MIZU_ERR;
   }
@@ -1224,7 +1236,7 @@ static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
   char path[MIZU_PATH_BUF];
   const uint32_t per = p->hdr.result_slots / p->hdr.max_submitters;
   for (uint32_t j = 0; j < p->hdr.max_submitters; j++) {
-    if (pool_live_path(p, path, sizeof(path), "sub", j) != 0) {
+    if (pool_live_path(p, path, sizeof(path), POOL_LIVE_SUB, j) != 0) {
       mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "liveness file path too long");
       return MIZU_ERR;
     }
@@ -1336,7 +1348,7 @@ mizu_status mizu_pool_worker_join(mizu_pool **out, const char *token,
      dead-worker signal for the reaper, and what fail-fasts against a
      leftover ghost from a previous spawn. */
   char path[MIZU_PATH_BUF];
-  if (pool_live_path(p, path, sizeof(path), "wk", slot) != 0) {
+  if (pool_live_path(p, path, sizeof(path), POOL_LIVE_WK, slot) != 0) {
     mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "liveness file path too long");
     pool_failed(p, 0);
     return MIZU_ERR;
@@ -1922,7 +1934,7 @@ static mizu_status pool_alloc_rs(mizu_pool *p, mizu_keeper *keepers,
       mizu_keeper *old = &keepers[cand];
       if (old->kind == MIZU_KEEP_ZC) {
         int32_t w = mizu_rs_wk(cur);
-        old->key = w >= 0 ? MIZU_LED_KEY(MIZU_LED_WK, w) : -1;
+        old->key = w >= 0 ? MIZU_LED_KEY(MIZU_LED_WK, w) : MIZU_LED_CHANNEL;
         old->pid = atomic_load_explicit(&rs->claimant_pid,
                                         memory_order_relaxed);
       }
@@ -2006,7 +2018,7 @@ static void pool_rel_drain(mizu_pool *p) {
         continue;
       if (keepers[local].kind == MIZU_KEEP_ZC) {
         int32_t wk = mizu_rs_wk(cur);
-        keepers[local].key = wk >= 0 ? MIZU_LED_KEY(MIZU_LED_WK, wk) : -1;
+        keepers[local].key = wk >= 0 ? MIZU_LED_KEY(MIZU_LED_WK, wk) : MIZU_LED_CHANNEL;
         keepers[local].pid = atomic_load_explicit(&rs->claimant_pid,
                                                   memory_order_relaxed);
       }
@@ -2746,7 +2758,6 @@ static int pool_steal_any(mizu_pool *p, int reaping_only) {
   return 0;
 }
 
-#define MIZU_PROBE_STREAK 16
 
 static int pool_steal(mizu_pool *p) {
   p->probe_victim = UINT32_MAX;
@@ -2781,7 +2792,6 @@ static int pool_fairness_scan(mizu_pool *p) {
 }
 
 /* Claims between fairness scans + stats publishes. */
-#define MIZU_FAIRNESS_TICK 61
 
 /* One claim attempt in tier order. On success the entry is in scratch and
    announced; the caller executes it. */
@@ -3135,7 +3145,7 @@ static int pool_probe_worker(mizu_pool *p, uint32_t slot) {
   } else {
     char path[MIZU_PATH_BUF];
     intptr_t h;
-    if (pool_live_path(p, path, sizeof(path), "wk", slot) != 0) return 0;
+    if (pool_live_path(p, path, sizeof(path), POOL_LIVE_WK, slot) != 0) return 0;
     dead = pool_probe_dead(path, w->live_dev, w->live_ino, &h);
     if (dead) {
       pool_reap r;
@@ -3212,7 +3222,7 @@ static void pool_probe_submitter(mizu_pool *p, uint32_t j) {
   } else {
     char path[MIZU_PATH_BUF];
     intptr_t h;
-    if (pool_live_path(p, path, sizeof(path), "sub", j) != 0) return;
+    if (pool_live_path(p, path, sizeof(path), POOL_LIVE_SUB, j) != 0) return;
     if (pool_probe_dead(path, s->live_dev, s->live_ino, &h)) {
       pool_reap r;
       pool_reap_init(&r, &p->rv, j, h, NULL, 1);
@@ -3326,10 +3336,10 @@ static int pool_watch_owner(mizu_pool *p, mizu_parker *own_pk) {
 static void pool_remove_live_files(mizu_pool *p) {
   char path[MIZU_PATH_BUF];
   for (uint32_t i = 0; i < p->hdr.max_workers; i++)
-    if (pool_live_path(p, path, sizeof(path), "wk", i) == 0)
+    if (pool_live_path(p, path, sizeof(path), POOL_LIVE_WK, i) == 0)
       (void) remove(path);
   for (uint32_t j = 0; j < p->hdr.max_submitters; j++) {
-    if (pool_live_path(p, path, sizeof(path), "sub", j) == 0)
+    if (pool_live_path(p, path, sizeof(path), POOL_LIVE_SUB, j) == 0)
       (void) remove(path);
     /* a killed armed submitter leaves its endpoint path behind (no close
        ran); the pool's notify tags are its submitter slots */
@@ -3337,7 +3347,7 @@ static void pool_remove_live_files(mizu_pool *p) {
     snprintf(tag, sizeof(tag), "sub%u", j);
     mizu_notify_ep_unlink(p->livedir, p->shm.name, tag);
   }
-  if (pool_live_path(p, path, sizeof(path), "owner", 0) == 0)
+  if (pool_live_path(p, path, sizeof(path), POOL_LIVE_OWNER, 0) == 0)
     (void) remove(path);
 }
 
@@ -3934,7 +3944,7 @@ static void pool_task_keeper_drop(mizu_pool *p, uint32_t idx, int32_t key,
     p->role == MIZU_ROLE_WORKER ? p->sub_keepers : p->keepers;
   uint32_t local = idx - me->rs_start;
   if (keepers[local].kind == MIZU_KEEP_ZC) {
-    keepers[local].key = key >= 0 ? MIZU_LED_KEY(MIZU_LED_WK, key) : -1;
+    keepers[local].key = key >= 0 ? MIZU_LED_KEY(MIZU_LED_WK, key) : MIZU_LED_CHANNEL;
     keepers[local].pid = pid;
   }
   mizu_keeper_release(&p->h, keepers, local);
@@ -4104,18 +4114,21 @@ static void *pool_rs_claim(mizu_pool *p, mizu_rs_hdr *rs, uint32_t idx,
   }
 }
 
+typedef enum {
+  POOL_HELP_FAILED = -1, POOL_HELP_NONE = 0, POOL_HELP_RAN = 1
+} pool_help_result;
+
 /* One help beat while blocked in collect: pop own deque, else steal
-   (ownerless-only at the depth limit). 1 executed, 0 none found,
-   -1 the execute failed. */
-static int pool_help_beat(mizu_pool *p) {
+   (ownerless-only at the depth limit). */
+static pool_help_result pool_help_beat(mizu_pool *p) {
   int got = pool_deque_pop(p);
   if (!got) got = pool_steal_any(p, p->help_depth >= MIZU_HELP_DEPTH_LIMIT);
-  if (!got) return 0;
+  if (!got) return POOL_HELP_NONE;
   p->st_helps++;
   p->help_depth++;
   int rc = pool_execute(p, 1);
   p->help_depth--;
-  return rc != 0 ? -1 : 1;
+  return rc != 0 ? POOL_HELP_FAILED : POOL_HELP_RAN;
 }
 
 mizu_status mizu_pool_collect(mizu_pool *p, const mizu_task *t,
@@ -4161,9 +4174,11 @@ again:
        chain of waiting collectors bottoms out in a worker executing. */
     if (p->role == MIZU_ROLE_WORKER && p->wk_slot >= 0 &&
         p->h.binding.exec != NULL) {
-      int helped = pool_help_beat(p);
-      if (helped < 0) return MIZU_ERR;
-      if (helped > 0) continue;
+      switch (pool_help_beat(p)) {
+      case POOL_HELP_FAILED: return MIZU_ERR;
+      case POOL_HELP_RAN: continue;
+      case POOL_HELP_NONE: break;
+      }
     }
 
     if (timeout_ms == 0) return MIZU_TIMEOUT;
@@ -4388,12 +4403,15 @@ static inline mizu_status pool_wait_set(mizu_pool *p, mizu_rs_hdr **rss,
 
     if (p->role == MIZU_ROLE_WORKER && p->wk_slot >= 0 &&
         p->h.binding.exec != NULL) {
-      int helped = pool_help_beat(p);
-      if (helped < 0) {
+      switch (pool_help_beat(p)) {
+      case POOL_HELP_FAILED:
         pool_any_unannounce(rss, n);
         return MIZU_ERR;
+      case POOL_HELP_RAN:
+        continue;
+      case POOL_HELP_NONE:
+        break;
       }
-      if (helped > 0) continue;
     }
 
     if (timeout_ms == 0) return MIZU_TIMEOUT;
@@ -4912,8 +4930,8 @@ mizu_status mizu_pool_submit_flags(mizu_pool *p, void *task_obj, uint16_t flags,
    why the flag stays runner-only. A full deque (reachable at deque_cap =
    2) falls back to the inline execute, announce intact. */
 int mizu_pool_help_once(mizu_pool *p) {
-  if (pool_get(p) == NULL) return -1;
-  if (!pool_worker_live(p)) return -1;
+  if (pool_get(p) == NULL) return POOL_HELP_FAILED;
+  if (!pool_worker_live(p)) return POOL_HELP_FAILED;
   int got = 0;
   if (p->help_depth < MIZU_HELP_DEPTH_LIMIT) {
     atomic_store_explicit(p->help_wanted, 0u, memory_order_seq_cst);
@@ -4942,7 +4960,7 @@ int mizu_pool_help_once(mizu_pool *p) {
         p->help_depth++;
         int rc = pool_execute(p, 1);
         p->help_depth--;
-        if (rc != 0) return -1;
+        if (rc != 0) return POOL_HELP_FAILED;
       }
     }
     for (uint32_t s = 0; s < p->hdr.max_submitters; s++) {
@@ -4954,7 +4972,7 @@ int mizu_pool_help_once(mizu_pool *p) {
       }
     }
   }
-  return got;
+  return got ? POOL_HELP_RAN : POOL_HELP_NONE;
 }
 
 /* Claim up to n injection entries and queue them on this worker's own

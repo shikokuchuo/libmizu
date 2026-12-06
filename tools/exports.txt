@@ -59,7 +59,6 @@ mizu_err_describe
 mizu_handle_churn
 mizu_handle_keep_out
 mizu_handle_kind
-mizu_handle_spill_info
 mizu_ix_attr_reserved
 mizu_ix_end
 mizu_ix_next
@@ -176,7 +175,6 @@ mizu_read_region
 mizu_result_publish
 mizu_result_publish_err
 mizu_result_publish_lost
-mizu_rng_jump
 mizu_self_pid
 mizu_shm_addr
 mizu_shm_close

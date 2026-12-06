@@ -4,8 +4,8 @@
    corpus has no rows for yet. The corpus rows assert: every rt/dec/enc stream
    parses to completion and re-emits to the same bytes; a "cursor:"
    read-err fails at the cursor; a "builder:" read-err parses clean (the
-   rejection is each binding builder's assertion). Assert-based; run via
-   `make test` from the repo root (the corpus paths are relative). */
+   rejection is each binding builder's assertion). Assert-based; the
+   Makefile supplies the absolute corpus directory. */
 
 #include <assert.h>
 #include <stdio.h>
@@ -147,7 +147,7 @@ static size_t unhex(const char *s, unsigned char *out) {
 
 static void corpus_tests(void) {
   /* corpus.txt: id | hex */
-  FILE *fc = fopen("tests/interop/corpus.txt", "r");
+  FILE *fc = fopen(MIZU_TEST_CORPUS_DIR "/corpus.txt", "r");
   assert(fc != NULL);
   /* static: the 4 MB array overflows Windows' 1 MB stack reserve */
   static struct corpus_row rows[512];
@@ -175,7 +175,7 @@ static void corpus_tests(void) {
 
   /* cases.txt: id | kind | langs | value | note — the test needs the
      kind and the cursor:/builder: level of read-err rows. */
-  FILE *ff = fopen("tests/interop/cases.txt", "r");
+  FILE *ff = fopen(MIZU_TEST_CORPUS_DIR "/cases.txt", "r");
   assert(ff != NULL);
   size_t n_rt = 0, n_task = 0, n_cursor_err = 0, n_builder_err = 0, n_wd = 0;
   unsigned char out[MAX_STREAM];
@@ -383,6 +383,15 @@ static void ref_tests(void) {
   assert(it.kind == MIZU_IX_REF && it.len == sizeof id - 1);
   assert(memcmp(it.ptr, id, sizeof id - 1) == 0);
   assert(mizu_ix_end(&cur) == MIZU_OK);
+
+  MIZU_STATIC_ASSERT(MIZU_IX_REF_RESERVE == 31u,
+                     "the current 29-byte region name reserves a 31-byte REF");
+  unsigned char name[MIZU_NAME_MAX - 1];
+  memset(name, 'n', sizeof name);
+  unsigned char max_ref[MIZU_IX_REF_RESERVE];
+  assert(mizu_ix_put_ref(max_ref, name, sizeof name) == 31u);
+  assert(max_ref[0] == 0x13 && max_ref[1] == 29u);
+  assert(memcmp(max_ref + 2, name, sizeof name) == 0);
 
   /* the emitter refuses an empty or over-long identifier (0, nothing
      written) in both passes */
@@ -668,7 +677,9 @@ static void err_check(uint32_t inline_max,
   size_t n = mizu_ix_write_err(buf, inline_max, type, type_n, msg, msg_n,
                                detail, detail_n, has_index, index);
   assert(n <= inline_max);
-  assert(n == 2 + 3 + (has_index ? 8 : 0) + 12 + tn + mn + dn);
+  _Static_assert(MIZU_IX_ERR_OVERHEAD == 2 + 3 + 8 + 12,
+                 "err overhead matches its wire fields");
+  assert(n == MIZU_IX_ERR_OVERHEAD - (has_index ? 0 : 8) + tn + mn + dn);
   assert(mizu_ix_write_err(NULL, inline_max, type, type_n, msg, msg_n,
                            detail, detail_n, has_index, index) == n);
   mizu_ix cur;
@@ -691,10 +702,10 @@ static void err_framer_tests(void) {
   static char big[300];
   memset(big, 'x', sizeof big);
 
-  /* inline_max at the 25-byte minimum: every span floors to zero; with
-     the index the stream is exactly 25 */
-  err_check(25, "t", 1, "m", 1, "d", 1, 0, 0, 0, 0, 0);
-  err_check(25, "t", 1, "m", 1, "d", 1, 1, 7, 0, 0, 0);
+  /* inline_max at the minimum: every span floors to zero; with the index
+     the stream is exactly the overhead */
+  err_check(MIZU_IX_ERR_OVERHEAD, "t", 1, "m", 1, "d", 1, 0, 0, 0, 0, 0);
+  err_check(MIZU_IX_ERR_OVERHEAD, "t", 1, "m", 1, "d", 1, 1, 7, 0, 0, 0);
   /* short spans survive whole */
   err_check(64, "type", 4, "msg", 3, "detail", 6, 1, 42, 4, 3, 6);
   /* the type share cap: avail = 487 > 128, so type truncates at 128 */
@@ -728,7 +739,7 @@ static void err_framer_tests(void) {
 
   /* the fits-by-construction invariant across the budget range */
   unsigned char buf[1024];
-  for (uint32_t cap = 25; cap <= 400; cap += 7) {
+  for (uint32_t cap = MIZU_IX_ERR_OVERHEAD; cap <= 400; cap += 7) {
     const int hi = (int) (cap & 1u);
     size_t n = mizu_ix_write_err(buf, cap, big, 300, big, 300, big, 300,
                                  hi, 12345);
@@ -862,28 +873,19 @@ static void tag_table_tests(void) {
    MIZU_IX_ATTR_* key plus "tsp" passes, with the length and case
    matching exactly. */
 static void attr_reserved_tests(void) {
-  assert(mizu_ix_attr_reserved(MIZU_IX_ATTR_NAMES,
-                               strlen(MIZU_IX_ATTR_NAMES)) == 1);
-  assert(mizu_ix_attr_reserved(MIZU_IX_ATTR_LEVELS,
-                               strlen(MIZU_IX_ATTR_LEVELS)) == 1);
-  assert(mizu_ix_attr_reserved(MIZU_IX_ATTR_DIM,
-                               strlen(MIZU_IX_ATTR_DIM)) == 1);
-  assert(mizu_ix_attr_reserved(MIZU_IX_ATTR_DIMNAMES,
-                               strlen(MIZU_IX_ATTR_DIMNAMES)) == 1);
-  assert(mizu_ix_attr_reserved(MIZU_IX_ATTR_CLASS,
-                               strlen(MIZU_IX_ATTR_CLASS)) == 1);
-  assert(mizu_ix_attr_reserved(MIZU_IX_ATTR_UNITS,
-                               strlen(MIZU_IX_ATTR_UNITS)) == 1);
-  assert(mizu_ix_attr_reserved(MIZU_IX_ATTR_ROWNAMES,
-                               strlen(MIZU_IX_ATTR_ROWNAMES)) == 1);
-  assert(mizu_ix_attr_reserved(MIZU_IX_ATTR_TZONE,
-                               strlen(MIZU_IX_ATTR_TZONE)) == 1);
-  assert(mizu_ix_attr_reserved(MIZU_IX_ATTR_TSCALE,
-                               strlen(MIZU_IX_ATTR_TSCALE)) == 1);
-  assert(mizu_ix_attr_reserved(MIZU_IX_ATTR_U64,
-                               strlen(MIZU_IX_ATTR_U64)) == 1);
-  assert(mizu_ix_attr_reserved(MIZU_IX_ATTR_TSP,
-                               strlen(MIZU_IX_ATTR_TSP)) == 1);
+#define MIZU_TEST_IX_ATTR_ROW(key, literal) { key, literal },
+  static const struct { const char *key, *literal; } reserved[] = {
+    MIZU_IX_ATTR_RESERVED_LIST(MIZU_TEST_IX_ATTR_ROW)
+  };
+#undef MIZU_TEST_IX_ATTR_ROW
+  for (size_t i = 0; i < sizeof reserved / sizeof reserved[0]; i++) {
+    assert(strcmp(reserved[i].key, reserved[i].literal) == 0);
+    assert(mizu_ix_attr_reserved(reserved[i].key,
+                                 strlen(reserved[i].key)) == 1);
+    assert(mizu_ix_attr_reserved(reserved[i].literal,
+                                 strlen(reserved[i].literal)) == 1);
+  }
+  assert(sizeof reserved / sizeof reserved[0] == 11);
   assert(mizu_ix_attr_reserved("clas", 4) == 0);
   assert(mizu_ix_attr_reserved("classy", 6) == 0);
   assert(mizu_ix_attr_reserved("Class", 5) == 0);

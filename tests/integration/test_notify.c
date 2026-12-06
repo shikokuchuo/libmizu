@@ -492,6 +492,8 @@ static void test_pool_endpoint_unlink(void) {
   assert(p >= 0);
   if (p == 0) run_armed_dying_submitter();
   assert(wait_exit(p) == 0);
+  assert(mizu_pool_info_get(ctrl, &info) == MIZU_OK);
+  assert(info.sub_state[1] != MIZU_SUB_FREE);
   /* stop reaps the dead submitter and unlinks every endpoint tag */
   assert(mizu_pool_stop(ctrl, 5000) == MIZU_OK);
   char path[1200];

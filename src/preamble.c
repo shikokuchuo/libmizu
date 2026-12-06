@@ -30,12 +30,13 @@ const char *mizu_preamble_validate(const void *region, size_t region_size,
   if (p.version != MIZU_ABI_VERSION)
     return "ABI version mismatch: peer and host were built against "
            "different mizu wire formats";
-  if (!mizu_pow2_u32(p.cap) || p.cap < 2 || p.cap > (1u << 24))
+  if (!mizu_pow2_u32(p.cap) || p.cap < MIZU_QUEUE_CAP_MIN ||
+      p.cap > MIZU_QUEUE_CAP_MAX)
     return "ring capacity is not a power of two between 2 and 2^24";
   if (!mizu_pow2_u32(p.slot) || p.slot < MIZU_CHANNEL_SLOT_MIN ||
-      p.slot > (1u << 20))
+      p.slot > MIZU_SLOT_SIZE_MAX)
     return "slot size is not a power of two between 64 and 2^20";
-  if (p.arena_size % 128 != 0 || p.arena_size > ((uint64_t) 1.1e12))
+  if (p.arena_size % 128 != 0 || p.arena_size > MIZU_CHANNEL_ARENA_MAX)
     return "arena size is not a multiple of 128 or exceeds 1.1e12";
 
   /* Extent checks use division/subtraction forms so no sum can wrap. */
@@ -61,28 +62,6 @@ int mizu_token_valid(const char *token) {
     if (!((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f') ||
           *q == '_'))
       return 0;
-  return 1;
-}
-
-/* A wire-carried region name must be exactly the prefix plus
-   "<hex>_<hex>": it is length-bounded only before concatenation into
-   "/dev/shm%s" or handoff to the OS open, so a "/../" name would open
-   an arbitrary same-user file. One hex run, one underscore, one hex
-   run, NUL — nothing else. */
-int mizu_name_valid(const char *name) {
-  if (name == NULL) return 0;
-  const char *p = MIZU_PREFIX_LITERAL;
-  for (const char *q = p; *q != '\0'; q++)
-    if (name[q - p] != *q) return 0;
-  const char *q = name + strlen(p);
-  if (*q == '\0') return 0;
-  for (; *q != '\0'; q++)
-    if (!((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f'))) break;
-  if (*q != '_' || q == name + strlen(p)) return 0;
-  q++;
-  if (*q == '\0') return 0;
-  for (; *q != '\0'; q++)
-    if (!((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f'))) return 0;
   return 1;
 }
 

@@ -151,8 +151,8 @@ mizu_shm *mizu_shm_open_rw_heap(const char *name, int populate) {
    no mmap-time flag, so touch one byte per page — the creator pays the
    zero-fill once, and every later first access on either side is a soft
    fault on a resident page. */
-int mizu_shm_create_populate(mizu_shm *shm, size_t size) {
-  int rc = mizu_shm_create_stack(shm, size);
+mizu_errcat mizu_shm_create_populate(mizu_shm *shm, size_t size) {
+  mizu_errcat rc = mizu_shm_create_stack(shm, size);
 #ifndef __linux__
   if (rc == MIZU_ERRCAT_NONE) {
     volatile unsigned char *b = (volatile unsigned char *) shm->addr;

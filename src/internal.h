@@ -84,11 +84,11 @@ static inline MIZU_MAYBE_UNUSED int mizu_pow2_u64(uint64_t v) {
 
 /* Stack forms (the public API is the heap form). create returns an
    mizu_errcat (MIZU_ERRCAT_NONE on success); open returns 0/-1. */
-int mizu_shm_create_stack(mizu_shm *shm, size_t size);
+mizu_errcat mizu_shm_create_stack(mizu_shm *shm, size_t size);
 int mizu_shm_open_stack(mizu_shm *shm, const char *name);
 /* Heap forms without the error-slot record (the public verbs add it):
    create_heap returns an mizu_errcat; open_heap returns NULL on failure. */
-int mizu_shm_create_heap(mizu_shm **out, size_t size);
+mizu_errcat mizu_shm_create_heap(mizu_shm **out, size_t size);
 mizu_shm *mizu_shm_open_heap(const char *name);
 /* Writable-attach stack form (shm_rw.c): both sides write the control
    regions, so peers map read-write; populate pre-faults. */
@@ -137,6 +137,13 @@ static inline MIZU_MAYBE_UNUSED int mizu_shm_set_name(mizu_shm *shm,
   return 0;
 }
 
+/* The POSIX per-user temporary directory (shm.c): $TMPDIR first, then the
+   platform default. Resolution is read-through; callers keep their own
+   caching and trailing-slash policy. */
+#ifndef _WIN32
+int mizu_posix_temp_dir(char *buf, size_t size);
+#endif
+
 /* macOS registry-log exit/unload hook (shm.c; defined under __APPLE__
    only): removes this process's log and prunes the registry dir once
    every created region is torn down. Registered as a library
@@ -146,12 +153,14 @@ void mizu_log_teardown(void);
 /* Control-region create: pre-faulted on every platform, so slot walks
    never zero-fill-fault on the hot path. Payload regions use the plain
    create — written in full at stage time. */
-int mizu_shm_create_populate(mizu_shm *shm, size_t size);
+mizu_errcat mizu_shm_create_populate(mizu_shm *shm, size_t size);
 
 /* SHM_RAW consumer open: read-only, populated on Linux (the stream is
    unserialized in full immediately; eager PTE install beats a fault per
    page). The mizu_read_region cache rides this. NULL on failure. */
 mizu_shm *mizu_shm_open_ro_heap(const char *name);
+
+#define MIZU_SHM_PID_CONSUMER 0u
 
 /* Host-side teardown of a created region: releases the SHM name (POSIX:
    unlink) / creator handle (Windows) without touching the mapping. */
@@ -200,11 +209,12 @@ MIZU_COLD void mizu_err_record_create(mizu_errcat cat, const char *what,
 #define MIZU_COLLECT_SPIN_BUDGET_NS  32000
 #define MIZU_SPIN_FLOOR_NS           1000
 #define MIZU_SPIN_CAP_NS             64000
+#define MIZU_SPIN_HEADROOM_NS        8000
 
 static inline MIZU_MAYBE_UNUSED uint64_t mizu_spin_learn(double gap_ns, uint64_t budget,
                                       uint64_t base) {
   if (gap_ns <= (double) MIZU_SPIN_CAP_NS) {
-    uint64_t b = (uint64_t) (1.5 * gap_ns) + 8000;
+    uint64_t b = (uint64_t) (1.5 * gap_ns) + MIZU_SPIN_HEADROOM_NS;
     if (b < base) b = base;
     return b > (uint64_t) MIZU_SPIN_CAP_NS ? (uint64_t) MIZU_SPIN_CAP_NS : b;
   }
@@ -217,8 +227,13 @@ static inline MIZU_MAYBE_UNUSED uint64_t mizu_spin_learn(double gap_ns, uint64_t
 #define MIZU_SPIN_CLOCK_EVERY        8
 #define MIZU_SPIN_CLOCK_EVERY_LIGHT  64
 
-/* Busy-path bound on result-keeper reap visits per worker step. */
+/* Busy-path bounds on result-keeper reap visits and channel ledger sweeps. */
 #define MIZU_REAP_QUOTA 32
+#define MIZU_CHAN_SWEEP_QUOTA 4
+#define MIZU_PROBE_STREAK 16
+#define MIZU_FAIRNESS_TICK 61
+#define MIZU_CLOSE_DRAIN_MS 1000.0
+#define MIZU_ARROW_RANGE_CHUNK 4096
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__)
 #  define MIZU_PAUSE() __builtin_ia32_pause()
@@ -412,6 +427,11 @@ int mizu_live_ident(intptr_t h, uint64_t *dev, uint64_t *ino);
 // Preamble internals (preamble.c) --------------------------------------------------
 
 #define MIZU_CHANNEL_SLOT_MIN 64u
+#define MIZU_QUEUE_CAP_MIN 2u
+#define MIZU_QUEUE_CAP_MAX (1u << 24)
+#define MIZU_SLOT_SIZE_MAX (1u << 20)
+#define MIZU_CHANNEL_ARENA_MAX UINT64_C(1100000000000)
+#define MIZU_REGION_SIZE_MAX (UINT64_C(1) << 46)
 #define MIZU_REGION_TOKEN_MAX (2 * sizeof(uint32_t) * 2 + 1)
 
 MIZU_STATIC_ASSERT(MIZU_CHANNEL_SLOT_MIN - sizeof(mizu_slot_hdr) >=
@@ -473,7 +493,7 @@ static inline MIZU_MAYBE_UNUSED int mizu_keeperless(uint32_t kind,
    beats the copy tiers' extra passes); past it the copy tiers'
    deterministic reuse caps tmpfs growth. 256 MB = 4x the free-list
    byte cap. */
-#define MIZU_ZC_LENT_BUDGET  ((size_t) 256 << 20)
+#define MIZU_ZC_LENT_BUDGET  (4 * MIZU_SPILL_FL_BYTES)
 
 /* Producer spill-region free list + lent-region ledger. Regions are
    mizu_shm pointers owned by the handle outright: created or popped at
@@ -533,7 +553,9 @@ typedef struct mizu_spill_fl_s {
    the producer-loan refcount sub, then free list or lent ledger by key;
    PIN — no region, the pin alone. The pin is dropped through the
    binding's drop hook at every release point. */
-enum { MIZU_KEEP_FREE = 0, MIZU_KEEP_SPILL, MIZU_KEEP_ZC, MIZU_KEEP_PIN };
+typedef enum mizu_keep_kind_e {
+  MIZU_KEEP_FREE = 0, MIZU_KEEP_SPILL, MIZU_KEEP_ZC, MIZU_KEEP_PIN
+} mizu_keep_kind;
 
 typedef struct mizu_keeper_s {
   mizu_shm *region;  /* SPILL/ZC: the staged region, owned until release */
@@ -577,10 +599,15 @@ void mizu_ledger_sweep(mizu_spill_fl *fl, uint32_t quota);
    a worker handle's ledger holds both result regions (consumed by a
    submitter slot) and task-arg regions (consumed by a worker slot), and
    a death force-reclaim must match exactly one namespace. */
+#define MIZU_LED_CHANNEL (-1)   /* the channel's sole consumer / no slot */
 #define MIZU_LED_SUB 1          /* the consumer is a submitter slot */
 #define MIZU_LED_WK  2          /* the consumer is a worker slot */
 #define MIZU_LED_KEY(kind, slot) \
   ((int32_t) (((kind) << 16) | ((slot) & 0xffff)))
+
+MIZU_STATIC_ASSERT(MIZU_MAX_WORKERS <= (1u << 16) &&
+                   MIZU_MAX_SUBMITTERS <= (1u << 16),
+                   "ledger consumer slots fit the key's 16-bit field");
 /* Force-reclaim ledger entries after a confirmed consumer death:
    (kind, slot) encodes the one consumer to match, kind < 0 all entries
    (the channel's single peer); pid narrows the match to the entries

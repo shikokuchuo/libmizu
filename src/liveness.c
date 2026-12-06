@@ -242,23 +242,13 @@ int mizu_live_ident(intptr_t h, uint64_t *dev, uint64_t *ino) {
 
 /* Platform default: /dev/shm on Linux — guaranteed local tmpfs, so the
    NFS-degraded flock failure mode cannot arise. Elsewhere the per-user
-   temp dir, duplicating shm.c's mizu_log_dir() resolution (it is static). */
+   temp dir shares shm.c's read-through resolution. */
 static int mizu_live_dir_default(char *buf, size_t size) {
 #ifdef __linux__
   int n = snprintf(buf, size, "/dev/shm");
   return (n > 0 && (size_t) n < size) ? 0 : -1;
 #else
-  const char *tmp = getenv("TMPDIR");
-  if (tmp != NULL && tmp[0] != '\0') {
-    int n = snprintf(buf, size, "%s", tmp);
-    return (n > 0 && (size_t) n < size) ? 0 : -1;
-  }
-#ifdef __APPLE__
-  size_t len = confstr(_CS_DARWIN_USER_TEMP_DIR, buf, size);
-  if (len > 0 && len <= size) return 0;
-#endif
-  int n = snprintf(buf, size, "/tmp");
-  return (n > 0 && (size_t) n < size) ? 0 : -1;
+  return mizu_posix_temp_dir(buf, size);
 #endif
 }
 

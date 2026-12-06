@@ -46,12 +46,6 @@ static double half_to_double(uint16_t h) {
   return (double) fv;
 }
 
-/* The verbatim rows share the identity i64 row's contents: the pointer
-   compare keys them out of the n_int64 count (a cap-peer reads their
-   lanes exactly, so an INT64_MIN pattern there is a genuine value).
-   Declared ahead of cvt_run, which fuses the count. */
-static const mizu_cvt_row CVT_ROW_I64_V;
-
 /* Run bytes past which the int64 sentinel count fuses into the copy loop
    instead of riding a second pass: below it the count's re-read of src
    hits the LLC (the memcpy's non-temporal stores keep dst out of the
@@ -63,7 +57,8 @@ static const mizu_cvt_row CVT_ROW_I64_V;
    counts widen to doubles at their declared scale. Their null lanes use
    R's verbatim NA payload rather than the wire's quiet-bit-set twin. */
 enum {
-  ARROW_CVT_DICT_I8 = 256,
+  ARROW_CVT_COPY_V = 256,
+  ARROW_CVT_DICT_I8,
   ARROW_CVT_DICT_U8,
   ARROW_CVT_DICT_I16,
   ARROW_CVT_DICT_U16,
@@ -99,13 +94,14 @@ static void cvt_run(uint8_t *dst, const uint8_t *src, size_t n,
                     const mizu_cvt_row *row, mizu_arrow_warn *warn) {
   switch (row->cvt) {
   case MIZU_CVT_COPY:
+  case ARROW_CVT_COPY_V:
     /* Fuse the genuine-sentinel count into the copy: the int32/int64
        identity rows read a sentinel as NA in R, so their count rides the
        run rather than re-reading src in a second pass. The verbatim i64
-       row (a cap-peer's agreed values) is keyed out by pointer. The count
-       rides a local — a warn-> store per lane would alias-block
+       conversion code (a cap-peer's agreed values) skips that count. The
+       count rides a local — a warn-> store per lane would alias-block
        vectorization. */
-    if (warn != NULL && row != &CVT_ROW_I64_V) {
+    if (warn != NULL && row->cvt == MIZU_CVT_COPY) {
       uint64_t cnt = 0;
       if (row->wire == MIZU_TYPE_INT) {
         /* The int32 count is lane-bound (2x lanes per byte moved), so the
@@ -347,10 +343,11 @@ static void convert_masked(uint8_t *dst, const uint8_t *src,
     memcpy(&na4, na, 4);
   }
   /* which warning count a null lane's (undefined) value may have bumped */
-  const int fix = warn == NULL ? 0 :
-    row->cvt == MIZU_CVT_U64_INT64 ? 3 :
-    row->cvt != MIZU_CVT_COPY || row == &CVT_ROW_I64_V ? 0 :
-    row->wire == MIZU_TYPE_INT ? 1 : row->wire == MIZU_TYPE_INT64 ? 2 : 0;
+  enum { FIX_NONE, FIX_INTMIN, FIX_INT64, FIX_RANGE } fix = warn == NULL ?
+    FIX_NONE : row->cvt == MIZU_CVT_U64_INT64 ? FIX_RANGE :
+    row->cvt != MIZU_CVT_COPY ? FIX_NONE :
+    row->wire == MIZU_TYPE_INT ? FIX_INTMIN :
+    row->wire == MIZU_TYPE_INT64 ? FIX_INT64 : FIX_NONE;
   size_t i = 0;
   while (i < n) {
     const size_t lanes = n - i < 64 ? n - i : 64;
@@ -371,14 +368,14 @@ static void convert_masked(uint8_t *dst, const uint8_t *src,
       i += run;
     } else {
       uint64_t nulls = ~w & arrow_lanes_mask(lanes);
-      if (fix == 0) {
+      if (fix == FIX_NONE) {
         cvt_run(dst + i * wo, src + i * wi, lanes, row, warn);
-      } else if (fix != 3 && __builtin_popcountll(nulls) >= 8) {
+      } else if (fix != FIX_RANGE && __builtin_popcountll(nulls) >= 8) {
         /* dense: convert uncounted and count the valid lanes, cheaper than
            uncounting every null lane */
         cvt_run(dst + i * wo, src + i * wi, lanes, row, NULL);
         uint64_t c = 0;
-        if (fix == 1) {
+        if (fix == FIX_INTMIN) {
           for (size_t j = 0; j < lanes; j++) {
             int32_t v;
             memcpy(&v, src + (i + j) * 4, 4);
@@ -397,14 +394,14 @@ static void convert_masked(uint8_t *dst, const uint8_t *src,
         cvt_run(dst + i * wo, src + i * wi, lanes, row, warn);
         for (uint64_t m = nulls; m != 0; m &= m - 1) {
           const size_t j = i + (size_t) __builtin_ctzll(m);
-          if (fix == 1) {
+          if (fix == FIX_INTMIN) {
             int32_t v;
             memcpy(&v, src + j * 4, 4);
             warn->n_intmin -= v == INT32_MIN;
           } else {
             int64_t v;
             memcpy(&v, src + j * 8, 8);
-            if (fix == 2) warn->n_int64 -= v == INT64_MIN;
+            if (fix == FIX_INT64) warn->n_int64 -= v == INT64_MIN;
             else warn->n_range -= v < 0;
           }
         }
@@ -466,7 +463,7 @@ static const mizu_cvt_row CVT_ROW_U16 = { MIZU_TYPE_INT, MIZU_CVT_U16_INT, 2, 4 
 static const mizu_cvt_row CVT_ROW_I32 = { MIZU_TYPE_INT, MIZU_CVT_COPY, 4, 4 };
 static const mizu_cvt_row CVT_ROW_U32 = { MIZU_TYPE_REAL, MIZU_CVT_U32_REAL, 4, 8 };
 static const mizu_cvt_row CVT_ROW_I64 = { MIZU_TYPE_INT64, MIZU_CVT_COPY, 8, 8 };
-static const mizu_cvt_row CVT_ROW_I64_V = { MIZU_TYPE_INT64, MIZU_CVT_COPY, 8, 8 };
+static const mizu_cvt_row CVT_ROW_I64_V = { MIZU_TYPE_INT64, ARROW_CVT_COPY_V, 8, 8 };
 static const mizu_cvt_row CVT_ROW_U64 = { MIZU_TYPE_INT64, MIZU_CVT_U64_INT64, 8, 8 };
 static const mizu_cvt_row CVT_ROW_F16 = { MIZU_TYPE_REAL, MIZU_CVT_F16_REAL, 2, 8 };
 static const mizu_cvt_row CVT_ROW_F32 = { MIZU_TYPE_REAL, MIZU_CVT_F32_REAL, 4, 8 };
@@ -765,9 +762,9 @@ static size_t arrow_blob_frame(uint8_t *dst, const ArrowSchema *schema,
 // The plan --------------------------------------------------------------------------
 
 typedef struct {
-  int kind;              /* MIZU_ARROW_* */
+  mizu_arrow_kind kind;
   const mizu_cvt_row *row;   /* CVT */
-  int str_form;         /* STR/DICT: 1 utf8, 2 large_utf8, 3 view */
+  mizu_arrow_str_form str_form;
   char unit;            /* TS/TD: the Arrow unit s/m/u/n */
   int ts_verbatim;      /* TS/TD: the ns INT64 leaf verdict (unit n and the
                            peer reads MIZU_CAP_MIZL_TSN), resolved at
@@ -956,18 +953,8 @@ static int arrow_classify(mizu_arrow *a, int col, const ArrowSchema *sc) {
     }
     pc->str_form = vf[0] == 'v' ? MIZU_ARROW_STR_VIEW :
       vf[0] == 'U' ? MIZU_ARROW_STR_LARGE : MIZU_ARROW_STR_UTF8;
-    if (f[1] != '\0') goto bad_index;
-    switch (f[0]) {
-    case 'c': pc->idx_w = 1; pc->idx_signed = 1; break;
-    case 'C': pc->idx_w = 1; break;
-    case 's': pc->idx_w = 2; pc->idx_signed = 1; break;
-    case 'S': pc->idx_w = 2; break;
-    case 'i': pc->idx_w = 4; pc->idx_signed = 1; break;
-    case 'I': pc->idx_w = 4; break;
-    case 'l': pc->idx_w = 8; pc->idx_signed = 1; break;
-    case 'L': pc->idx_w = 8; break;
-    default:
-    bad_index:
+    if (f[1] != '\0' ||
+        !mizu_arrow_dict_index(f[0], &pc->idx_w, &pc->idx_signed)) {
       mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                           "column '%s': a dictionary column with a "
                           "non-integer index has no portable home", nm);
@@ -1048,7 +1035,8 @@ static int arrow_classify(mizu_arrow *a, int col, const ArrowSchema *sc) {
    no variadic data buffer — n_buffers == 2; a level past 12 bytes then
    fails the open's per-level resolve, so the form is vetted here and the
    spans there. */
-static int arrow_dict_shape_ok(const ArrowArray *dict, int str_form) {
+static int arrow_dict_shape_ok(const ArrowArray *dict,
+                               mizu_arrow_str_form str_form) {
   if (dict == NULL || dict->buffers == NULL) return 0;
   /* the dictionary array's own offset and null count, range-checked as
      every column's are (arrow_check_batch): a negative offset would index
@@ -1205,9 +1193,9 @@ static void arrow_dict_minmax(const uint8_t *idx, int64_t i, int64_t n,
 }
 
 /* Every valid index of one batch inside [0, nlev). A null-free batch is one
-   reduction; otherwise 4096 lanes at a time, narrowing to 64-lane words and
-   then to validity only where the unmasked range fails (a null slot's value
-   is undefined). */
+   reduction; otherwise MIZU_ARROW_RANGE_CHUNK lanes at a time, narrowing to
+   64-lane words and then to validity only where the unmasked range fails (a
+   null slot's value is undefined). */
 static int arrow_dict_in_range(const ArrowArray *ba, const arrow_pcol *pc,
                                int64_t nulls) {
   const uint8_t *idx = (const uint8_t *) ba->buffers[1];
@@ -1215,7 +1203,8 @@ static int arrow_dict_in_range(const ArrowArray *ba, const arrow_pcol *pc,
   int64_t lo, hi;
   for (int64_t k = 0; k < ba->length;) {
     const int64_t left = ba->length - k;
-    const int64_t lanes = nulls == 0 || left < 4096 ? left : 4096;
+    const int64_t lanes = nulls == 0 || left < MIZU_ARROW_RANGE_CHUNK ?
+      left : MIZU_ARROW_RANGE_CHUNK;
     arrow_dict_minmax(idx, ba->offset + k, lanes, pc, &lo, &hi);
     if (lo < 0 || hi >= pc->nlev) {
       if (nulls == 0) return 0;
@@ -1383,8 +1372,6 @@ static void arrow_size_col(mizu_arrow *a, int col, arrow_scol *c) {
     c->body = a->rows * 8;
     c->blob = pc->ts_verbatim ? (int64_t) arrow_blob_difftime(NULL, 1) :
       (int64_t) arrow_ixe_size_add(2, arrow_ix_col_blob_size(a, col));
-    break;
-  default:
     break;
   }
   for (size_t b = 0; b < a->nb; b++)
@@ -1809,8 +1796,6 @@ static void arrow_write_staged(mizu_arrow *a, void *base_,
           arrow_blob_difftime(dst + c->body, 0);
         }
         break;
-      default:
-        break;
       }
       entry.data_size = c->body + c->blob;
     }
@@ -2096,7 +2081,9 @@ size_t mizu_arrow_size_floor(const mizu_arrow *a) {
     case MIZU_ARROW_DICT:
       cur += rows * 4;
       break;
-    default:
+    case MIZU_ARROW_DATE:
+    case MIZU_ARROW_TS:
+    case MIZU_ARROW_TD:
       cur += rows * 8;
       break;
     }
@@ -2146,8 +2133,8 @@ size_t mizu_arrow_col_body(const mizu_arrow *a, int64_t col, uint8_t *dst,
   case MIZU_ARROW_TD:
     if (dst != NULL) arrow_write_ts(dst, a, (int) col);
     return arrow_body_bytes(rows, 8);
-  default:
-    /* STR: the 'I' string form is the binding's per-element emitter
+  case MIZU_ARROW_STR:
+    /* the 'I' string form is the binding's per-element emitter
        (mizu_arrow_str_at), the MIZS block region-only */
     return 0;
   }
@@ -2165,8 +2152,8 @@ static size_t arrow_col_blob(const mizu_arrow *a, int64_t col, uint8_t *dst) {
     return arrow_ts_dict(dst, pc->tz_o != NULL ? pc->tz_o : pc->tz, 0);
   case MIZU_ARROW_TD:
     return arrow_difftime_dict(dst, 0);
-  default:
-    /* CVT / STR: no attribute dict on the by-value tiers */
+  case MIZU_ARROW_CVT:
+  case MIZU_ARROW_STR:
     return 0;
   }
 }
@@ -2231,7 +2218,10 @@ static void arrow_ix_col(arrow_ixe *e, const mizu_arrow *a, int64_t col,
       }
     }
     return;
-  default:
+  case MIZU_ARROW_DICT:
+  case MIZU_ARROW_DATE:
+  case MIZU_ARROW_TS:
+  case MIZU_ARROW_TD:
     break;
   }
   /* the attr-marked forms (CVT and STR returned above): the 1-based codes

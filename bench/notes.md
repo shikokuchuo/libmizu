@@ -366,3 +366,23 @@ No best-known update.
 Status: core unit + ext + integration + release + amalgamation gates green;
 the small row writes 397 bytes and the medium row 16021 bytes per iteration.
 Windows was not run locally.
+
+## 2026-12-06 — Phase 5 typed domains and mechanical cleanup (bcf9361 + working tree)
+
+A/B isolation, log only: `bcf9361` against the final Phase 5 working tree.
+Apple M4 Pro, Apple clang 21, `-O2` without LTO, freshly built identical release
+arms with no debug or test hooks. Thirty alternating AB/BA pairs per row, two
+warmups per arm, using the existing single-measurement Arrow conversion benches.
+These quiet-host confirmation rows supersede preliminary samples collected
+while the final test suites were running. No best-known update.
+
+| row | baseline median | candidate median | paired difference median (IQR) | paired ratio median |
+|---|---:|---:|---:|---:|
+| `arrow_int64_copy` (ms) | 3.3990 | 3.4005 | +0.0110 (0.1423) | 1.003 |
+| `arrow_timestamp_copy` (ms) | 2.4165 | 2.3465 | -0.0860 (0.0818) | 0.965 |
+
+The int64 row is neutral, with 16 slower and 14 faster candidate pairs. The
+timestamp row is faster in 26/30 pairs. No repeatable slowdown remains.
+
+Status: unit + ext + integration + tools + release + export + corpus +
+amalgamation gates and fixed-seed fuzz bursts green. Windows was not run locally.

@@ -71,7 +71,6 @@ int main(void) {
   refs += sink((mizu_any_fn) &mizu_handle_kind);
   refs += sink((mizu_any_fn) &mizu_handle_churn);
   refs += sink((mizu_any_fn) &mizu_handle_keep_out);
-  refs += sink((mizu_any_fn) &mizu_handle_spill_info);
 
   /* Parker, death watch, notify, liveness, preamble. */
   refs += sink((mizu_any_fn) &mizu_parker_attach);
@@ -111,7 +110,6 @@ int main(void) {
   refs += sink((mizu_any_fn) &mizu_now);
   refs += sink((mizu_any_fn) &mizu_self_pid);
   refs += sink((mizu_any_fn) &mizu_err_describe);
-  refs += sink((mizu_any_fn) &mizu_rng_jump);
   refs += sink((mizu_any_fn) &mizu_tune);
 
   /* The dual-form accessors and wire helpers: the header's static
@@ -228,7 +226,7 @@ int main(void) {
   /* A taste of the stable tier: the proof links both headers' surface. */
   refs += sink((mizu_any_fn) &mizu_shm_open_view_flags);
 
-  assert(refs == 147);
+  assert(refs == 145);
 
   /* Every ext-tier type is complete here (internal.h is absent). */
   size_t sizes = sizeof(mizu_binding) + sizeof(mizu_read_ctx) +
@@ -321,6 +319,122 @@ int main(void) {
   uint32_t rc_after_write;
   memcpy(&rc_after_write, mizh + MIZU_ZC_REFCOUNT_OFF, sizeof rc_after_write);
   assert(rc_after_write == 0);   /* the reserved band write zeroed it */
+
+  {
+    int32_t ints[4] = { 1, MIZU_NA_INT32, 3, MIZU_NA_INT32 };
+    uint8_t bitmap[1] = { 0 };
+    assert(mizu_na_build(MIZU_TYPE_INT, bitmap, ints, 4, 1) == 2);
+    assert(bitmap[0] == 0x0a);
+    int32_t copied[4] = { 0 };
+    bitmap[0] = 0x05;
+    assert(mizu_na_apply(MIZU_TYPE_INT, copied, ints, bitmap, 4) == 2);
+    assert(copied[0] == 1 && copied[1] == MIZU_NA_INT32 &&
+           copied[2] == 3 && copied[3] == MIZU_NA_INT32);
+  }
+
+  {
+    unsigned char mizs[256] = { 0 };
+    const uint32_t magic = MIZU_MAGIC_STR;
+    const int64_t one = 1, block = 192;
+    memcpy(mizs, &magic, 4);
+    memcpy(mizs + MIZU_MIZS_COUNT_OFF, &one, 8);
+    memcpy(mizs + MIZU_MIZS_STR_SIZE_OFF, &block, 8);
+    int64_t n = 0, str_size = 0, attrs_size = -1;
+    assert(mizu_mizs_check(mizs, sizeof mizs, &n, &str_size, &attrs_size) == 0);
+    assert(n == 1 && str_size == 192 && attrs_size == 0);
+
+    unsigned char mizl[132] = { 0 };
+    const uint32_t list_magic = MIZU_MAGIC_LIST;
+    const int32_t one32 = 1, int_type = MIZU_TYPE_INT;
+    const int64_t data_offset = 128, data_size = 4, length = 1;
+    memcpy(mizl, &list_magic, 4);
+    memcpy(mizl + MIZU_MIZL_COUNT_OFF, &one32, 4);
+    memcpy(mizl + MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_DATA_OFFSET_OFF,
+           &data_offset, 8);
+    memcpy(mizl + MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_DATA_SIZE_OFF,
+           &data_size, 8);
+    memcpy(mizl + MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF,
+           &int_type, 4);
+    memcpy(mizl + MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_LENGTH_OFF, &length, 8);
+    int64_t attrs_off = -1;
+    assert(mizu_mizl_check(mizl, sizeof mizl, &n, &attrs_off, &attrs_size,
+                           valid) == 0);
+    assert(n == 1 && attrs_off == 0 && attrs_size == 0 &&
+           valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_ABSENT);
+    mizu_mizl_entry entry;
+    assert(mizu_mizl_elem(mizl, sizeof mizl, 0, &entry) == 0);
+    assert(entry.data_offset == 128 && entry.data_size == 4 &&
+           entry.sexptype == MIZU_TYPE_INT && entry.length == 1);
+  }
+
+  {
+    uint8_t payload[8] = { 0 };
+    mizu_slot_hdr hdr = { 0 };
+    assert(mizu_stage_raw(NULL, 3, MIZU_TYPE_INT, &hdr, payload, 8) == payload);
+    assert(hdr.kind == MIZU_KIND_RAWVEC && hdr.len == 3 &&
+           hdr.aux == MIZU_TYPE_INT);
+  }
+
+  assert(MIZU_RSER_MAGIC_B == 'B' && MIZU_RSER_MAGIC_X == 'X' &&
+         MIZU_RSER_MAGIC_A == 'A');
+  assert(mizu_stream_is_r_private('B') && mizu_stream_is_r_private('X') &&
+         mizu_stream_is_r_private('A'));
+  assert(!mizu_stream_is_r_private(MIZU_CODEC_MAGIC) &&
+         !mizu_stream_is_r_private(MIZU_PYMIZU_CODEC_MAGIC) &&
+         !mizu_stream_is_r_private(MIZU_INTEROP_MAGIC) &&
+         !mizu_stream_is_r_private(0x80));
+
+  {
+    static const struct { char format; int width, is_signed; } indices[] = {
+      { 'c', 1, 1 }, { 'C', 1, 0 }, { 's', 2, 1 }, { 'S', 2, 0 },
+      { 'i', 4, 1 }, { 'I', 4, 0 }, { 'l', 8, 1 }, { 'L', 8, 0 }
+    };
+    for (size_t i = 0; i < sizeof indices / sizeof indices[0]; i++) {
+      int width = 0, is_signed = 0;
+      assert(mizu_arrow_dict_index(indices[i].format, &width, &is_signed) == 1);
+      assert(width == indices[i].width && is_signed == indices[i].is_signed);
+    }
+    int width = -1, is_signed = -1;
+    assert(mizu_arrow_dict_index('g', &width, &is_signed) == 0);
+    assert(width == 0 && is_signed == 0);
+  }
+
+  {
+    const uint8_t validity[1] = { 0x05 };
+    const void *valid_buffers[2] = { validity, NULL };
+    ArrowArray valid_arr = { .length = 2, .null_count = 2, .offset = 1,
+                             .n_buffers = 2, .buffers = valid_buffers };
+    assert(mizu_arrow_valid(&valid_arr, 0) == 0);
+    assert(mizu_arrow_valid(&valid_arr, 1) == 1);
+    valid_arr.null_count = 0;
+    assert(mizu_arrow_valid(&valid_arr, 0) == 1);
+
+    const int32_t offsets[4] = { 0, 2, 5, 9 };
+    const uint8_t text[] = "0123456789";
+    const void *buffers[3] = { validity, offsets, text };
+    ArrowArray arr = { .length = 2, .null_count = 0, .offset = 1,
+                       .n_buffers = 3, .buffers = buffers };
+    const uint8_t *ptr = NULL;
+    int32_t len = 0;
+    assert(mizu_arrow_str_at(&arr, 0, MIZU_ARROW_STR_UTF8, &ptr, &len) == 1);
+    assert(len == 3 && memcmp(ptr, "234", 3) == 0);
+
+    const int64_t large_offsets[3] = { 0, 3, 6 };
+    buffers[1] = large_offsets;
+    arr.offset = 0;
+    arr.length = 2;
+    assert(mizu_arrow_str_at(&arr, 1, MIZU_ARROW_STR_LARGE, &ptr, &len) == 1);
+    assert(len == 3 && memcmp(ptr, "345", 3) == 0);
+
+    uint8_t view[16] = { 0 };
+    const int32_t view_len = 4;
+    memcpy(view, &view_len, 4);
+    memcpy(view + 4, "test", 4);
+    buffers[1] = view;
+    arr.length = 1;
+    assert(mizu_arrow_str_at(&arr, 0, MIZU_ARROW_STR_VIEW, &ptr, &len) == 1);
+    assert(len == 4 && memcmp(ptr, "test", 4) == 0);
+  }
 
   /* The interchange emit helpers, in either mode: the counting form and
      the writing form agree, and the cursor reads back what was written. */

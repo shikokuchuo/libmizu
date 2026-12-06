@@ -466,19 +466,19 @@ int main(void) {
   mizu_spill_fl_teardown(&h, &h.fl);
   assert(h.fl.n == 0 && h.fl.total == 0 && h.fl.staging == NULL);
 
-  /* free-list caps: sixteen entries per size class — the seventeenth is
-     destroyed, not listed */
+  /* free-list caps: MIZU_SPILL_FL_CLASS entries per size class — one more
+     is destroyed, not listed */
   handle_reset();
-  for (int i = 0; i < 16; i++) {
+  for (int i = 0; i < MIZU_SPILL_FL_CLASS; i++) {
     mizu_shm *q = NULL;
     assert(mizu_shm_create_heap(&q, 4096) == MIZU_ERRCAT_NONE);
     mizu_spill_fl_insert(&h.fl, q);
   }
-  assert(h.fl.n == 16);
+  assert(h.fl.n == MIZU_SPILL_FL_CLASS);
   mizu_shm *q3 = NULL;
   assert(mizu_shm_create_heap(&q3, 4096) == MIZU_ERRCAT_NONE);
   mizu_spill_fl_insert(&h.fl, q3);
-  assert(h.fl.n == 16);
+  assert(h.fl.n == MIZU_SPILL_FL_CLASS);
   mizu_spill_fl_teardown(&h, &h.fl);
 
   /* the byte cap evicts largest-oldest until the insert fits */

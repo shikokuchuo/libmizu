@@ -22,14 +22,23 @@
 // The test binding: bytes stage/read plus a modal exec -------------------------------
 
 static mizu_binding bytesb;
-static int exec_mode = 0;  /* 0 echo, 1 strand (no publish), 2 infra fail,
-                              3 abandon (recovery mark + longjmp), 4 ERR inline,
-                              5 ERR tiered, 6 cancel self mid-exec,
-                              7 publish stage fail, 8 ERR past the inline
-                              budget, 9 ERR tiered stage fail,
-                              10 ERR empty envelope, 11 nested help then
-                              abandon, 12 publish-return echo,
-                              13 ERR inline publish-return */
+enum exec_mode {
+  EXEC_ECHO,
+  EXEC_STRAND,
+  EXEC_INFRA_FAIL,
+  EXEC_ABANDON,
+  EXEC_ERR_INLINE,
+  EXEC_ERR_TIERED,
+  EXEC_CANCEL_SELF,
+  EXEC_PUBLISH_STAGE_FAIL,
+  EXEC_ERR_PAST_INLINE,
+  EXEC_ERR_TIERED_STAGE_FAIL,
+  EXEC_ERR_EMPTY,
+  EXEC_NESTED_HELP_ABANDON,
+  EXEC_PUBLISH_RETURN,
+  EXEC_ERR_PUBLISH_RETURN
+};
+static enum exec_mode exec_mode = EXEC_ECHO;
 static int err_read = 0;   /* read_fn returns the ERR envelope's bytes */
 static int fail_read = 0;  /* read_fn fails the "rf" payload (no CONSUME) */
 static int stage_fail = 0; /* the modal stage wrapper fails every stage */
@@ -40,7 +49,7 @@ static void array_sink(void *ctx, size_t i, void *obj) {
 static _Atomic int exec_calls = 0;   /* threaded storms count from two threads */
 static jmp_buf abandon_jmp;
 static mizu_pool *ctrl, *wk, *wk2, *sub;
-static mizu_task cur_task;                 /* exec mode 6's cancel target */
+static mizu_task cur_task;                 /* EXEC_CANCEL_SELF's target */
 
 /* Resolve a task frame's bytes: INLINE/NIL directly, SHM_RAW through the
    read-side region service (the worker handle's open cache) on the exec
@@ -100,17 +109,17 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
     return 0;
   }
   switch (exec_mode) {
-  case 1:
+  case EXEC_STRAND:
     return 0;   /* claim, never publish: strands the in-flight task */
-  case 2:
+  case EXEC_INFRA_FAIL:
     return 1;   /* infrastructure failure: takes the worker down */
-  case 3:
+  case EXEC_ABANDON:
     if (!catching) {
       mizu_pool_exec_recovery_mark(sink->p, 1);
       longjmp(abandon_jmp, 1);   /* the binding's unwind path (R's longjmp) */
     }
     break;
-  case 4: {
+  case EXEC_ERR_INLINE: {
     /* the ERR envelope framed INLINE in the sink's frame buffer */
     static const char msg[] = "boom";
     assert(sizeof(msg) <= sink->inline_max);
@@ -118,13 +127,13 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
     assert(mizu_result_publish_err(sink, NULL, (uint32_t) sizeof(msg)) == 1);
     return 0;
   }
-  case 5: {
+  case EXEC_ERR_TIERED: {
     /* the ERR envelope riding the tiered stage */
     mizu_bytes b = { (void *) "boom-tiered", 11 };
     assert(mizu_result_publish_err(sink, &b, 0) == 1);
     return 0;
   }
-  case 6: {
+  case EXEC_CANCEL_SELF: {
     /* cancelled between the claim and the publish: the publish CAS
        loses to CANCEL and the slot frees at pop */
     assert(mizu_pool_cancel(ctrl, &cur_task) == 1);
@@ -135,7 +144,7 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
     assert(mizu_result_publish(sink, &b) == 0);
     return 0;
   }
-  case 7: {
+  case EXEC_PUBLISH_STAGE_FAIL: {
     /* the publish's stage failure is an infrastructure failure */
     const uint8_t *bytes = NULL;
     size_t n = 0;
@@ -144,23 +153,23 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
     assert(mizu_result_publish(sink, &b) == -1);
     return 1;
   }
-  case 8:
+  case EXEC_ERR_PAST_INLINE:
     /* the flattened envelope cannot exceed the inline budget */
     assert(mizu_result_publish_err(sink, NULL, sink->inline_max + 1) == -1);
     return 1;
-  case 9: {
+  case EXEC_ERR_TIERED_STAGE_FAIL: {
     /* the tiered envelope's stage failure is also infrastructure */
     mizu_bytes b = { (void *) "boom", 4 };
     assert(mizu_result_publish_err(sink, &b, 0) == -1);
     return 1;
   }
-  case 10: {
+  case EXEC_ERR_EMPTY: {
     /* an empty envelope: no message bytes cross */
     mizu_bytes b = { (void *) "x", 0 };
     assert(mizu_result_publish_err(sink, &b, 0) == 1);
     return 0;
   }
-  case 11: {
+  case EXEC_NESTED_HELP_ABANDON: {
     if (catching) break;
     mizu_pool_exec_recovery_mark(sink->p, 1);
     mizu_bytes b = { (void *) "nested", 6 };
@@ -172,7 +181,7 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
     mizu_bytes_free(obj);
     longjmp(abandon_jmp, 1);
   }
-  case 12: {
+  case EXEC_PUBLISH_RETURN: {
     const uint8_t *bytes = NULL;
     size_t n = 0;
     task_bytes(ctx, hdr, payload, limit, &bytes, &n);
@@ -183,7 +192,7 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
     exec_calls++;
     return 0;
   }
-  case 13: {
+  case EXEC_ERR_PUBLISH_RETURN: {
     static const char msg[] = "boom";
     assert(sizeof(msg) <= sink->inline_max);
     memcpy(sink->payload, msg, sizeof(msg));
@@ -192,7 +201,7 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
     assert(rc == 1);
     return 0;
   }
-  default:
+  case EXEC_ECHO:
     break;
   }
   /* echo: the task bytes come back as the result */
@@ -268,18 +277,28 @@ static void make_binding(mizu_binding *b, int worker) {
   if (worker) b->exec = test_exec;
 }
 
-/* Controller plus `joined` worker handles (of `workers` slots), all
-   in-process. */
-static void pool_pair(uint32_t workers, uint32_t joined, uint32_t max_sub,
-                      uint32_t inj, uint32_t dq, uint32_t rs, uint32_t slot) {
+static mizu_pool_opts pool_opts(mizu_pool_opts overrides) {
   mizu_pool_opts opts;
   mizu_pool_opts_init(&opts);
-  opts.max_workers = workers;
-  opts.max_submitters = max_sub;
-  opts.injection_cap = inj;
-  opts.per_worker_cap = dq;
-  opts.result_slots = rs;
-  opts.slot_size = slot;
+  opts.max_workers = 1;
+  opts.max_submitters = 8;
+  opts.injection_cap = 64;
+  opts.per_worker_cap = 64;
+  opts.result_slots = 64;
+  opts.slot_size = 512;
+  if (overrides.max_workers) opts.max_workers = overrides.max_workers;
+  if (overrides.max_submitters) opts.max_submitters = overrides.max_submitters;
+  if (overrides.injection_cap) opts.injection_cap = overrides.injection_cap;
+  if (overrides.per_worker_cap) opts.per_worker_cap = overrides.per_worker_cap;
+  if (overrides.result_slots) opts.result_slots = overrides.result_slots;
+  if (overrides.slot_size) opts.slot_size = overrides.slot_size;
+  return opts;
+}
+
+/* Controller plus `joined` worker handles, all in-process. */
+static void pool_pair(uint32_t joined, mizu_pool_opts overrides) {
+  mizu_pool_opts opts = pool_opts(overrides);
+  uint32_t workers = opts.max_workers;
   mizu_binding b, wb;
   make_binding(&b, 0);
   make_binding(&wb, 1);
@@ -334,7 +353,7 @@ static void collect_bytes(mizu_pool *p, mizu_task *t, const void *expect,
 
 /* Round trip: INLINE and NIL tasks, submit -> step -> collect. */
 static void test_round_trip(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_task t = submit_bytes(ctrl, "hello", 5);
   assert(mizu_pool_task_state(ctrl, &t) == MIZU_RS_PENDING);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
@@ -353,7 +372,7 @@ static void test_round_trip(void) {
    SHM_RAW regions; the second large submit recycles the first's
    surrendered region (the submitter's free-list hit). */
 static void test_spill(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   size_t n = 100 * 1024;
   unsigned char *big = malloc(n);
   for (size_t i = 0; i < n; i++) big[i] = (unsigned char) (i * 31u);
@@ -377,7 +396,7 @@ static void test_spill(void) {
    the copy tiers take over — the submit-side sweep is what lets the
    fallback lift here. */
 static void test_submit_sweep_churn(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_handle *h = mizu_handle_of(ctrl);
   mizu_keeper tab[1];
   memset(tab, 0, sizeof(tab));
@@ -401,7 +420,7 @@ static void test_submit_sweep_churn(void) {
 /* Batches: a burst larger than the ring ends early at the deadline
    (MIZU_OK, *n_out < n); the single form answers MIZU_FULL. */
 static void test_batch(void) {
-  pool_pair(1, 1, 8, 2, 64, 64, 512);   /* injection_cap = 2 */
+  pool_pair(1, (mizu_pool_opts) { .injection_cap = 2 });
   mizu_bytes objs[4] = { { (void *) "a", 1 }, { (void *) "b", 1 },
                         { (void *) "c", 1 }, { (void *) "d", 1 } };
   void *objs_p[4] = { &objs[0], &objs[1], &objs[2], &objs[3] };
@@ -429,7 +448,7 @@ static void test_batch(void) {
 /* Result-slot exhaustion raises (MIZU_ERRCAT_EXHAUSTED), distinct from a
    full ring (MIZU_FULL). */
 static void test_exhaustion(void) {
-  pool_pair(1, 1, 2, 64, 64, 4, 512);   /* 2 submitters, 2 slots each */
+  pool_pair(1, (mizu_pool_opts) { .max_submitters = 2, .result_slots = 4 });
   mizu_task a = submit_bytes(ctrl, "a", 1);
   mizu_task b = submit_bytes(ctrl, "b", 1);
   mizu_bytes c = { (void *) "c", 1 };
@@ -452,7 +471,7 @@ static void test_exhaustion(void) {
    (the bytes binding builds no error object); the worker's claim skips it
    without executing. */
 static void test_cancel(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_task t = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_cancel(ctrl, &t) == 1);
   assert(mizu_pool_task_state(ctrl, &t) == MIZU_RS_CANCEL);
@@ -491,7 +510,7 @@ static void test_cancel(void) {
 /* A second submitter joins by token; malformed and unknown tokens are
    refused. */
 static void test_attach(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_binding b;
   make_binding(&b, 0);
   assert(mizu_pool_attach(&sub, token, &b) == MIZU_OK);
@@ -524,7 +543,7 @@ static void test_attach(void) {
 /* Stop: cancels pending tasks (a parked collect would wake to CANCEL),
    refuses new submits and late attaches, is idempotent. */
 static void test_stop(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_binding b;
   make_binding(&b, 0);
   assert(mizu_pool_attach(&sub, token, &b) == MIZU_OK);
@@ -577,7 +596,7 @@ static void stop_clean_leave_hook(mizu_pool *p, uint32_t snapshot,
    post-leave snapshot compares equal and sleeps out its 50 ms slice. */
 static void test_stop_clean_leave_wake(void) {
   for (int rep = 0; rep < 12; rep++) {
-    pool_pair(2, 2, 8, 64, 64, 64, 512);
+    pool_pair(2, (mizu_pool_opts) { .max_workers = 2 });
     assert(mizu_pool_leave(wk2) == MIZU_OK);
     stop_scan_calls = stop_park_calls = 0;
     stop_snapshot = stop_current = 0;
@@ -600,7 +619,7 @@ static void test_stop_clean_leave_wake(void) {
 /* Steal: a nested submit queues on the worker's own deque; a peer's step
    steals and executes it. */
 static void test_steal(void) {
-  pool_pair(2, 2, 8, 64, 64, 64, 512);
+  pool_pair(2, (mizu_pool_opts) { .max_workers = 2 });
   mizu_bytes b = { (void *) "nested", 6 };
   mizu_task t;
   assert(mizu_pool_submit(wk, &b, &t, 0) == MIZU_OK);
@@ -615,7 +634,7 @@ static void test_steal(void) {
 /* Nested submit with a full deque runs the task inline; a nested collect
    helps (executes its own queued work) instead of parking. */
 static void test_nested(void) {
-  pool_pair(1, 1, 8, 64, 2, 64, 512);   /* per_worker_cap = 2 */
+  pool_pair(1, (mizu_pool_opts) { .per_worker_cap = 2 });
   mizu_bytes b = { (void *) "n", 1 };
   mizu_task t1, t2, t3;
   assert(mizu_pool_submit(wk, &b, &t1, 0) == MIZU_OK);
@@ -634,10 +653,10 @@ static void test_nested(void) {
 /* The ERR publish: the envelope crosses INLINE (and tiered), the binding
    reads it as an error object; the bytes binding surfaces MIZU_ERR. */
 static void test_err_publish(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   void *obj = NULL;
 
-  exec_mode = 4;
+  exec_mode = EXEC_ERR_INLINE;
   mizu_task t = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(mizu_pool_task_state(ctrl, &t) == MIZU_RS_ERR);
@@ -648,7 +667,7 @@ static void test_err_publish(void) {
   mizu_bytes_free(eb);
   err_read = 0;
 
-  exec_mode = 5;
+  exec_mode = EXEC_ERR_TIERED;
   mizu_task t2 = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   err_read = 1;
@@ -658,7 +677,7 @@ static void test_err_publish(void) {
   mizu_bytes_free(eb);
   err_read = 0;
 
-  exec_mode = 4;
+  exec_mode = EXEC_ERR_INLINE;
   mizu_task t3 = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(mizu_pool_collect(ctrl, &t3, &obj, 1000) == MIZU_ERR);
@@ -672,16 +691,16 @@ static void test_err_publish(void) {
   mizu_pool_info pi = { .size = sizeof(mizu_pool_info) };
   assert(mizu_pool_info_get(ctrl, &pi) == MIZU_OK);
   assert(pi.tasks_by_state[MIZU_RS_ERR] == 0);
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
 
   /* an empty envelope records the bare failure and still consumes */
-  exec_mode = 10;
+  exec_mode = EXEC_ERR_EMPTY;
   mizu_task t4 = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(mizu_pool_collect(ctrl, &t4, &obj, 1000) == MIZU_ERR);
   assert(strcmp(mizu_pool_error(ctrl), "task failed") == 0);
   assert(mizu_pool_task_state(ctrl, &t4) == MIZU_RS_FREE);
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   pool_end();
   puts("ok err_publish");
 }
@@ -691,8 +710,8 @@ static void test_err_publish(void) {
    fails DIED once the reaper confirms the worker's death — here via the
    collect wake-backstop probe after a simulated crash. */
 static void test_infra_failure_and_reap(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
-  exec_mode = 2;
+  pool_pair(1, (mizu_pool_opts) {0});
+  exec_mode = EXEC_INFRA_FAIL;
   mizu_task t = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_SHUTDOWN);
   assert(mizu_pool_errcat(wk) == MIZU_ERRCAT_OTHER);
@@ -705,7 +724,7 @@ static void test_infra_failure_and_reap(void) {
   assert(mizu_pool_collect(ctrl, &t, &obj, 250) == MIZU_ERR);
   assert(strcmp(mizu_pool_error(ctrl),
                 "worker died while executing this task") == 0);
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   pool_end();
   puts("ok infra_failure_and_reap");
 }
@@ -714,8 +733,8 @@ static void test_infra_failure_and_reap(void) {
    announced in-flight claim as DIED itself — no death, no reaper: the
    collector gets the worker-death verdict and the slot frees. */
 static void test_leave_fails_in_flight(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
-  exec_mode = 2;
+  pool_pair(1, (mizu_pool_opts) {0});
+  exec_mode = EXEC_INFRA_FAIL;
   mizu_task t = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_worker_run(wk) == MIZU_EXIT_ERROR);
   assert(mizu_pool_leave(wk) == MIZU_OK);
@@ -732,7 +751,7 @@ static void test_leave_fails_in_flight(void) {
   uint32_t live = 0;
   for (int i = 1; i < 6; i++) live += st.tasks_by_state[i];
   assert(live == 0);
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   pool_end();
   puts("ok leave_fails_in_flight");
 }
@@ -742,13 +761,13 @@ static void test_leave_fails_in_flight(void) {
    first task's slot is found only by its worker_slot stamp — an orderly
    leave runs no reaper to deliver that verdict. */
 static void test_leave_fails_executing(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_task t1 = submit_bytes(ctrl, "x", 1);
   mizu_task t2 = submit_bytes(ctrl, "y", 1);
-  exec_mode = 1;   /* claim, never publish: strands both */
+  exec_mode = EXEC_STRAND;   /* claim, never publish: strands both */
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* announces t1 */
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* announce overwritten */
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   assert(mizu_pool_leave(wk) == MIZU_OK);
 
   void *obj = NULL;
@@ -768,7 +787,7 @@ static void test_leave_fails_executing(void) {
 }
 
 static void recovery_pool_pair(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   assert(mizu_pool_leave(wk) == MIZU_OK);
   mizu_pool_destroy(wk);
   mizu_binding wb;
@@ -780,7 +799,7 @@ static void recovery_pool_pair(void) {
 /* Without the capability, neither an ordinary execution's stale identity nor
    an abandoned execution's mark can mint a recovery sink. */
 static void test_exec_recovery_capability(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_task ordinary = submit_bytes(ctrl, "ok", 2);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &ordinary, "ok", 2);
@@ -790,7 +809,7 @@ static void test_exec_recovery_capability(void) {
   assert(mizu_pool_exec_recovery_active(wk) == 0);
   assert(mizu_pool_exec_recovery_sink(wk, &sink) == 0);
 
-  exec_mode = 3;
+  exec_mode = EXEC_ABANDON;
   mizu_task t = submit_bytes(ctrl, "x", 1);
   if (setjmp(abandon_jmp) == 0) {
     mizu_pool_step(wk, 0);
@@ -799,7 +818,7 @@ static void test_exec_recovery_capability(void) {
   assert(mizu_pool_exec_recovery_active(wk) == 0);
   assert(mizu_pool_exec_recovery_sink(wk, &sink) == 0);
   assert(mizu_pool_task_state(ctrl, &t) == MIZU_RS_RUNNING);
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   assert(mizu_pool_leave(wk) == MIZU_OK);
   void *obj = NULL;
   assert(mizu_pool_collect(ctrl, &t, &obj, 1000) == MIZU_ERR);
@@ -815,7 +834,7 @@ static void test_exec_recovery(void) {
   recovery_pool_pair();
   assert(mizu_pool_exec_recovery_active(NULL) == 0);
   assert(mizu_pool_exec_recovery_active(wk) == 0);
-  exec_mode = 3;
+  exec_mode = EXEC_ABANDON;
   mizu_task t = submit_bytes(ctrl, "x", 1);
   if (setjmp(abandon_jmp) == 0) {
     mizu_pool_step(wk, 0);
@@ -836,7 +855,7 @@ static void test_exec_recovery(void) {
   assert(mizu_pool_collect(ctrl, &t, &obj, 1000) == MIZU_ERR);
   assert(strcmp(mizu_pool_error(ctrl), "task failed: eval blew up") == 0);
 
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   mizu_task t2 = submit_bytes(ctrl, "ok", 2);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &t2, "ok", 2);
@@ -848,7 +867,7 @@ static void test_exec_recovery(void) {
    recovery identity. */
 static void test_exec_recovery_nested(void) {
   recovery_pool_pair();
-  exec_mode = 11;
+  exec_mode = EXEC_NESTED_HELP_ABANDON;
   mizu_task t = submit_bytes(ctrl, "outer", 5);
   if (setjmp(abandon_jmp) == 0) {
     mizu_pool_step(wk, 0);
@@ -862,7 +881,7 @@ static void test_exec_recovery_nested(void) {
   void *obj = NULL;
   assert(mizu_pool_collect(ctrl, &t, &obj, 1000) == MIZU_ERR);
   assert(strcmp(mizu_pool_error(ctrl), "task failed: outer boom") == 0);
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   pool_end();
   puts("ok exec_recovery_nested");
 }
@@ -871,7 +890,7 @@ static void test_exec_recovery_nested(void) {
    results: leave does not release while rk_n > 0, the lame-duck beat
    drives the release once the last result is collected. */
 static void test_retire_lame_duck(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   size_t n = 100 * 1024;
   unsigned char *big = malloc(n);
   for (size_t i = 0; i < n; i++) big[i] = (unsigned char) (i * 17u);
@@ -904,7 +923,7 @@ static void test_retire_lame_duck(void) {
    unaffected (a released controller could never unlink — only its
    stop/destroy protocol does). */
 static void test_lame_duck_role_guard(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   assert(mizu_pool_lame_duck(ctrl) == 1);
   mizu_task t = submit_bytes(ctrl, "ok", 2);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
@@ -916,7 +935,7 @@ static void test_lame_duck_role_guard(void) {
 /* A leaver's nonempty deque orphans (REAPING) and drains through the
    steal path; the observer of the drained deque frees the slot. */
 static void test_orphan_drain(void) {
-  pool_pair(2, 2, 8, 64, 64, 64, 512);
+  pool_pair(2, (mizu_pool_opts) { .max_workers = 2 });
   mizu_bytes b = { (void *) "q", 1 };
   mizu_task t1, t2;
   assert(mizu_pool_submit(wk, &b, &t1, 0) == MIZU_OK);   /* wk's deque */
@@ -945,7 +964,7 @@ static void test_orphan_drain(void) {
    finalizes — the queued tasks fail DIED and the slot returns to FREE
    instead of wedging REAPING forever. */
 static void test_orphan_finalize(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_bytes b = { (void *) "q", 1 };
   mizu_task t1, t2;
   assert(mizu_pool_submit(ctrl, &b, &t1, 0) == MIZU_OK);
@@ -983,7 +1002,7 @@ static void test_orphan_finalize(void) {
    entry (rs_index out of range) fails every steal; after
    MIZU_PROBE_STREAK the probe runs the verdict on the crashed slot. */
 static void test_probe_streak(void) {
-  pool_pair(2, 2, 8, 64, 64, 64, 512);
+  pool_pair(2, (mizu_pool_opts) { .max_workers = 2 });
   mizu_bytes b = { (void *) "q", 1 };
   mizu_task t;
   assert(mizu_pool_submit(wk2, &b, &t, 0) == MIZU_OK);   /* wk2's own deque */
@@ -1004,7 +1023,7 @@ static void test_probe_streak(void) {
   wk2 = NULL;
 
   mizu_pool_info ps = { .size = sizeof(mizu_pool_info) };
-  for (int i = 0; i < 15; i++)
+  for (int i = 0; i < MIZU_PROBE_STREAK - 1; i++)
     assert(mizu_pool_step(wk, 0) == MIZU_STEP_IDLE);
   assert(mizu_pool_info_get(ctrl, &ps) == MIZU_OK);
   assert(ps.worker_state[1] == MIZU_WK_LIVE);   /* below the streak bound */
@@ -1029,7 +1048,7 @@ static void test_probe_streak(void) {
    leaves it LIVE and the next attach's claim probe reaps it. Either way
    a live process is never denied attach by a dead registration. */
 static void test_sub_slot_recycle(void) {
-  pool_pair(1, 1, 2, 64, 64, 64, 512);   /* ctrl + one more submitter */
+  pool_pair(1, (mizu_pool_opts) { .max_submitters = 2 });   /* ctrl + one more submitter */
   mizu_binding b;
   make_binding(&b, 0);
 
@@ -1072,7 +1091,7 @@ static void test_sub_slot_recycle(void) {
 /* The park path: an idle step waits out its timeout (announce -> park ->
    wake), then takes new work immediately. */
 static void test_step_idle(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   double t0 = mizu_now();
   assert(mizu_pool_step(wk, 50) == MIZU_STEP_IDLE);
   assert(mizu_now() - t0 >= 0.04);
@@ -1085,7 +1104,7 @@ static void test_step_idle(void) {
 }
 
 static void test_ready_wait(void) {
-  pool_pair(2, 1, 8, 64, 64, 64, 512);   /* slot 0 joined, slot 1 not */
+  pool_pair(1, (mizu_pool_opts) { .max_workers = 2 });
   uint32_t slot0 = 0, slot1 = 1, slot9 = 9;
   assert(mizu_pool_ready_wait(ctrl, &slot0, 1, 1000) == MIZU_OK);
   assert(mizu_pool_ready_wait(ctrl, &slot1, 1, 30) == MIZU_TIMEOUT);
@@ -1096,7 +1115,7 @@ static void test_ready_wait(void) {
 
 /* The trace hook: SUBMIT on the submitter, START + DONE on the worker. */
 static void test_trace(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   trace_n = 0;
   assert(mizu_pool_set_trace(ctrl, trace_cb, NULL) == MIZU_OK);
   assert(mizu_pool_set_trace(wk, trace_cb, NULL) == MIZU_OK);
@@ -1115,7 +1134,7 @@ static void test_trace(void) {
 
 /* MIZU_TIMEOUT consumes nothing: the task stays collectible. */
 static void test_collect_timeout(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_task t = submit_bytes(ctrl, "x", 1);
   void *obj = NULL;
   assert(mizu_pool_collect(ctrl, &t, &obj, 30) == MIZU_TIMEOUT);
@@ -1137,7 +1156,7 @@ static void test_collect_timeout(void) {
 /* worker_run maps the terminal reasons without blocking when one is
    already set. */
 static void test_worker_run_exits(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   assert(mizu_pool_retire(ctrl, 0) == MIZU_OK);
   assert(mizu_pool_worker_run(wk) == MIZU_EXIT_RETIRED);
   assert(mizu_pool_leave(wk) == MIZU_OK);
@@ -1146,7 +1165,7 @@ static void test_worker_run_exits(void) {
   mizu_pool_destroy(ctrl);
   ctrl = NULL;
 
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   /* the in-process worker is not running: stop's wait expires, then the
      sweep leaves the live worker alone and tears the pool down */
   assert(mizu_pool_stop(ctrl, 30) == MIZU_TIMEOUT);
@@ -1163,7 +1182,7 @@ static void test_worker_run_exits(void) {
    cleanly — the death-listener parcel's off-thread reap is what answers
    MIZU_OK there), then the teardown sweep reaps the slot. */
 static void test_stop_reaps_dead_worker(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_pool_destroy(wk);
   wk = NULL;
   assert(mizu_pool_stop(ctrl, 30) == MIZU_TIMEOUT);
@@ -1176,7 +1195,7 @@ static void test_stop_reaps_dead_worker(void) {
    earliest position; MIZU_TIMEOUT consumes nothing; a cancelled task
    reports (its index is set even on the error return). */
 static void test_collect_any(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_task t1 = submit_bytes(ctrl, "a", 1);
   mizu_task t2 = submit_bytes(ctrl, "b", 1);
   mizu_task t3 = submit_bytes(ctrl, "c", 1);
@@ -1215,7 +1234,7 @@ static void test_collect_any(void) {
    ahead of it and the handles past it stay collectible; MIZU_TIMEOUT
    consumes nothing; *err_index_out == n means all OK. */
 static void test_collect_all(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_task t1 = submit_bytes(ctrl, "a", 1);
   mizu_task t2 = submit_bytes(ctrl, "err", 3);
   mizu_task t3 = submit_bytes(ctrl, "c", 1);
@@ -1298,7 +1317,7 @@ static void test_collect_all(void) {
 /* Batch collect: terminal items claimed in input order, live items
    skipped, the first failure ending the batch at its index. */
 static void test_collect_terminal(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_task t1 = submit_bytes(ctrl, "a", 1);
   mizu_task t2 = submit_bytes(ctrl, "bb", 2);
   mizu_task t3 = submit_bytes(ctrl, "ccc", 3);
@@ -1373,7 +1392,7 @@ static void test_collect_terminal(void) {
 /* info/dump/tasks snapshots: wire-state reads plus the handle-local
    counters. */
 static void test_introspection(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_task t1 = submit_bytes(ctrl, "a", 1);
   mizu_task t2 = submit_bytes(ctrl, "b", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* t1 OK, uncollected */
@@ -1426,7 +1445,7 @@ static void test_introspection(void) {
    re-homed by the doorbell help beat, an ordinary claim executed inline
    by it, and the test-harness deque pull. */
 static void test_map_support(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   uint32_t free_rs = 0, inj_cap = 0, inline_entry = 0;
   assert(mizu_pool_map_caps(ctrl, &free_rs, &inj_cap, &inline_entry) == 0);
   assert(free_rs == 8 && inj_cap == 64);
@@ -1484,8 +1503,8 @@ static void test_map_support(void) {
 // The zc binding: bytes plus a spill-region zc loan past the inline budget ---
 
 static mizu_shm *zc_last;      /* the region the last zc stage retained */
-static int zc_mode = 0;        /* 0 echo, 1 strand (no publish), 2 lost,
-                                  3 cancel self mid-exec, then lost */
+enum zc_mode { ZC_ECHO, ZC_STRAND, ZC_LOST, ZC_CANCEL_LOST };
+static enum zc_mode zc_mode = ZC_ECHO;
 
 static int zc_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
                     uint32_t inline_max, mizu_handle *h, void *ctx) {
@@ -1535,12 +1554,15 @@ static int zc_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
                    mizu_read_ctx *ctx) {
   (void) limit;
   (void) catching;
-  if (zc_mode == 1) return 0;
-  if (zc_mode == 2) {                      /* the payload-vanished terminal */
+  switch (zc_mode) {
+  case ZC_ECHO:
+    break;
+  case ZC_STRAND:
+    return 0;
+  case ZC_LOST:                            /* the payload-vanished terminal */
     mizu_result_publish_lost(sink);
     return 0;
-  }
-  if (zc_mode == 3) {                      /* cancelled mid-exec: the lost
+  case ZC_CANCEL_LOST:                     /* cancelled mid-exec: the lost
                                               publish discards + probes */
     assert(mizu_pool_cancel(ctrl, &cur_task) == 1);
     mizu_result_publish_lost(sink);
@@ -1574,17 +1596,8 @@ static void make_zc_binding(mizu_binding *b, int worker) {
   if (worker) b->exec = zc_exec;
 }
 
-static void zc_pool_pair(uint32_t workers, uint32_t joined, uint32_t max_sub,
-                         uint32_t inj, uint32_t dq, uint32_t rs,
-                         uint32_t slot) {
-  mizu_pool_opts opts;
-  mizu_pool_opts_init(&opts);
-  opts.max_workers = workers;
-  opts.max_submitters = max_sub;
-  opts.injection_cap = inj;
-  opts.per_worker_cap = dq;
-  opts.result_slots = rs;
-  opts.slot_size = slot;
+static void zc_pool_pair(uint32_t joined, mizu_pool_opts overrides) {
+  mizu_pool_opts opts = pool_opts(overrides);
   mizu_binding b, wbv;
   make_zc_binding(&b, 0);
   make_zc_binding(&wbv, 1);
@@ -1598,7 +1611,10 @@ static void zc_pool_pair(uint32_t workers, uint32_t joined, uint32_t max_sub,
 }
 
 static void spill_info(mizu_pool *p, uint32_t *fl, uint32_t *led) {
-  mizu_handle_spill_info(mizu_handle_of(p), fl, led);
+  mizu_pool_dump dump = { .size = sizeof(dump) };
+  assert(mizu_pool_dump_get(p, &dump) == MIZU_OK);
+  *fl = (uint32_t) dump.fl_entries;
+  *led = (uint32_t) dump.ledger_entries;
 }
 
 /* The lent-region ledger keys a worker handle's result regions by
@@ -1606,7 +1622,8 @@ static void spill_info(mizu_pool *p, uint32_t *fl, uint32_t *led) {
    (worker slot): a worker-death force-reclaim of slot k must not
    reclaim a result region lent to submitter k. */
 static void test_ledger_key_kinds(void) {
-  zc_pool_pair(2, 2, 3, 64, 64, 6, 256);
+  zc_pool_pair(2, (mizu_pool_opts) { .max_workers = 2, .max_submitters = 3,
+               .result_slots = 6, .slot_size = 256 });
   mizu_binding sb;
   make_zc_binding(&sb, 0);
   assert(mizu_pool_attach(&sub, token, &sb) == MIZU_OK);   /* submitter 1 */
@@ -1628,12 +1645,12 @@ static void test_ledger_key_kinds(void) {
   assert(fl == 0 && led == 1);     /* lent to submitter 1: keyed (SUB, 1) */
 
   /* worker slot 1 claims a nested task of wk and dies */
-  zc_mode = 1;
+  zc_mode = ZC_STRAND;
   mizu_bytes n = { (void *) "n", 1 };
   mizu_task tn;
   assert(mizu_pool_submit(wk, &n, &tn, 0) == MIZU_OK);
   assert(mizu_pool_step(wk2, 0) == MIZU_STEP_TASK);   /* stolen, stranded */
-  zc_mode = 0;
+  zc_mode = ZC_ECHO;
   mizu_pool_destroy(wk2);
   wk2 = NULL;
 
@@ -1667,7 +1684,7 @@ static void test_ledger_key_kinds(void) {
    with the lost message and no claimant record, and performs no
    force-reclaim of the (live) claimant's lent regions. */
 static void test_lost_task(void) {
-  zc_pool_pair(1, 1, 1, 64, 64, 8, 512);
+  zc_pool_pair(1, (mizu_pool_opts) { .max_submitters = 1, .result_slots = 8 });
 
   /* a big zc task arg the worker "still views" sits in ctrl's ledger,
      keyed to its consumer worker 0 */
@@ -1688,7 +1705,7 @@ static void test_lost_task(void) {
   assert(led == 1);
 
   /* the worker's payload-vanished publish claims LOST: no force */
-  zc_mode = 2;
+  zc_mode = ZC_LOST;
   mizu_task t2 = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   obj = NULL;
@@ -1698,7 +1715,7 @@ static void test_lost_task(void) {
   assert(mizu_pool_task_state(ctrl, &t2) == MIZU_RS_FREE);
   spill_info(ctrl, &fl, &led);
   assert(led == 1);   /* the live claimant's entry stays GC-gated */
-  zc_mode = 0;
+  zc_mode = ZC_ECHO;
 
   mizu_zc_unref(region);
   pool_end();
@@ -1998,11 +2015,11 @@ static void test_create_validate(void) {
   o.per_worker_cap = 3;
   assert(mizu_pool_create(&bad, &o, &b) == MIZU_ERR);
   o.per_worker_cap = 64;
-  o.slot_size = 64;         /* below the 128 floor */
+  o.slot_size = MIZU_POOL_SLOT_MIN / 2;
   assert(mizu_pool_create(&bad, &o, &b) == MIZU_ERR);
   o.slot_size = 1000;       /* not a power of two */
   assert(mizu_pool_create(&bad, &o, &b) == MIZU_ERR);
-  o.slot_size = 2u << 20;   /* past the 2^20 cap */
+  o.slot_size = 2 * MIZU_SLOT_SIZE_MAX;
   assert(mizu_pool_create(&bad, &o, &b) == MIZU_ERR);
   o.slot_size = 512;
   o.result_slots = 4;       /* below max_submitters */
@@ -2018,7 +2035,7 @@ static void test_create_validate(void) {
     big.injection_cap = 1u << 24;
     big.per_worker_cap = 1u << 24;
     big.result_slots = MIZU_RS_SLOTS_MAX;
-    big.slot_size = 1u << 20;
+    big.slot_size = MIZU_SLOT_SIZE_MAX;
     assert(mizu_pool_create(&bad, &big, &b) == MIZU_ERR);
     assert(strstr(mizu_last_error_message(), "pool region too large") !=
            NULL);
@@ -2040,7 +2057,7 @@ static void test_create_validate(void) {
   /* the token: NULL and released handles, a short buffer */
   char tok[64];
   assert(mizu_pool_token(NULL, tok, sizeof(tok)) == MIZU_ERR);
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   char tiny[2];
   assert(mizu_pool_token(ctrl, tiny, sizeof(tiny)) == MIZU_ERR);
   assert(mizu_pool_leave(wk) == MIZU_OK);
@@ -2055,7 +2072,7 @@ static void test_create_validate(void) {
 
 /* The wire header validator: one crafted header, every reject branch. */
 static void test_hdr_validate(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   char name[80];
   int nl = snprintf(name, sizeof(name), MIZU_PREFIX_LITERAL "%s", token);
   assert(nl > 0 && (size_t) nl < sizeof(name));
@@ -2091,7 +2108,7 @@ static void test_hdr_validate(void) {
   bad.deque_cap = 0;
   assert(mizu_pool_hdr_validate(&bad, region_size, NULL) != NULL);
   bad = h;
-  bad.slot = 64;
+  bad.slot = MIZU_POOL_SLOT_MIN / 2;
   assert(mizu_pool_hdr_validate(&bad, region_size, NULL) != NULL);
   bad = h;
   bad.result_slots = 7;   /* not a multiple of max_submitters */
@@ -2147,7 +2164,7 @@ static void test_hdr_validate(void) {
    open; a FREE submitter slot's stale fields are rewritten at claim and
    never checked. */
 static void test_slot_geometry(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   char name[80];
   int nl = snprintf(name, sizeof(name), MIZU_PREFIX_LITERAL "%s", token);
   assert(nl > 0 && (size_t) nl < sizeof(name));
@@ -2195,7 +2212,7 @@ static void test_slot_geometry(void) {
 /* The handle guards: NULL and released handles answer with the TLS slot
    or the handle's error record; role mismatches refuse. */
 static void test_handle_guards(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_bytes b = { (void *) "x", 1 };
   mizu_task t = submit_bytes(ctrl, "x", 1);
   void *obj = NULL;
@@ -2293,7 +2310,7 @@ static void test_handle_guards(void) {
    slot (a dead one), the language word, and the full submitter
    registry. */
 static void test_join_errors(void) {
-  pool_pair(2, 1, 2, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) { .max_workers = 2, .max_submitters = 2 });
   mizu_binding wb, b;
   make_binding(&wb, 1);
   make_binding(&b, 0);
@@ -2437,13 +2454,13 @@ static void test_stage_failure(void) {
 
   /* the publish's stage failure is an infrastructure failure: the
      worker goes down mid-task, the next claim carries on */
-  exec_mode = 7;
+  exec_mode = EXEC_PUBLISH_STAGE_FAIL;
   stage_fail = 1;
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_SHUTDOWN);   /* claims t */
   assert(mizu_pool_errcat(wk) == MIZU_ERRCAT_OTHER);     /* the exec record */
   assert(strstr(mizu_pool_error(wk), "exec_fn failed") != NULL);
   stage_fail = 0;
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);       /* t2 */
   collect_bytes(ctrl, &t2, "y", 1);
 
@@ -2464,7 +2481,7 @@ static void test_stage_failure(void) {
    dead-claimant backstop probe, and the help modes (a blocked worker's
    own pop, then a steal from a peer's deque). */
 static void test_vectored_collect(void) {
-  pool_pair(2, 2, 8, 64, 64, 64, 512);
+  pool_pair(2, (mizu_pool_opts) { .max_workers = 2 });
   size_t idx = 9, err = 9, consumed = 9;
   void *obj = NULL;
   void *vals[2] = { NULL, NULL };
@@ -2483,9 +2500,9 @@ static void test_vectored_collect(void) {
 
   /* a claimed-but-stranded task: the wake backstop probes the claimant,
      which is alive here — the wait times out anyway */
-  exec_mode = 1;
+  exec_mode = EXEC_STRAND;
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   assert(mizu_pool_collect_any(ctrl, ts, 2, &idx, &obj, 60) ==
          MIZU_TIMEOUT);
   /* with the claimant dead the same probe reaps it: DIED, reported by
@@ -2524,9 +2541,9 @@ static void test_vectored_collect(void) {
   assert(mizu_pool_submit(wk2, &b, &n3, 0) == MIZU_OK);   /* wk2's deque */
   mizu_task n4;
   assert(mizu_pool_submit(wk, &b, &n4, 0) == MIZU_OK);    /* wk's deque */
-  exec_mode = 1;
+  exec_mode = EXEC_STRAND;
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* claims n4, strands */
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   assert(mizu_pool_collect_all(wk, &n4, 1, vals, &err, &consumed, 60) ==
          MIZU_TIMEOUT);   /* n3 ran as help on the steal */
   collect_bytes(wk2, &n3, "n", 1);
@@ -2544,7 +2561,7 @@ static void test_vectored_collect(void) {
    handle consumed; a read failure past a consumed prefix reports the
    prefix. */
 static void test_collect_all_errors(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_task t1 = submit_bytes(ctrl, "ok", 2);
   mizu_task t2 = submit_bytes(ctrl, "rf", 2);   /* the read fails */
   mizu_task ts[2] = { t1, t2 };
@@ -2561,10 +2578,10 @@ static void test_collect_all_errors(void) {
   collect_bytes(ctrl, &t2, "rf", 2);   /* retryable: still collectible */
 
   /* an ERR outcome at position 0: only it is consumed */
-  exec_mode = 4;
+  exec_mode = EXEC_ERR_INLINE;
   mizu_task t3 = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   mizu_task t4 = submit_bytes(ctrl, "z", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   mizu_task ts2[2] = { t3, t4 };
@@ -2580,14 +2597,14 @@ static void test_collect_all_errors(void) {
 /* A cancelled-between-claim-and-publish task: the publish CAS loses to
    CANCEL, the staged result is discarded, the submitter probe runs. */
 static void test_cancel_at_publish(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   size_t n = 100 * 1024;
   unsigned char *big = malloc(n);
   for (size_t i = 0; i < n; i++) big[i] = (unsigned char) (i * 31u);
-  exec_mode = 6;
+  exec_mode = EXEC_CANCEL_SELF;
   cur_task = submit_bytes(ctrl, big, n);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* cancels itself */
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   /* the publish lost to the cancel: the slot is FREE outright (the
      worker's publish-tail consume), not CANCEL */
   assert(mizu_pool_task_state(ctrl, &cur_task) == MIZU_RS_FREE);
@@ -2645,7 +2662,7 @@ static void test_stop_interrupt(void) {
 /* map_caps: the worker's claim fails when the submitter registry is
    full; a stopped pool refuses. */
 static void test_map_caps_errors(void) {
-  pool_pair(1, 1, 1, 64, 64, 64, 512);   /* ctrl owns the only sub slot */
+  pool_pair(1, (mizu_pool_opts) { .max_submitters = 1 });   /* ctrl owns the only sub slot */
   uint32_t free_rs = 9, inj = 9, inl = 9;
   assert(mizu_pool_map_caps(wk, &free_rs, &inj, &inl) == -1);
   assert(strstr(mizu_pool_error(wk), "submitter registry full") != NULL);
@@ -2673,7 +2690,7 @@ static void test_map_caps_errors(void) {
 /* submit_batch_fn: the worker's nested loop, the bad-argument refuses,
    and a doorbell left set while entries remain. */
 static void test_batch_nested(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_bytes b1 = { (void *) "a", 1 }, b2 = { (void *) "b", 1 };
   void *objs[2] = { &b1, &b2 };
   mizu_task ts[2];
@@ -2703,7 +2720,7 @@ static void test_batch_nested(void) {
   pool_end();
 
   /* the pull caps at a full deque: deque_cap 2 pulls 2 of 3 */
-  pool_pair(1, 1, 8, 64, 2, 64, 512);
+  pool_pair(1, (mizu_pool_opts) { .per_worker_cap = 2 });
   mizu_task r1 = submit_bytes(ctrl, "q", 1);
   mizu_task r2 = submit_bytes(ctrl, "r", 1);
   mizu_task r3 = submit_bytes(ctrl, "s", 1);
@@ -2723,7 +2740,7 @@ static void test_batch_nested(void) {
    results, collecting the first swaps the second's record into the
    vacated slot at the worker's next reap. */
 static void test_rk_reuse(void) {
-  pool_pair(1, 1, 2, 64, 64, 4, 512);   /* ctrl: two result slots */
+  pool_pair(1, (mizu_pool_opts) { .max_submitters = 2, .result_slots = 4 });   /* ctrl: two result slots */
   size_t m = 100 * 1024;
   unsigned char *bg = malloc(m);
   for (size_t i = 0; i < m; i++) bg[i] = (unsigned char) (i * 13u);
@@ -2744,16 +2761,16 @@ static void test_rk_reuse(void) {
 /* Keeperless results never reserve the keeper-drop tables; a retained
    result still reports its reservation failure as infrastructure. */
 static void test_rk_keeperless(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
 
-  exec_mode = 12;
+  exec_mode = EXEC_PUBLISH_RETURN;
   mizu_task t = submit_bytes(ctrl, "ok", 2);
   assert(mizu_pool_rk_test_fail_set(1) == 0);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(mizu_pool_rk_test_fail_set(0) == 1);
   collect_bytes(ctrl, &t, "ok", 2);
 
-  exec_mode = 13;
+  exec_mode = EXEC_ERR_PUBLISH_RETURN;
   t = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_rk_test_fail_set(1) == 0);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
@@ -2761,20 +2778,20 @@ static void test_rk_keeperless(void) {
   err_read = 1;
   collect_bytes(ctrl, &t, "boom", 5);
   err_read = 0;
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   pool_end();
 
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   size_t n = 100 * 1024;
   unsigned char *big = malloc(n);
   assert(big != NULL);
   for (size_t i = 0; i < n; i++) big[i] = (unsigned char) (i * 29u);
-  exec_mode = 12;
+  exec_mode = EXEC_PUBLISH_RETURN;
   t = submit_bytes(ctrl, big, n);
   assert(mizu_pool_rk_test_fail_set(1) == 0);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_SHUTDOWN);
   assert(mizu_pool_rk_test_fail_set(0) == 0);
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   assert(mizu_pool_leave(wk) == MIZU_OK);
   void *obj = NULL;
   assert(mizu_pool_collect(ctrl, &t, &obj, 1000) == MIZU_ERR);
@@ -2841,7 +2858,7 @@ static void *paced_submit_main(void *arg) {
   mizu_bytes b = { (void *) "s", 1 };
   for (long i = 0; i < c->n; i++) {
     double t0 = mizu_now();
-    while (mizu_now() - t0 < 16e-6)
+    while (mizu_now() - t0 < MIZU_SPIN_BUDGET_NS * 1e-9)
       ;
     mizu_status st;
     while ((st = mizu_pool_submit(c->p, &b, &c->ts[i], 5000)) == MIZU_FULL)
@@ -2886,7 +2903,7 @@ static void *delayed_cancel_main(void *arg) {
 
 static void test_cross_thread_waits(void) {
   /* the space wait: the worker's claim wakes it */
-  pool_pair(1, 1, 8, 2, 64, 64, 512);   /* injection_cap 2 */
+  pool_pair(1, (mizu_pool_opts) { .injection_cap = 2 });
   mizu_task t1 = submit_bytes(ctrl, "a", 1);
   mizu_task t2 = submit_bytes(ctrl, "b", 1);
   (void) t2;
@@ -2918,7 +2935,7 @@ static void test_cross_thread_waits(void) {
      parks on its own handle's parker, which the controller-side
      teardown never touches (in production the waiter is a separate
      process — the same isolation applies to its handle here) */
-  pool_pair(1, 1, 2, 2, 64, 64, 512);   /* 2 submitters, injection_cap 2 */
+  pool_pair(1, (mizu_pool_opts) { .max_submitters = 2, .injection_cap = 2 });
   mizu_binding sb2;
   make_binding(&sb2, 0);
   assert(mizu_pool_attach(&sub, token, &sb2) == MIZU_OK);
@@ -2947,7 +2964,7 @@ static void test_cross_thread_waits(void) {
   ctrl = NULL;
 
   /* the stop broadcast's cancel sweep wakes a parked collect */
-  pool_pair(1, 1, 2, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) { .max_submitters = 2 });
   mizu_binding sb;
   make_binding(&sb, 0);
   assert(mizu_pool_attach(&sub, token, &sb) == MIZU_OK);
@@ -2972,7 +2989,7 @@ static void test_cross_thread_waits(void) {
   /* the keeper-drop wake: a worker parked in its step is unparked by the
      collect freeing its kept, spilled result; the woken sweep reclaims
      the region */
-  pool_pair(1, 1, 2, 64, 64, 4, 512);
+  pool_pair(1, (mizu_pool_opts) { .max_submitters = 2, .result_slots = 4 });
   size_t n = 100 * 1024;
   unsigned char *big = malloc(n);
   for (size_t i = 0; i < n; i++) big[i] = (unsigned char) (i * 13u);
@@ -3000,7 +3017,7 @@ static void test_cross_thread_waits(void) {
 
   /* the step's park wake: a submit unparks the parked worker into the
      claim; sustained submits catch the pre-park spin hint too */
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   memset(&c, 0, sizeof c);
   c.p = wk;
   c.ms = 30000;
@@ -3016,7 +3033,7 @@ static void test_cross_thread_waits(void) {
   collect_bytes(ctrl, &t5, "x", 1);
   pool_end();
 
-  pool_pair(2, 2, 8, 64, 64, 8192, 512);   /* 1024 slots per submitter */
+  pool_pair(2, (mizu_pool_opts) { .max_workers = 2, .result_slots = 8192 });   /* 1024 slots per submitter */
   mizu_task ts5[2000];
   memset(&c, 0, sizeof c);
   c.p = ctrl;
@@ -3052,7 +3069,7 @@ static void test_cross_thread_waits(void) {
      spin budget (a fresh pool each round, so the budget never adapts
      away); 45 rounds cycle the (tier, verb, delay) combos three times */
   for (int i = 0; i < 45; i++) {
-    pool_pair(1, 1, 2, 64, 64, 64, 512);
+    pool_pair(1, (mizu_pool_opts) { .max_submitters = 2 });
     int tier = (i / 3) % 3;
     if (tier == 1) {
       mizu_binding sb2;
@@ -3064,7 +3081,8 @@ static void test_cross_thread_waits(void) {
     c.p = tier == 1 ? sub : wk;
     /* the cancel tier sweeps its delay over the spin-exit window (the
        verb preamble shifts it ~1-2 µs past the nominal budget) */
-    c.ms = tier == 0 ? 0.01 : tier == 1 ? 0.031 + (i % 5) * 0.001 : 2.0;
+    c.ms = tier == 0 ? 0.01 : tier == 1 ?
+      MIZU_COLLECT_SPIN_BUDGET_NS / 1e6 - 0.001 + (i % 5) * 0.001 : 2.0;
     c.t = t;
     atomic_store_explicit(&collect_started, 0, memory_order_relaxed);
     assert(pthread_create(&th, NULL,
@@ -3217,7 +3235,7 @@ static void test_threaded_races(void) {
      the first parked collect reaps (both stranded slots fail DIED), the
      gated pair then races the second's claim; the spilled zc arg keeps
      the loser's claim window open */
-  zc_pool_pair(1, 1, 2, 64, 64, 64, 512);
+  zc_pool_pair(1, (mizu_pool_opts) { .max_submitters = 2 });
   mizu_binding zsb2;
   make_zc_binding(&zsb2, 0);
   assert(mizu_pool_attach(&sub, token, &zsb2) == MIZU_OK);
@@ -3227,13 +3245,13 @@ static void test_threaded_races(void) {
   mizu_binding zwb;
   make_zc_binding(&zwb, 1);
   for (int round = 0; round < 12; round++) {
-    zc_mode = 1;   /* claim, never publish: strands both */
+    zc_mode = ZC_STRAND;   /* claim, never publish: strands both */
     mizu_task t1, t2;
     assert(mizu_pool_submit(ctrl, &zarg, &t1, 1000) == MIZU_OK);
     assert(mizu_pool_submit(ctrl, &zarg, &t2, 1000) == MIZU_OK);
     assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
     assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
-    zc_mode = 0;
+    zc_mode = ZC_ECHO;
     mizu_pool_destroy(wk);
     wk = NULL;
     void *obj = NULL;
@@ -3256,16 +3274,16 @@ static void test_threaded_races(void) {
 
   /* LOST: the payload-vanished terminal, claimed once — the spilled arg
      widens the winner's keeper-drop window */
-  zc_pool_pair(1, 1, 2, 64, 64, 8, 512);
+  zc_pool_pair(1, (mizu_pool_opts) { .max_submitters = 2, .result_slots = 8 });
   mizu_binding zsb;
   make_zc_binding(&zsb, 0);
   assert(mizu_pool_attach(&sub, token, &zsb) == MIZU_OK);
   for (int round = 0; round < 100; round++) {
-    zc_mode = 2;
+    zc_mode = ZC_LOST;
     mizu_task tl;
     assert(mizu_pool_submit(ctrl, &zarg, &tl, 1000) == MIZU_OK);
     assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
-    zc_mode = 0;
+    zc_mode = ZC_ECHO;
     struct race_ctx ra = { .p = ctrl, .t = tl }, rb = { .p = sub, .t = tl };
     race_start(&ta, &tb, gated_collect_main, gated_collect_main, &ra, &rb);
     assert(pthread_join(ta, NULL) == 0);
@@ -3380,8 +3398,9 @@ static void test_collect_recheck(void) {
     int site = round % 3;
     poke_n = site == 1 ? 8 : site == 2 ? 2 : 1;
     poke_first = site == 2;
-    poke_delay = (31.0 + (double) ((round / 3) % 40) * 0.1) * 1e-6;
-    pool_pair(1, 1, 8, 64, 64, 64, 512);
+    poke_delay = (MIZU_COLLECT_SPIN_BUDGET_NS / 1000.0 - 1.0 +
+                  (double) ((round / 3) % 40) * 0.1) * 1e-6;
+    pool_pair(1, (mizu_pool_opts) {0});
     for (int i = 0; i < poke_n; i++)
       poke_tasks[i] = submit_bytes(ctrl, "x", 1);
     atomic_store_explicit(&poke_seq, round + 1, memory_order_release);
@@ -3425,16 +3444,21 @@ struct storm_ctx {
   long n;
 };
 
+enum { STORM_RS = 8192, STORM_SUBS = 8,
+       STORM_THROTTLE = STORM_RS / STORM_SUBS - 64 };
+_Static_assert(STORM_THROTTLE < STORM_RS / STORM_SUBS,
+               "the producer cannot exhaust its result subrange");
+
 static void *storm_submit_main(void *arg) {
   struct storm_ctx *c = arg;
   uint64_t rng = 0x243f6a8885a308d3ull;
   mizu_bytes b = { (void *) "s", 1 };
   for (long i = 0; i < c->n; i++) {
     /* the result-slot wait is the caller's (pool_alloc_rs fails, it does
-       not block): throttle below the 1024-slot subrange or a collector
-       slower than the producer (shared CI VMs) exhausts it */
+       not block): throttle below the subrange or a collector slower than
+       the producer (shared CI VMs) exhausts it */
     while (i - atomic_load_explicit(c->collected, memory_order_acquire) >=
-           960)
+           STORM_THROTTLE)
       MIZU_PAUSE();
     assert(mizu_pool_submit(c->p, &b, &c->ts[i], 30000) == MIZU_OK);
     atomic_fetch_add_explicit(c->submitted, 1, memory_order_release);
@@ -3455,12 +3479,13 @@ static void *storm_step_main(void *arg) {
 }
 
 static void test_ready_claim_storm(void) {
-  pool_pair(2, 2, 8, 64, 64, 8192, 512);
+  pool_pair(2, (mizu_pool_opts) { .max_workers = 2,
+            .max_submitters = STORM_SUBS, .result_slots = STORM_RS });
   long n = 6000;
   mizu_task *ts = malloc((size_t) n * sizeof *ts);
   assert(ts != NULL);
   _Atomic long submitted = 0, collected = 0;
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   exec_calls = 0;
   struct storm_ctx cs = { ctrl, ts, &submitted, &collected, n };
   struct storm_ctx cw = { wk, NULL, NULL, NULL, n };
@@ -3497,7 +3522,7 @@ static void test_exec_recovery_publish_asserts(void) {
       close(ready[0]);
       recovery_pool_pair();
       if (write(ready[1], token, sizeof token) != sizeof token) _exit(2);
-      exec_mode = 3;
+      exec_mode = EXEC_ABANDON;
       mizu_task t = submit_bytes(ctrl, "x", 1);
       (void) t;
       if (setjmp(abandon_jmp) == 0) {
@@ -3552,7 +3577,7 @@ static void test_exec_recovery_publish_asserts(void) {
    abandon frees only the child's copies — the parent's pool is
    unharmed. */
 static void test_abandon_fork(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   pid_t pid = fork();
   assert(pid >= 0);
   if (pid == 0) {
@@ -3650,51 +3675,54 @@ static void test_batch_more(void) {
   puts("ok batch_more");
 }
 
-/* The 61st claim's fairness tick: with the ring drained exactly at the
-   tick, the unfiltered scan claims a leaver's orphaned deque entry —
-   the only tier that reaches it. */
+/* The fairness-tick claim: with the ring drained exactly at the tick, the
+   unfiltered scan claims a leaver's orphaned deque entry — the only tier
+   that reaches it. */
 static void test_fairness(void) {
-  pool_pair(2, 2, 2, 64, 64, 128, 512);
+  pool_pair(2, (mizu_pool_opts) { .max_workers = 2, .max_submitters = 2,
+            .result_slots = 128 });
   mizu_bytes b = { (void *) "q", 1 };
   mizu_task tq;
   assert(mizu_pool_submit(wk2, &b, &tq, 0) == MIZU_OK);   /* wk2's deque */
   assert(mizu_pool_leave(wk2) == MIZU_OK);   /* REAPING with one entry */
   mizu_pool_destroy(wk2);
   wk2 = NULL;
-  mizu_task ts[60];
-  for (int i = 0; i < 60; i++)
+  mizu_task ts[MIZU_FAIRNESS_TICK - 1];
+  for (int i = 0; i < MIZU_FAIRNESS_TICK - 1; i++)
     ts[i] = submit_bytes(ctrl, "x", 1);
   exec_calls = 0;
-  for (int i = 0; i < 61; i++)
+  for (int i = 0; i < MIZU_FAIRNESS_TICK; i++)
     assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
-  assert(exec_calls == 61);   /* the tick stole the orphan */
+  assert(exec_calls == MIZU_FAIRNESS_TICK);   /* the tick stole the orphan */
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_IDLE);
   mizu_pool_info ps = { .size = sizeof(mizu_pool_info) };
   assert(mizu_pool_info_get(ctrl, &ps) == MIZU_OK);
   assert(ps.worker_state[1] == MIZU_WK_FREE);   /* the drained slot freed */
-  for (int i = 0; i < 60; i++) collect_bytes(ctrl, &ts[i], "x", 1);
+  for (int i = 0; i < MIZU_FAIRNESS_TICK - 1; i++)
+    collect_bytes(ctrl, &ts[i], "x", 1);
   pool_end();
   puts("ok fairness");
 }
 
-/* A reused slot's keeper record follows the new incarnation: with forty
-   kept results the quota'd (32) busy reap never reaches slot 1's record
-   between its collect and the reused slot's publish, which updates the
-   surviving record in place. */
+/* A reused slot's keeper record follows the new incarnation: more than a
+   reap quota of kept results keeps the busy reap from reaching slot 1's
+   record between its collect and the reused slot's publish, which updates
+   the surviving record in place. */
 static void test_rk_follow(void) {
-  pool_pair(1, 1, 1, 64, 64, 40, 512);   /* one submitter, 40 slots */
+  enum { RK_N = MIZU_REAP_QUOTA + 8 };
+  pool_pair(1, (mizu_pool_opts) { .max_submitters = 1, .result_slots = RK_N });
   size_t n = 100 * 1024;
   unsigned char *big = malloc(n);
   for (size_t i = 0; i < n; i++) big[i] = (unsigned char) (i * 17u);
-  mizu_task ts[40];
-  for (int i = 0; i < 40; i++) ts[i] = submit_bytes(ctrl, big, n);
-  for (int i = 0; i < 40; i++)
+  mizu_task ts[RK_N];
+  for (int i = 0; i < RK_N; i++) ts[i] = submit_bytes(ctrl, big, n);
+  for (int i = 0; i < RK_N; i++)
     assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* kept results */
   collect_bytes(ctrl, &ts[1], big, n);   /* slot 1 FREE, its record tabled */
   mizu_task t = submit_bytes(ctrl, big, n);   /* wraps to slot 1, new seq */
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   collect_bytes(ctrl, &t, big, n);
-  for (int i = 0; i < 40; i++)
+  for (int i = 0; i < RK_N; i++)
     if (i != 1) collect_bytes(ctrl, &ts[i], big, n);
   free(big);
   pool_end();
@@ -3705,7 +3733,7 @@ static void test_rk_follow(void) {
    releases the ZC keeper under a key recomputed from the slot's
    (never-stamped) worker_slot. */
 static void test_slot_reuse_zc(void) {
-  zc_pool_pair(1, 1, 1, 64, 64, 1, 512);   /* one submitter, one slot */
+  zc_pool_pair(1, (mizu_pool_opts) { .max_submitters = 1, .result_slots = 1 });
   static unsigned char big[1000];
   memset(big, 0x5A, sizeof big);
   mizu_bytes arg = { big, sizeof big };
@@ -3727,13 +3755,13 @@ static void test_slot_reuse_zc(void) {
 /* Cancelling a stranded claim and a stranded execution: the worker's
    leave returns both slots to FREE directly (no collector waits). */
 static void test_cancel_strand_leave(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_task t1 = submit_bytes(ctrl, "x", 1);
   mizu_task t2 = submit_bytes(ctrl, "y", 1);
-  exec_mode = 1;
+  exec_mode = EXEC_STRAND;
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* announces t1 */
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* announce overwritten */
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   assert(mizu_pool_cancel(ctrl, &t1) == 1);
   assert(mizu_pool_cancel(ctrl, &t2) == 1);
   assert(mizu_pool_leave(wk) == MIZU_OK);
@@ -3818,7 +3846,7 @@ static void test_park_hook_longjmp(void) {
    timeouts, the parked interrupt, the help-mode execute failure, and the
    release-after-cancel totality. */
 static void test_collect_more(void) {
-  pool_pair(2, 2, 8, 64, 64, 64, 512);
+  pool_pair(2, (mizu_pool_opts) { .max_workers = 2 });
 
   /* ready_wait's array validation */
   assert(mizu_pool_ready_wait(ctrl, NULL, 1, 0) == MIZU_ERR);
@@ -3902,21 +3930,21 @@ static void test_collect_more(void) {
      awaited task is stranded on the collector, the peer's deque feeds
      the steal */
   for (int form = 0; form < 2; form++) {
-    pool_pair(2, 2, 8, 64, 64, 64, 512);
+    pool_pair(2, (mizu_pool_opts) { .max_workers = 2 });
     mizu_bytes b2 = { (void *) "n", 1 };
     mizu_task n1, n2;
     assert(mizu_pool_submit(wk2, &b2, &n1, 0) == MIZU_OK);   /* wk2's deque */
     assert(mizu_pool_submit(wk, &b2, &n2, 0) == MIZU_OK);    /* wk's deque */
-    exec_mode = 1;
+    exec_mode = EXEC_STRAND;
     assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* claims n2, strands */
-    exec_mode = 2;   /* the help's execute is an infrastructure failure */
+    exec_mode = EXEC_INFRA_FAIL;   /* the help's execute is an infrastructure failure */
     if (form == 0)
       assert(mizu_pool_collect_any(wk, &n2, 1, &idx, &obj, 1000) ==
              MIZU_ERR);
     else
       assert(mizu_pool_collect_all(wk, &n2, 1, vals, &err, &consumed,
                                    1000) == MIZU_ERR);
-    exec_mode = 0;
+    exec_mode = EXEC_ECHO;
     pool_end();
   }
   puts("ok collect_more");
@@ -3941,16 +3969,16 @@ static void test_publish_edge(void) {
   assert(mizu_pool_create(&ctrl, &opts, &fb) == MIZU_OK);
   assert(mizu_pool_token(ctrl, token, sizeof(token)) == MIZU_OK);
   assert(mizu_pool_worker_join(&wk, token, 0, &fwb) == MIZU_OK);
-  exec_mode = 8;
+  exec_mode = EXEC_ERR_PAST_INLINE;
   mizu_task t = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_SHUTDOWN);
   assert(strstr(mizu_pool_error(wk), "exec_fn failed") != NULL);
-  exec_mode = 9;
+  exec_mode = EXEC_ERR_TIERED_STAGE_FAIL;
   stage_fail = 1;
   mizu_task t2 = submit_bytes(ctrl, "y", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_SHUTDOWN);
   stage_fail = 0;
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   /* the stranded claims fail DIED at the leave */
   assert(mizu_pool_leave(wk) == MIZU_OK);
   void *obj = NULL;
@@ -3958,11 +3986,11 @@ static void test_publish_edge(void) {
   assert(mizu_pool_collect(ctrl, &t2, &obj, 1000) == MIZU_ERR);
   pool_end();
 
-  zc_pool_pair(1, 1, 1, 64, 64, 8, 512);
-  zc_mode = 3;   /* cancelled mid-exec, then the lost publish discards */
+  zc_pool_pair(1, (mizu_pool_opts) { .max_submitters = 1, .result_slots = 8 });
+  zc_mode = ZC_CANCEL_LOST;   /* cancelled mid-exec, then the lost publish discards */
   cur_task = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
-  zc_mode = 0;
+  zc_mode = ZC_ECHO;
   assert(mizu_pool_task_state(ctrl, &cur_task) == MIZU_RS_FREE);
   obj = NULL;
   assert(mizu_pool_collect(ctrl, &cur_task, &obj, 0) == MIZU_ERR);
@@ -4093,7 +4121,7 @@ static void test_rawspill_pool(void) {
 static void test_reap_paths(void) {
   /* a worker dies with a queued deque: the collect's backstop probe
      reaps it — the orphan walk unparks the entry's waiter */
-  pool_pair(2, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) { .max_workers = 2 });
   mizu_task t = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_deque_pull(wk, 1) == 1);   /* queued on wk's deque */
   mizu_pool_destroy(wk);
@@ -4115,7 +4143,7 @@ static void test_reap_paths(void) {
   pool_end();
 
   /* a leaver's REAPING slot re-runs the reap from the stop sweep */
-  pool_pair(2, 2, 8, 64, 64, 64, 512);
+  pool_pair(2, (mizu_pool_opts) { .max_workers = 2 });
   mizu_bytes b = { (void *) "q", 1 };
   mizu_task tq1, tq2;
   assert(mizu_pool_submit(wk, &b, &tq1, 0) == MIZU_OK);   /* wk's deque */
@@ -4137,7 +4165,7 @@ static void test_reap_paths(void) {
 
   /* the CLAIMING conclusion: a slot that died between its lock acquire
      and going LIVE frees outright */
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_pool_destroy(wk);
   wk = NULL;
   char name[80];
@@ -4160,7 +4188,7 @@ static void test_reap_paths(void) {
      past the destroy; the worker's claim consuming the cancelled entry
      probes and reaps — freeing the uncollected OK result (dropping the
      producing worker's keeper) and cancelling the pending one */
-  pool_pair(1, 1, 2, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) { .max_submitters = 2 });
   mizu_binding sb;
   make_binding(&sb, 0);
   assert(mizu_pool_attach(&sub, token, &sb) == MIZU_OK);
@@ -4196,7 +4224,7 @@ static void test_reap_paths(void) {
    immediate return). Wire state set up directly — the window is a race
    no single-threaded sequence can schedule. */
 static void test_unpark_idle(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   char name[80];
   int nl = snprintf(name, sizeof(name), MIZU_PREFIX_LITERAL "%s", token);
   assert(nl > 0 && (size_t) nl < sizeof(name));
@@ -4246,7 +4274,7 @@ static void test_unpark_idle(void) {
    and the unpark leaves — must not wedge the worker: the next pusher
    completes the wake. */
 static void test_unpark_waking(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   char name[80];
   int nl = snprintf(name, sizeof(name), MIZU_PREFIX_LITERAL "%s", token);
   assert(nl > 0 && (size_t) nl < sizeof(name));
@@ -4287,7 +4315,7 @@ static void test_unpark_waking(void) {
    poked through the public signals word: the cross-process delivery
    (watch -> flag) is the reap tier's. */
 static void test_owner_dead_gates(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_binding b0;
   make_binding(&b0, 0);
   assert(mizu_pool_attach(&sub, token, &b0) == MIZU_OK);
@@ -4345,7 +4373,7 @@ static void *rf_submit_main(void *arg) {
 }
 
 static void test_owner_dead_ring_full(void) {
-  pool_pair(1, 1, 2, 8, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) { .max_submitters = 2, .injection_cap = 8 });
   mizu_binding b0;
   make_binding(&b0, 0);
   assert(mizu_pool_attach(&sub, token, &b0) == MIZU_OK);
@@ -4400,8 +4428,6 @@ static mizu_shm *ctrl_words(_Atomic uint64_t **parked, mizu_wk_slot **w0,
   return shm;
 }
 
-#define PROBE_STREAK 16   /* pool.c's MIZU_PROBE_STREAK */
-
 #if !defined(_WIN32)
 static void *worker_run_main(void *arg) {
   mizu_worker_exit *ex = arg;
@@ -4420,7 +4446,7 @@ static void *worker_run_main(void *arg) {
    park. The reap runs off wk2's thief backstop, the orphaned nested
    entry its trigger. */
 static void test_parked_death(void) {
-  pool_pair(2, 2, 8, 64, 64, 64, 512);
+  pool_pair(2, (mizu_pool_opts) { .max_workers = 2 });
   mizu_bytes q = { (void *) "q", 1 };
   mizu_task tq;
   assert(mizu_pool_submit(wk, &q, &tq, 0) == MIZU_OK);   /* wk's own deque */
@@ -4437,7 +4463,7 @@ static void test_parked_death(void) {
   atomic_fetch_or(parked, 1ull);
   mizu_pool_destroy(wk);   /* no leave: a crash while parked */
   wk = NULL;
-  for (int i = 0; i < PROBE_STREAK + 1; i++)
+  for (int i = 0; i < MIZU_PROBE_STREAK + 1; i++)
     assert(mizu_pool_step(wk2, 0) == MIZU_STEP_IDLE);   /* the probe fires */
   mizu_pool_info ps = { .size = sizeof(mizu_pool_info) };
   assert(mizu_pool_info_get(ctrl, &ps) == MIZU_OK);
@@ -4485,11 +4511,11 @@ static void test_parked_death(void) {
    a false DIED would let the collector free the slot under the live
    executor, whose publish then lands in the next incarnation. */
 static void test_false_died_guard(void) {
-  pool_pair(2, 2, 8, 64, 64, 64, 512);
-  exec_mode = 1;   /* claim, never publish: X stays PENDING, claimed by wk */
+  pool_pair(2, (mizu_pool_opts) { .max_workers = 2 });
+  exec_mode = EXEC_STRAND;   /* claim, never publish: X stays PENDING, claimed by wk */
   mizu_task x = submit_bytes(ctrl, "x", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   _Atomic uint64_t *parked;
   mizu_wk_slot *w0;
   unsigned char *results;
@@ -4512,7 +4538,7 @@ static void test_false_died_guard(void) {
   eh->rs_index = UINT32_MAX;   /* steals fail into the streak probe */
   mizu_pool_destroy(wk2);
   wk2 = NULL;
-  for (int i = 0; i < PROBE_STREAK + 1; i++)
+  for (int i = 0; i < MIZU_PROBE_STREAK + 1; i++)
     assert(mizu_pool_step(wk, 0) == MIZU_STEP_IDLE);
   mizu_pool_info ps = { .size = sizeof(mizu_pool_info) };
   assert(mizu_pool_info_get(ctrl, &ps) == MIZU_OK);
@@ -4662,13 +4688,13 @@ static void test_split_waiter_zc(void) {
    its sequence for the explicit task_release, which frees it and defers
    the dead worker's force. */
 static void test_dead_claimant_release(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
-  exec_mode = 1;
+  pool_pair(1, (mizu_pool_opts) {0});
+  exec_mode = EXEC_STRAND;
   mizu_task t1 = submit_bytes(ctrl, "x", 1);
   mizu_task t2 = submit_bytes(ctrl, "y", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   mizu_pool_destroy(wk);
   wk = NULL;
 
@@ -4694,10 +4720,11 @@ static void test_dead_claimant_release(void) {
    The two halves share the handle with no lock; the sanitizer legs
    (TSan) prove the free list is never touched from the collector. */
 #define SPLIT_N 200
-#define SPLIT_WINDOW 16   /* outstanding tasks: under the controller's 32
-                             result slots (64 over 2 submitters), so a
-                             starved collector thread never exhausts the
-                             submitter (the macos-latest runner did) */
+#define SPLIT_WINDOW 16
+#define SPLIT_RS 64
+#define SPLIT_SUBS 2
+_Static_assert(SPLIT_WINDOW < SPLIT_RS / SPLIT_SUBS,
+               "a starved collector cannot exhaust the submitter");
 static mizu_task split_tasks[SPLIT_N];
 static _Atomic int split_submitted = 0;
 static _Atomic int split_collected = 0;
@@ -4728,10 +4755,10 @@ static void test_split_threads(void) {
   mizu_pool_opts opts;
   mizu_pool_opts_init(&opts);
   opts.max_workers = 1;
-  opts.max_submitters = 2;
+  opts.max_submitters = SPLIT_SUBS;
   opts.injection_cap = 64;
   opts.per_worker_cap = 64;
-  opts.result_slots = 64;
+  opts.result_slots = SPLIT_RS;
   opts.slot_size = 512;
   mizu_binding b, wb;
   make_binding(&b, 0);
@@ -4790,7 +4817,7 @@ static void *shadow_b_main(void *arg) {
 }
 
 static void test_error_shadow(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   atomic_store(&shadow_stage, 0);
   pthread_t th;
   assert(pthread_create(&th, NULL, shadow_b_main, NULL) == 0);
@@ -4828,7 +4855,7 @@ static void test_error_shadow(void) {
    after a stop, mizu_pool_error answers "pool handle is closed" on the
    calling thread, and the thread slot carries it too. */
 static void test_closed_getters(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);
+  pool_pair(1, (mizu_pool_opts) {0});
   assert(mizu_pool_leave(wk) == MIZU_OK);
   mizu_pool_destroy(wk);
   wk = NULL;
@@ -4857,7 +4884,7 @@ static void test_closed_getters(void) {
    reaper's false DIED can leave behind are staged directly on the word
    through ctrl_words' RW mapping. */
 static void test_claim_incarnation(void) {
-  pool_pair(1, 1, 8, 64, 64, 8, 512);
+  pool_pair(1, (mizu_pool_opts) { .result_slots = 8 });
   _Atomic uint64_t *parked;
   mizu_wk_slot *w0;
   unsigned char *results;
@@ -4918,10 +4945,10 @@ static void test_claim_incarnation(void) {
      publish then drops and the worker returns the slot */
   atomic_store(&rs->state, mizu_rs_pack(mizu_rs_seq(w) + 1, -1,
                                         MIZU_RS_FREE));
-  exec_mode = 6;
+  exec_mode = EXEC_CANCEL_SELF;
   cur_task = submit_bytes(ctrl, "d", 1);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
-  exec_mode = 0;
+  exec_mode = EXEC_ECHO;
   assert(mizu_pool_task_state(ctrl, &cur_task) == MIZU_RS_FREE);
   mizu_shm_close(shm, 0);
   pool_end();
@@ -4947,7 +4974,7 @@ static void *supply_bytes(void *ctx, size_t i) {
 }
 
 static void test_batch_abandon(void) {
-  pool_pair(1, 1, 8, 64, 64, 64, 512);   /* 8 result slots per submitter */
+  pool_pair(1, (mizu_pool_opts) {0});
   mizu_binding sb;
   make_binding(&sb, 0);
   bytes_stage = sb.stage;
@@ -5018,7 +5045,7 @@ static void jumping_trace(mizu_trace_event ev, uint64_t id, void *ctx) {
 }
 
 static void test_trace_abandon(void) {
-  pool_pair(1, 1, 8, 64, 64, 8, 512);
+  pool_pair(1, (mizu_pool_opts) { .result_slots = 8 });
   assert(mizu_pool_set_trace(ctrl, jumping_trace, NULL) == MIZU_OK);
   mizu_bytes b = { (void *) "x", 1 };
   mizu_task t;
