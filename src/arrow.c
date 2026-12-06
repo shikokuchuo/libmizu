@@ -2139,6 +2139,7 @@ size_t mizu_arrow_col_body(const mizu_arrow *a, int64_t col, uint8_t *dst,
        (mizu_arrow_str_at), the MIZS block region-only */
     return 0;
   }
+  return 0;
 }
 
 static size_t arrow_col_blob(const mizu_arrow *a, int64_t col, uint8_t *dst) {
@@ -2157,6 +2158,7 @@ static size_t arrow_col_blob(const mizu_arrow *a, int64_t col, uint8_t *dst) {
   case MIZU_ARROW_STR:
     return 0;
   }
+  return 0;
 }
 
 size_t mizu_arrow_col_blob(const mizu_arrow *a, int64_t col, uint8_t *dst) {
