@@ -6,6 +6,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "mizu_ext.h"
@@ -23,7 +24,30 @@ static mizu_shm *map_region(mizu_morsel_hdr *h, uint64_t n, uint64_t msz,
   return shm;
 }
 
+static void layout_roundtrip(uint32_t x_type, uint32_t out_type) {
+  const uint64_t n = 7, out_m = 2;
+  const uint64_t x_len = x_type != 0 ? n * mizu_type_elt_size((int) x_type) : 0;
+  mizu_morsel_hdr h;
+  uint64_t size = mizu_morsel_layout(&h, n, 3, 100, x_type, x_len,
+                                    out_type, out_type != 0 ? out_m : 0, 4);
+  assert(size != 0);
+  unsigned char *base = calloc((size_t) size, 1);
+  assert(base != NULL);
+  memcpy(base, &h, sizeof h);
+  mizu_morsel_hdr v;
+  assert(mizu_morsel_hdr_check(base, (size_t) size, &v) == NULL);
+  assert(v.n == n && v.desc_len == 100 && v.claim_n == 4);
+  assert(v.x_type == x_type && v.x_len == x_len);
+  assert(v.out_type == out_type && v.out_m == (out_type != 0 ? out_m : 0));
+  free(base);
+}
+
 static void layout_tests(void) {
+  layout_roundtrip(0, 0);
+  layout_roundtrip(MIZU_TYPE_REAL, 0);
+  layout_roundtrip(0, MIZU_TYPE_REAL);
+  layout_roundtrip(MIZU_TYPE_REAL, MIZU_TYPE_REAL);
+
   mizu_morsel_hdr h;
   /* n = 1000, msz = 10, desc 100, x REAL (8000), out REAL x2 */
   uint64_t size = mizu_morsel_layout(&h, 1000, 10, 100,
@@ -187,7 +211,7 @@ static void claim_tests(void) {
 
   /* instant batches hit the 2x growth clamp exactly: 1 -> 2 -> 4 ... */
   double now = 1.0;
-  for (uint64_t want = 2; want <= 64; want *= 2) {
+  for (uint64_t want = 2; want <= MIZU_MORSEL_BATCH_CAP; want *= 2) {
     assert(mizu_morsel_next(base, &h, &s0, 0, 0, NULL, 0, now, &m, &k,
                            &help) == 1);
     assert(k == want);
@@ -195,7 +219,7 @@ static void claim_tests(void) {
   /* ... and clamp at the cap */
   assert(mizu_morsel_next(base, &h, &s0, 0, 0, NULL, 0, now, &m, &k,
                          &help) == 1);
-  assert(k == 64);
+  assert(k == MIZU_MORSEL_BATCH_CAP);
 
   /* a slow interval shrinks immediately to the floor */
   now += 1.0;   /* 1 s for the last 64 morsels */

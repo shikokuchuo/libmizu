@@ -49,6 +49,8 @@ SRC := $(wildcard src/*.c)
 OBJ := $(SRC:.c=.o)
 TEST_OBJ := $(patsubst src/%.c,build/test/%.o,$(SRC))
 TEST_CPPFLAGS := -DMIZU_DEBUG -DMIZU_TEST_HOOKS
+TEST_UNIT_CPPFLAGS = $(TEST_CPPFLAGS) -DMIZU_TEST_CORPUS_DIR=\"$(abspath tests/interop)\"
+LINK_TEST = $(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS)
 
 STATIC := libmizu.a
 TEST_STATIC := build/test/libmizu_test.a
@@ -108,6 +110,7 @@ FUZZ_CC   ?= clang
 FUZZ_SAN  ?= -fsanitize=fuzzer,address,undefined
 FUZZ_RUNS ?= 100000
 FUZZ_SEED ?= 1
+FUZZ_MAX_LEN ?= 4096
 FUZZ_CPPFLAGS = -Iinclude -Isrc $(FEATURE_CPPFLAGS) $(TEST_CPPFLAGS)
 FUZZ_CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Werror \
               -g -O1 $(FUZZ_SAN) -fno-omit-frame-pointer
@@ -155,17 +158,20 @@ build/test/%.o: src/%.c include/mizu.h include/mizu_ext.h src/internal.h src/miz
 # children), soak (minutes-long contention runs; on demand). Integration
 # tests compile against the installed headers (mizu.h + mizu_ext.h) only
 # (-Isrc filtered out) — the API's compile-time contract check; unit
-# tests may include internal.h. Every tier carries CFLAGS (integration
-# also LDFLAGS), so the sanitizer and coverage builds link the
-# instrumented test archive.
+# tests may include internal.h. Every tier carries CFLAGS and LDFLAGS,
+# so the sanitizer and coverage builds link the instrumented test archive.
 tests/unit/%: tests/unit/%.c $(TEST_STATIC)
-	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) \
-	  -o $@ $< $(TEST_STATIC) $(LDLIBS)
+	$(LINK_TEST) $(TEST_UNIT_CPPFLAGS) -o $@ $< $(TEST_STATIC) $(LDLIBS)
+
+# The standalone region-layer consumer must not acquire transport dependencies.
+tests/unit/test_region_layer: tests/unit/test_region_layer.c src/shm.c src/err_tls.c src/err.c
+	$(LINK_TEST) $(TEST_CPPFLAGS) -o $@ $< src/shm.c src/err_tls.c src/err.c $(LDLIBS)
 
 tests/unit/test_arrow tests/unit/test_layout: tests/unit/test_fixture.h
+tests/unit/test_channel tests/unit/test_notify: tests/unit/test_util.h
 
 tests/integration/%: tests/integration/%.c $(TEST_STATIC)
-	$(CC) $(filter-out -Isrc,$(CPPFLAGS)) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) \
+	$(filter-out -Isrc,$(LINK_TEST)) $(TEST_CPPFLAGS) \
 	  -o $@ $< $(TEST_STATIC) $(LDLIBS)
 
 # The ext-tier contract proof: references every mizu_ext.h symbol with
@@ -173,7 +179,7 @@ tests/integration/%: tests/integration/%.c $(TEST_STATIC)
 # the exported dual-form symbols (EXT_PROBE_EXPORTS) against the static
 # lib.
 tests/ext_surface: tests/ext_surface.c $(TEST_STATIC)
-	$(CC) $(filter-out -Isrc,$(CPPFLAGS)) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) \
+	$(filter-out -Isrc,$(LINK_TEST)) $(TEST_CPPFLAGS) \
 	  -DEXT_PROBE_EXPORTS -o $@ $< $(TEST_STATIC) $(LDLIBS)
 
 test-ext: tests/ext_surface
@@ -186,11 +192,11 @@ ABI_RELEASE_MANIFEST := build/abi/manifest-release.txt
 
 $(ABI_DEBUG_PROBE): tests/abi_manifest.c include/mizu.h include/mizu_ext.h Makefile
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
+	$(LINK_TEST) $(TEST_CPPFLAGS) -o $@ $< $(LDLIBS)
 
 $(ABI_RELEASE_PROBE): tests/abi_manifest.c include/mizu.h include/mizu_ext.h Makefile
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
+	$(LINK_TEST) -o $@ $< $(LDLIBS)
 
 $(ABI_DEBUG_MANIFEST): $(ABI_DEBUG_PROBE)
 	./$< > $@
@@ -234,8 +240,7 @@ test-integration: $(TEST_INT_BIN)
 SOAK_SECONDS ?= 120
 
 tests/soak/%: tests/soak/%.c $(TEST_STATIC)
-	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) \
-	  -o $@ $< $(TEST_STATIC) $(LDLIBS)
+	$(LINK_TEST) $(TEST_CPPFLAGS) -o $@ $< $(TEST_STATIC) $(LDLIBS)
 
 test-soak: $(TEST_SOAK_BIN)
 	@for t in $(TEST_SOAK_BIN); do \
@@ -254,19 +259,19 @@ $(FUZZ_STATIC): $(FUZZ_OBJ)
 	$(AR) rcs $@ $(FUZZ_OBJ)
 
 tests/fuzz/%: tests/fuzz/%.c $(FUZZ_STATIC)
-	$(FUZZ_CC) $(FUZZ_CPPFLAGS) $(FUZZ_CFLAGS) \
+	$(FUZZ_CC) $(FUZZ_CPPFLAGS) $(FUZZ_CFLAGS) -DFUZZ_MAX_LEN=$(FUZZ_MAX_LEN) \
 	  -o $@ $< $(FUZZ_STATIC) $(LDLIBS)
 
 test-fuzz: $(FUZZ_BIN)
 	@for f in $(FUZZ_BIN); do \
 	  echo "== $$f"; \
-	  ./$$f -runs=$(FUZZ_RUNS) -seed=$(FUZZ_SEED) -max_len=4096 || exit 1; \
+	  ./$$f -runs=$(FUZZ_RUNS) -seed=$(FUZZ_SEED) -max_len=$(FUZZ_MAX_LEN) || exit 1; \
 	done
 
 # Bench: report-only microbenchmarks (no timing asserts — runner
 # variance). Records are appended to bench/notes.md with the commit SHA.
 bench/%: bench/%.c $(STATIC)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $< $(STATIC) $(LDLIBS)
+	$(LINK_TEST) -o $@ $< $(STATIC) $(LDLIBS)
 
 bench: $(BENCH_BIN)
 	@for b in $(BENCH_BIN); do echo "== $$b"; ./$$b || exit 1; done
@@ -329,15 +334,15 @@ test-amalgamation:
 	@for t in $(filter-out tests/unit/test_go_live.c,$(TEST_UNIT_SRC)); do \
 	  b=build/amalgamation/$$(basename $$t .c); \
 	  echo "== $$t (amalgamation)"; \
-	  $(CC) -I. -Isrc $(FEATURE_CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) \
-	    $(LDFLAGS) -o $$b $$t build/amalgamation/mizu_test.o $(LDLIBS) || exit 1; \
+	  $(LINK_TEST) -I. -Isrc $(FEATURE_CPPFLAGS) $(TEST_UNIT_CPPFLAGS) \
+	    -o $$b $$t build/amalgamation/mizu_test.o $(LDLIBS) || exit 1; \
 	  ./$$b || exit 1; \
 	done
 	tools/test_amalgamation_stale.sh
 
 build/release/%: tests/unit/%.c $(STATIC)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(STATIC) $(LDLIBS)
+	$(LINK_TEST) -o $@ $< $(STATIC) $(LDLIBS)
 
 build/release/test_arrow: tests/unit/test_fixture.h
 

@@ -19,6 +19,7 @@
 #endif
 
 #include "internal.h"
+#include "test_util.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -318,14 +319,17 @@ static void *test_read(const mizu_slot_hdr *hdr, const uint8_t *payload,
   return bytesb.read(hdr, payload, limit, ctx);
 }
 
+enum { RESULT_SLOTS = 64, MAX_SUBMITTERS = 8,
+       SLOTS_PER_SUB = RESULT_SLOTS / MAX_SUBMITTERS };
+
 static void pool_pair(void) {
   mizu_pool_opts opts;
   mizu_pool_opts_init(&opts);
   opts.max_workers = 1;
-  opts.max_submitters = 8;
+  opts.max_submitters = MAX_SUBMITTERS;
   opts.injection_cap = 64;
   opts.per_worker_cap = 64;
-  opts.result_slots = 64;
+  opts.result_slots = RESULT_SLOTS;
   opts.slot_size = 512;
   mizu_binding b, wb;
   mizu_binding_bytes(&b);
@@ -364,15 +368,16 @@ static void test_pool_burst(void) {
   pool_enroll(tasks, K);
 
   /* the dump masks the NOTIFY bit: the row reads the plain slot */
-  mizu_rs_row rows[64];
+  mizu_rs_row rows[RESULT_SLOTS];
   uint32_t nr = 0;
-  assert(mizu_pool_tasks_get(ctrl, rows, 64, &nr) == MIZU_OK);
+  assert(mizu_pool_tasks_get(ctrl, rows, RESULT_SLOTS, &nr) == MIZU_OK);
   uint32_t announced = 0;
   for (uint32_t i = 0; i < nr; i++)
     if (rows[i].waiter_slot >= 0) {
       announced++;
-      assert(rows[i].waiter_slot >= 0 && rows[i].waiter_slot < 8);
-      assert((rows[i].waiter_slot & (1 << 30)) == 0);
+      assert(rows[i].waiter_slot >= 0 &&
+             rows[i].waiter_slot < MAX_SUBMITTERS);
+      assert((rows[i].waiter_slot & MIZU_WS_NOTIFY) == 0);
     }
   assert(announced == K);
 
@@ -486,19 +491,19 @@ static void test_pool_gates(void) {
   assert(mizu_pool_task_notify(ctrl, &bad, 1, 1) == MIZU_ERR);
   mizu_task both[2] = { t, bad };
   assert(mizu_pool_task_notify(ctrl, both, 2, 1) == MIZU_ERR);
-  mizu_rs_row rows[8];
+  mizu_rs_row rows[RESULT_SLOTS];
   uint32_t nr = 0;
-  assert(mizu_pool_tasks_get(ctrl, rows, 8, &nr) == MIZU_OK);
+  assert(mizu_pool_tasks_get(ctrl, rows, RESULT_SLOTS, &nr) == MIZU_OK);
   assert(nr == 1 && rows[0].waiter_slot == -1);
-  /* re-sequence the slot (8 per submitter here): the stale handle's
-     announce then refuses */
+  /* re-sequence the slot through its submitter's result range: the stale
+     handle's announce then refuses */
   assert(mizu_pool_step(wk, 1000) == MIZU_STEP_TASK);
   void *obj = NULL;
   assert(mizu_pool_collect(ctrl, &t, &obj, 1000) == MIZU_OK);
   mizu_bytes_free(obj);
   assert(mizu_pool_task_notify(ctrl, &t, 1, 1) == MIZU_ERR);
   mizu_task w;
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < SLOTS_PER_SUB; i++) {
     assert(mizu_pool_submit(ctrl, &b, &w, 1000) == MIZU_OK);
     assert(mizu_pool_step(wk, 1000) == MIZU_STEP_TASK);
     assert(mizu_pool_collect(ctrl, &w, &obj, 1000) == MIZU_OK);
@@ -622,20 +627,6 @@ static void test_pool_owner_death_watch(void) {
 #endif
 
 #ifdef __linux__
-/* RLIMIT_NOFILE caps the fd VALUE, not the count of open fds (mirrors
-   the channel tier's helper): exactly k coexisting new fds is the soft
-   limit one past the k-th free value. */
-static rlim_t rlim_for_free(int k) {
-  int free_n = 0;
-  for (int i = 0; i < 65536; i++) {
-    if (fcntl(i, F_GETFD) != -1) continue;
-    if (k == 0) return (rlim_t) i;
-    if (free_n + 1 == k) return (rlim_t) i + 1;
-    free_n++;
-  }
-  return (rlim_t) -1;
-}
-
 /* The owner death watch failing to start rolls the notify watch back:
    fd exhaustion fails the pidfd open after the endpoint and its watch
    succeeded; the verb reports the failure and the handle recovers. */

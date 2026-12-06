@@ -41,12 +41,12 @@ uint64_t mizu_morsel_layout(mizu_morsel_hdr *h, uint64_t n,
                            uint32_t x_type, uint64_t x_len,
                            uint32_t out_type, uint64_t out_m,
                            uint32_t claim_n) {
-  if (n < 1 || n > ((uint64_t) 1 << 48)) return 0;
+  if (n < 1 || n > MIZU_MORSEL_N_MAX) return 0;
   if (morsel_size < 1 || morsel_size > n) return 0;
   /* every geometry input is bounded so no section offset can wrap; the
      region cap below is 2^46, so the descriptor caps there too */
-  if (desc_len < 1 || desc_len > ((uint64_t) 1 << 46)) return 0;
-  if (claim_n < 1 || claim_n > (1u << 16)) return 0;
+  if (desc_len < 1 || desc_len > MIZU_MORSEL_REGION_MAX) return 0;
+  if (claim_n < 1 || claim_n > MIZU_MORSEL_CLAIM_MAX) return 0;
   memset(h, 0, sizeof *h);
   h->magic = MIZU_MORSEL_MAGIC;
   h->version = MIZU_ABI_VERSION;
@@ -75,18 +75,18 @@ uint64_t mizu_morsel_layout(mizu_morsel_hdr *h, uint64_t n,
   /* the out-area guard subtracts off from the 2^46 cap: reject past it
      first — a huge x section puts off over the cap while every input
      stays in range, and the subtraction would underflow */
-  if (off > ((uint64_t) 1 << 46)) return 0;
+  if (off > MIZU_MORSEL_REGION_MAX) return 0;
   if (out_type != 0) {
     size_t elt = mizu_type_elt_size((int) out_type);
-    if (elt == 0 || out_m < 1 || out_m > ((uint64_t) 1 << 32)) return 0;
-    if (n > (((uint64_t) 1 << 46) - off) / (out_m * elt)) return 0;
+    if (elt == 0 || out_m < 1 || out_m > MIZU_MORSEL_OUT_M_MAX) return 0;
+    if (n > (MIZU_MORSEL_REGION_MAX - off) / (out_m * elt)) return 0;
     h->out_type = out_type;
     h->out_elt = (uint32_t) elt;
     h->out_m = out_m;
     h->out_off = off;
     off += n * out_m * elt;
   }
-  if (off > ((uint64_t) 1 << 46)) return 0;
+  if (off > MIZU_MORSEL_REGION_MAX) return 0;
   return off;
 }
 
@@ -94,7 +94,7 @@ const char *mizu_morsel_hdr_check(const void *base, size_t size,
                                  mizu_morsel_hdr *out) {
   if (size < sizeof(mizu_morsel_hdr))
     return "region is smaller than a map header";
-  if (size > ((uint64_t) 1 << 46))
+  if (size > MIZU_MORSEL_REGION_MAX)
     return "map region exceeds the 2^46-byte layout bound";
   mizu_morsel_hdr h;
   memcpy(&h, base, sizeof h);
@@ -107,7 +107,7 @@ const char *mizu_morsel_hdr_check(const void *base, size_t size,
      rejected rather than ignored, so a later flag can gate on it */
   if (h.flags != 0)
     return "unknown map header flags: the peer uses a newer format";
-  if (h.n == 0 || h.n > ((uint64_t) 1 << 48))
+  if (h.n == 0 || h.n > MIZU_MORSEL_N_MAX)
     return "element count out of range";
   uint64_t end = MIZU_ALIGN64(sizeof(mizu_morsel_hdr) + h.desc_len);
   if (h.desc_off != sizeof(mizu_morsel_hdr) || h.desc_len == 0 ||
@@ -129,7 +129,7 @@ const char *mizu_morsel_hdr_check(const void *base, size_t size,
   } else if (h.x_kind != MIZU_MORSEL_X_DESC) {
     return "unknown x section kind";
   }
-  if (h.claim_n == 0 || h.claim_n > (1u << 16) ||
+  if (h.claim_n == 0 || h.claim_n > MIZU_MORSEL_CLAIM_MAX ||
       h.state_off != end || (h.state_off & 63) != 0 ||
       h.state_off > size ||
       MIZU_MORSEL_CLAIM_OFF + (uint64_t) h.claim_n * sizeof(uint32_t) > size - h.state_off)
@@ -139,7 +139,7 @@ const char *mizu_morsel_hdr_check(const void *base, size_t size,
   if (h.out_type != 0) {
     size_t elt = mizu_type_elt_size((int) h.out_type);
     if (elt == 0 || h.out_elt != elt || h.out_m == 0 ||
-        h.out_m > ((uint64_t) 1 << 32) || h.out_off != end ||
+        h.out_m > MIZU_MORSEL_OUT_M_MAX || h.out_off != end ||
         h.out_off > size ||
         h.n > (size - h.out_off) / (h.out_m * elt))
       return "output area lies outside the region";

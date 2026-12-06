@@ -67,6 +67,13 @@ static pid_t spawn_lingering(int *wr_fd) {
   *wr_fd = pipefd[1];
   return pid;
 }
+
+static void reap_lingering(pid_t pid, int wr_fd) {
+  assert(kill(pid, SIGKILL) == 0);
+  int st;
+  assert(waitpid(pid, &st, 0) == pid);
+  assert(close(wr_fd) == 0);
+}
 #endif
 
 #ifndef _WIN32
@@ -368,16 +375,16 @@ int main(void) {
   }
 #endif
 
-  /* preamble write + validate, incl. a corrupt-magic rejection (the
-     region must hold the fixed layout plus both rings: 512 + 2*8*64) */
-  mizu_shm *ctl = NULL;
-  assert(mizu_shm_create(&ctl, 4096) == MIZU_OK);
+  /* preamble write + validate, incl. a corrupt-magic rejection */
   mizu_preamble p;
   memset(&p, 0, sizeof(p));
   p.magic = MIZU_MAGIC;
   p.version = MIZU_ABI_VERSION;
   p.cap = 8;
   p.slot = 64;
+  mizu_shm *ctl = NULL;
+  size_t ctl_size = MIZU_FIXED_LAYOUT_SIZE + 2 * (size_t) p.cap * p.slot;
+  assert(mizu_shm_create(&ctl, ctl_size) == MIZU_OK);
   mizu_preamble_write(mizu_shm_addr(ctl), &p);
   mizu_preamble out;
   assert(mizu_preamble_validate(mizu_shm_addr(ctl), mizu_shm_size(ctl),
@@ -527,13 +534,6 @@ int main(void) {
   }
 #endif
 
-  /* rng jump: changes the state */
-  int seed[6] = { 1, 2, 3, 4, 5, 6 };
-  int copy[6];
-  memcpy(copy, seed, sizeof(seed));
-  mizu_rng_jump(seed);
-  assert(memcmp(copy, seed, sizeof(seed)) != 0);
-
   /* err_describe: a summary per category, a hint only where one helps */
   {
     const char *summary, *hint;
@@ -570,11 +570,17 @@ int main(void) {
      headroom (never below the base, never past the cap); a wait past the
      cap halves toward the floor */
   {
-    assert(mizu_spin_learn(20000.0, 16000, 16000) == 38000);
-    assert(mizu_spin_learn(1.0, 16000, 16000) == 16000);
-    assert(mizu_spin_learn(64000.0, 16000, 16000) == 64000);
-    assert(mizu_spin_learn(1e9, 64000, 16000) == 32000);
-    assert(mizu_spin_learn(1e9, 1600, 16000) == 1000);
+    assert(mizu_spin_learn(20000.0, MIZU_SPIN_BUDGET_NS,
+                           MIZU_SPIN_BUDGET_NS) ==
+           3 * 20000 / 2 + MIZU_SPIN_HEADROOM_NS);
+    assert(mizu_spin_learn(1.0, MIZU_SPIN_BUDGET_NS,
+                           MIZU_SPIN_BUDGET_NS) == MIZU_SPIN_BUDGET_NS);
+    assert(mizu_spin_learn(MIZU_SPIN_CAP_NS, MIZU_SPIN_BUDGET_NS,
+                           MIZU_SPIN_BUDGET_NS) == MIZU_SPIN_CAP_NS);
+    assert(mizu_spin_learn(1e9, MIZU_SPIN_CAP_NS, MIZU_SPIN_BUDGET_NS) ==
+           MIZU_SPIN_CAP_NS / 2);
+    assert(mizu_spin_learn(1e9, 3 * MIZU_SPIN_FLOOR_NS / 2,
+                           MIZU_SPIN_BUDGET_NS) == MIZU_SPIN_FLOOR_NS);
   }
 
   /* the preamble validator's reject matrix */
@@ -649,10 +655,7 @@ int main(void) {
     mizu_death_listener_teardown();
     mizu_death_watch *w2 = mizu_death_watch_start((long) pid, &dl_flag, NULL);
     assert(w2 != NULL);
-    kill(pid, SIGKILL);
-    int wst;
-    assert(waitpid(pid, &wst, 0) == pid);
-    close(wr);
+    reap_lingering(pid, wr);
     for (int i = 0; i < 5000 && !dl_flag; i++) {
       struct timespec ts = {0, 1000000};
       nanosleep(&ts, NULL);
@@ -695,10 +698,8 @@ int main(void) {
     assert(nw != NULL);
 
     /* fire A: the listener blocks in its callback, off the reap */
-    kill(watched, SIGKILL);
+    reap_lingering(watched, wr_a);
     int wst;
-    assert(waitpid(watched, &wst, 0) == watched);
-    close(wr_a);
     for (int i = 0; i < 5000 &&
          !atomic_load_explicit(&dl_cb_entered, memory_order_acquire); i++) {
       struct timespec ts = {0, 1000000};
@@ -743,9 +744,7 @@ int main(void) {
     atomic_store_explicit(&dl_cb_release, 1, memory_order_release);
     mizu_death_watch_stop(wa);   /* waits out the in-flight callback */
     assert(flag_b == 0);              /* a stopped watch never fires */
-    kill(watched2, SIGKILL);
-    assert(waitpid(watched2, &wst, 0) == watched2);
-    close(wr_b);
+    reap_lingering(watched2, wr_b);
     mizu_notify_ep_close(nep, 1);
     mizu_death_listener_teardown();
     dl_cb_entered = 0;
@@ -779,6 +778,11 @@ int main(void) {
     assert(a.pl_rc == MIZU_ERR);
     assert(strstr(a.pl_msg, "cannot resolve liveness lock directory") !=
            NULL);
+    char resolved[MIZU_PATH_BUF];
+    assert(mizu_posix_temp_dir(resolved, sizeof(resolved)) == -1);
+    assert(setenv("TMPDIR", "/tmp/mizu_temp_owner///", 1) == 0);
+    assert(mizu_posix_temp_dir(resolved, sizeof(resolved)) == 0);
+    assert(strcmp(resolved, "/tmp/mizu_temp_owner///") == 0);
 #endif
 
     memset(&a, 0, sizeof(a));
@@ -787,6 +791,11 @@ int main(void) {
     assert(pthread_join(th, NULL) == 0);
     assert(a.dir != NULL);
     assert(a.sh_rc == MIZU_OK);
+#ifndef __linux__
+    char fallback[2000];
+    assert(mizu_posix_temp_dir(fallback, sizeof(fallback)) == 0);
+    assert(fallback[0] != '\0');
+#endif
 
     if (tmp0 != NULL)
       setenv("TMPDIR", saved_tmp, 1);

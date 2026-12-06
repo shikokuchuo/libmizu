@@ -24,11 +24,12 @@ static void flags_word(unsigned char *base, uint32_t flags) {
   put32(base, MIZU_HDR_FLAGS_OFF, flags);
 }
 
+enum { FIX_SIZE = 576, FIX_TABLE = 448, FIX_BITMAP = 512 };
+
 /* A two-entry MIZL region: REAL(3) leaf at 128, STR(2) block at 192, an
-   optional validity table at 448 and bitmap at 512. Region is 576
-   bytes. */
+   optional validity table and bitmap at the fixture offsets. */
 static void write_mizl(unsigned char *base) {
-  memset(base, 0, 576);
+  memset(base, 0, FIX_SIZE);
   put32(base, 0, MIZU_MAGIC_LIST);
   put32(base, MIZU_MIZL_COUNT_OFF, 2);
   put64(base, MIZU_MIZL_ATTRS_OFF, 384);
@@ -121,7 +122,7 @@ static void mizs_tests(void) {
 }
 
 static void mizl_tests(void) {
-  unsigned char r[576];
+  unsigned char r[FIX_SIZE];
   write_mizl(r);
   int64_t n = 0, aoff = 0, asz = 0, valid[2] = { 1, 1 };
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) == 0);
@@ -191,60 +192,60 @@ static void mizl_tests(void) {
   assert(mizu_mizl_elem(r, sizeof r, 1, &e) == 0 && e.valid[1] == MIZU_VALID_NA_FREE);
 
   /* a present table at 448: REAL leaf bitmap at 512, STR leaf {0, 0} */
-  mizu_mizh_validity_set(r, 448, 1);
-  put64(r, 448, 512);
-  put64(r, 456, 1);
-  put64(r, 464, 0);
-  put64(r, 472, 0);
+  mizu_mizh_validity_set(r, FIX_TABLE, 1);
+  put64(r, FIX_TABLE, FIX_BITMAP);
+  put64(r, FIX_TABLE + 8, 1);
+  put64(r, FIX_TABLE + 16, 0);
+  put64(r, FIX_TABLE + 24, 0);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) == 0 &&
-         valid[0] == 448 && valid[1] == 1);
+         valid[0] == FIX_TABLE && valid[1] == 1);
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) == 0 &&
-         e.valid[0] == 512 && e.valid[1] == 1);
+         e.valid[0] == FIX_BITMAP && e.valid[1] == 1);
   assert(mizu_mizl_elem(r, sizeof r, 1, &e) == 0 &&
          e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_ABSENT);
 
   /* a header total above the directory entry count is accepted... */
-  mizu_mizh_validity_set(r, 448, 3);            /* 3 > n = 2, <= sum 3 */
+  mizu_mizh_validity_set(r, FIX_TABLE, 3);            /* 3 > n = 2, <= sum 3 */
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) == 0);
   /* ...but not past the leaf-length sum */
-  mizu_mizh_validity_set(r, 448, 4);
+  mizu_mizh_validity_set(r, FIX_TABLE, 4);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
-  mizu_mizh_validity_set(r, 447, 1);            /* misaligned table */
+  mizu_mizh_validity_set(r, FIX_TABLE - 1, 1);  /* misaligned table */
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
-  mizu_mizh_validity_set(r, 448, 1);
+  mizu_mizh_validity_set(r, FIX_TABLE, 1);
 
   /* a leaf entry: bitmap out of region, misaligned, count past length */
-  put64(r, 448, 65536);
+  put64(r, FIX_TABLE, 65536);
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) != 0);
-  put64(r, 448, 576);                           /* aligned but no room */
+  put64(r, FIX_TABLE, FIX_SIZE);                      /* aligned but no room */
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) != 0);
-  put64(r, 448, 513);                           /* misaligned */
+  put64(r, FIX_TABLE, FIX_BITMAP + 1);                /* misaligned */
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) != 0);
-  put64(r, 448, 512);
-  put64(r, 456, 4);                             /* count past length 3 */
+  put64(r, FIX_TABLE, FIX_BITMAP);
+  put64(r, FIX_TABLE + 8, 4);                             /* count past length 3 */
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) != 0);
 
   /* a remote leaf's table row is a {0,0} / {0,-1} claim alone — a bitmap
      offset is region-local and rejects at elem time */
   put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF, MIZU_MIZL_TAG_REMOTE);
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) != 0);   /* row {512, 4} */
-  put64(r, 448, 0);
-  put64(r, 456, -1);
+  put64(r, FIX_TABLE, 0);
+  put64(r, FIX_TABLE + 8, -1);
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) == 0 &&
          e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_NA_FREE);
-  put64(r, 456, 0);
+  put64(r, FIX_TABLE + 8, 0);
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) == 0 &&
          e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_ABSENT);
 
   /* an all-remote tree: a remote column contributes no bitmap and no
      count to the header validity, so tallying one checks as corrupt */
   put32(r, MIZU_MIZL_ENTRY_OFF(1) + MIZU_MIZL_SEXPTYPE_OFF, MIZU_MIZL_TAG_REMOTE);
-  mizu_mizh_validity_set(r, 448, 0);
+  mizu_mizh_validity_set(r, FIX_TABLE, 0);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) == 0 &&
-         valid[0] == 448 && valid[1] == 0);
+         valid[0] == FIX_TABLE && valid[1] == 0);
   assert(mizu_mizl_elem(r, sizeof r, 1, &e) == 0 &&
          e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_ABSENT);
-  mizu_mizh_validity_set(r, 448, 1);            /* remote nulls tallied */
+  mizu_mizh_validity_set(r, FIX_TABLE, 1);            /* remote nulls tallied */
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
 }
 

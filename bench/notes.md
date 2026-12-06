@@ -366,3 +366,45 @@ No best-known update.
 Status: core unit + ext + integration + release + amalgamation gates green;
 the small row writes 397 bytes and the medium row 16021 bytes per iteration.
 Windows was not run locally.
+
+## 2026-12-06 — Phase 5 typed domains and mechanical cleanup (bcf9361 + working tree)
+
+A/B isolation, log only: `bcf9361` against the final Phase 5 working tree.
+Apple M4 Pro, Apple clang 21, `-O2` without LTO, freshly built identical release
+arms with no debug or test hooks. Thirty alternating AB/BA pairs per row, two
+warmups per arm, using the existing single-measurement Arrow conversion benches.
+These quiet-host confirmation rows supersede preliminary samples collected
+while the final test suites were running. No best-known update.
+
+| row | baseline median | candidate median | paired difference median (IQR) | paired ratio median |
+|---|---:|---:|---:|---:|
+| `arrow_int64_copy` (ms) | 3.3990 | 3.4005 | +0.0110 (0.1423) | 1.003 |
+| `arrow_timestamp_copy` (ms) | 2.4165 | 2.3465 | -0.0860 (0.0818) | 0.965 |
+
+The int64 row is neutral, with 16 slower and 14 faster candidate pairs. The
+timestamp row is faster in 26/30 pairs. No repeatable slowdown remains.
+
+Status: unit + ext + integration + tools + release + export + corpus +
+amalgamation gates and fixed-seed fuzz bursts green. Windows was not run locally.
+
+## 2026-12-06 — Split verbatim Arrow copies (c380e43 + working tree)
+
+A/B isolation, log only: `c380e43` against the split verbatim-copy arm.
+Apple M4 Pro, Apple clang 21, `-O2` without LTO, freshly built identical release
+arms with no debug or test hooks. Thirty alternating AB/BA pairs per row, three
+warmups per arm. Each measurement is four whole-frame writes of 8,388,608 rows;
+the dense-null confirmation uses eight. No best-known update.
+
+| row | baseline median | candidate median | paired difference median (IQR) | paired ratio median |
+|---|---:|---:|---:|---:|
+| `arrow_u64_verbatim_null50` (ms) | 2.1627 | 2.1444 | -0.0367 (0.0803) | 0.983 |
+| `arrow_u64_verbatim_null50` confirmation (ms) | 2.1229 | 2.1093 | -0.0111 (0.0617) | 0.995 |
+| `arrow_tsn_verbatim_null01` (ms) | 1.5547 | 1.5486 | +0.0034 (0.0390) | 1.002 |
+| `arrow_u64_verbatim_valid` (ms) | 1.0144 | 1.0145 | -0.0027 (0.0329) | 0.997 |
+
+The dense-null rows favor the candidate in 20/30 and 19/30 pairs; the sparse-
+and null-free rows are neutral. Sentinel values and warning counts are
+unchanged.
+
+Status: unit + ext + integration + release + amalgamation gates green;
+clang-tidy has no new findings. Windows was not run locally.

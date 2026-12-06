@@ -28,7 +28,30 @@
 #define PATH_MAX 1024
 #endif
 
+struct scratch_tmpdir {
+  char value[PATH_MAX];
+  int present;
+};
+
+static void scratch_tmpdir_enter(struct scratch_tmpdir *saved) {
+  const char *current = getenv("TMPDIR");
+  saved->present = current != NULL;
+  if (current != NULL) {
+    int n = snprintf(saved->value, sizeof(saved->value), "%s", current);
+    assert(n >= 0 && (size_t) n < sizeof(saved->value));
+  }
+}
+
+static void scratch_tmpdir_leave(const struct scratch_tmpdir *saved) {
+  if (saved->present)
+    assert(setenv("TMPDIR", saved->value, 1) == 0);
+  else
+    assert(unsetenv("TMPDIR") == 0);
+}
+
 static void test_orphan_region(void) {
+  struct scratch_tmpdir saved;
+  scratch_tmpdir_enter(&saved);
   /* Scratch registry dir: the macOS log resolves $TMPDIR per call. */
   char scratch[PATH_MAX];
   int sn = snprintf(scratch, sizeof(scratch), "/tmp/mizu_test_reap_%ld",
@@ -94,6 +117,7 @@ static void test_orphan_region(void) {
 #endif
 
   assert(rmdir(scratch) == 0);
+  scratch_tmpdir_leave(&saved);
   puts("ok orphan_region");
 }
 
@@ -360,6 +384,79 @@ static void test_reap_skips_lock_files(void) {
 }
 #endif
 
+static void test_reap_skips_malformed_names(void) {
+  pid_t pid = fork();
+  assert(pid >= 0);
+  if (pid == 0) _exit(0);
+  int st;
+  assert(waitpid(pid, &st, 0) == pid);
+
+  char paths[6][PATH_MAX];
+  size_t count = 0;
+#ifdef __linux__
+  const char *forms[] = { "mizu_%lx_A", "mizu_%lx_9_extra", "mizu_%lx_",
+                          "mizu_%lx__9", "mizu_%lx_g" };
+  for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) {
+    char name[80];
+    int nn = snprintf(name, sizeof(name), forms[i], (unsigned long) pid);
+    assert(nn > 0 && (size_t) nn < sizeof(name));
+    int pn = snprintf(paths[count], sizeof(paths[count]), "/dev/shm/%s", name);
+    assert(pn > 0 && (size_t) pn < sizeof(paths[count]));
+    count++;
+  }
+#else
+  char scratch[PATH_MAX];
+  int sn = snprintf(scratch, sizeof(scratch), "/tmp/mizu_test_bad_reap_%ld",
+                    (long) getpid());
+  assert(sn > 0 && (size_t) sn < sizeof(scratch));
+  assert(mkdir(scratch, 0700) == 0);
+  assert(setenv("TMPDIR", scratch, 1) == 0);
+  char regdir[PATH_MAX];
+  int rn = snprintf(regdir, sizeof(regdir), "%s/mizu", scratch);
+  assert(rn > 0 && (size_t) rn < sizeof(regdir));
+  assert(mkdir(regdir, 0700) == 0);
+  const char *forms[] = { "mizu_A%lx", "mizu_%lx_1", "mizu_",
+                          "mizu_0x%lx", "mizu_%lx_" };
+  for (size_t i = 0; i < sizeof forms / sizeof *forms; i++) {
+    char name[80];
+    int nn = snprintf(name, sizeof(name), forms[i], (unsigned long) pid);
+    assert(nn > 0 && (size_t) nn < sizeof(name));
+    int pn = snprintf(paths[count], sizeof(paths[count]), "%s/%s", regdir, name);
+    assert(pn > 0 && (size_t) pn < sizeof(paths[count]));
+    count++;
+  }
+#endif
+  for (size_t i = 0; i < count; i++) {
+    FILE *f = fopen(paths[i], "we");
+    assert(f != NULL && fclose(f) == 0);
+  }
+
+#ifdef __linux__
+  char good[PATH_MAX];
+  int gn = snprintf(good, sizeof(good), "/dev/shm/mizu_%lx_9",
+                    (unsigned long) pid);
+  assert(gn > 0 && (size_t) gn < sizeof(good));
+  FILE *f = fopen(good, "we");
+  assert(f != NULL && fclose(f) == 0);
+#endif
+
+  int n = 0;
+  char **reaped = mizu_shm_reap(&n);
+  for (int i = 0; i < n; i++) free(reaped[i]);
+  free(reaped);
+  for (size_t i = 0; i < count; i++) {
+    assert(access(paths[i], F_OK) == 0);
+    assert(remove(paths[i]) == 0);
+  }
+#ifdef __linux__
+  assert(access(good, F_OK) != 0);
+#else
+  assert(rmdir(regdir) == 0);
+  assert(rmdir(scratch) == 0);
+#endif
+  puts("ok reap_skips_malformed_names");
+}
+
 // Owner death: the orphan teardown ---------------------------------------------
 
 /* The pool-owning child (a plain fork, like the orphan-region child's):
@@ -370,6 +467,8 @@ static void test_reap_skips_lock_files(void) {
    acquires, the shutdown broadcasts, the liveness files are removed,
    and the dead creator's regions are reaped. */
 static void test_owner_death(void) {
+  struct scratch_tmpdir saved;
+  scratch_tmpdir_enter(&saved);
   char scratch[PATH_MAX];
   int sn = snprintf(scratch, sizeof(scratch), "/tmp/mizu_test_owner_%ld",
                     (long) getpid());
@@ -455,6 +554,7 @@ static void test_owner_death(void) {
   /* teardown stops the armed watch */
   mizu_pool_destroy(sub);
   assert(rmdir(scratch) == 0);
+  scratch_tmpdir_leave(&saved);
   puts("ok owner_death");
 }
 
@@ -462,11 +562,11 @@ int main(int argc, char **argv) {
   if ((argc == 4 || argc == 5) && strcmp(argv[1], "child") == 0)
     reap_race_child(argv[2], atoi(argv[3]),
                     argc == 5 ? atoi(argv[4]) : -1); /* _exit()s */
-  test_reap_probe_cb_race(argv[0]);   /* before the orphan test clutters
-                                         and deletes its scratch TMPDIR */
+  test_reap_probe_cb_race(argv[0]);
   test_reap_offthread_notify(argv[0]);
   test_orphan_region();
   test_owner_death();
+  test_reap_skips_malformed_names();
 #ifdef __linux__
   test_reap_skips_lock_files();
 #endif

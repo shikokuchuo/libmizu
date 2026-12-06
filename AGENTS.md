@@ -6,8 +6,8 @@ First-class bindings live in sibling repos: `mizu` (R)
 and `pymizu` (Python); they vendor/compile these sources into their own
 packages. The channel
 and pool transports plus the built-in bytes binding are complete and
-tested. License: MIT (`LICENSE.note` holds the third-party attributions:
-RngStreams, doxygen-awesome-css).
+tested. License: MIT (`LICENSE.note` holds the third-party attribution for
+doxygen-awesome-css).
 
 ## Requirements
 
@@ -43,7 +43,7 @@ RngStreams, doxygen-awesome-css).
   `err_tls.c` — the thread-local error slot for handle-free entry points
   and the per-thread shadow of every handle record (the handle error
   getters read the calling thread's own last record first);
-  `shm.c` + `err_tls.c` + `mizu_attr.h` vendor as a region-layer unit;
+  `shm.c` + `err_tls.c` + `mizu_attr.h` vendor as a region-layer unit, kept link-self-contained by `tests/unit/test_region_layer.c`;
   `mizu_attr.h` owns the shared cold annotation),
   parker (`parker.c`), liveness lock (`liveness.c`), spill/ledger/zc
   machinery (`spill.c`), channel transport (`channel.c` — separate TX/RX
@@ -99,8 +99,6 @@ RngStreams, doxygen-awesome-css).
   overrides invalidating the sizes they affect). Also: `ext.c`
   (exported half of `mizu_ext.h`; excluded from the amalgamation, which
   already carries the inlines), `err.c` (handle-bound error recorders),
-  `rng_jump.c` (L'Ecuyer MRG32k3a stream jumping, the mizu_map seed
-  kernel),
   `tune.c` (`mizu_tune` — glibc malloc thresholds, called by the binding
   at load; GLIBC_TUNABLES wins).
   Platform waiters: `wait_linux.c` (futex), `wait_macos.c` (`__ulock`),

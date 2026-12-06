@@ -2275,13 +2275,14 @@ static void test_dict_masked_differential(void) {
   assert(strstr(mizu_last_error_message(), "outside the levels") != NULL);
 
   /* past one range-check chunk: the same pair in a later chunk */
-  enum { L = 9000 };
+  enum { L = 2 * MIZU_ARROW_RANGE_CHUNK + 808,
+         LATER = 2 * MIZU_ARROW_RANGE_CHUNK + 308 };
   static int16_t big[L];
   static uint8_t bvalid[(L + 7) / 8];
   memset(big, 0, sizeof big);
   memset(bvalid, 0xFF, sizeof bvalid);
-  test_set_bit(bvalid, 8500, 0);
-  big[8500] = 3;
+  test_set_bit(bvalid, LATER, 0);
+  big[LATER] = 3;
   const void *bigcb[2] = { bvalid, big };
   mk_schema(&cd, "s", "d", NULL, 0, &lv, 0);
   mk_array(&ai, L, 1, 0, 2, bigcb, NULL, &dict);
@@ -2289,7 +2290,7 @@ static void test_dict_masked_differential(void) {
   batch.n_children = 1;
   assert(mizu_arrow_open(&a, &root, badbatch, 1, 0) == MIZU_OK);
   mizu_arrow_close(a);
-  big[8499] = -1;
+  big[LATER - 1] = -1;
   assert(mizu_arrow_open(&a, &root, badbatch, 1, 0) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "outside the levels") != NULL);
 }
@@ -3299,6 +3300,8 @@ static void test_col_concat(void) {
 
 // The inline small-table form (mizu_arrow_write_ix) -----------------------------
 
+enum { IX_FRAME_PREFIX_SIZE = 12, IX_FRAME_A_ROOT_DICT_SIZE = 91 };
+
 static void check_ix_frame_capacity(const mizu_arrow *a, size_t n,
                                     const uint8_t *expected) {
   assert(n > 0 && n < SIZE_MAX);
@@ -3363,8 +3366,8 @@ static void test_write_ix(void) {
   blob_check(buf, n);
   check_ix_frame_capacity(a, n, exp);
   /* the per-column writer: the slices match the frame stream (the root
-     dict's 91 bytes follow them) */
-  size_t off = 2 + 1 + 9;   /* header, attr, list begin */
+     dict follows them) */
+  size_t off = IX_FRAME_PREFIX_SIZE;
   for (int64_t i = 0; i < 2; i++) {
     size_t cn = mizu_arrow_write_ix_col(a, i, NULL, 0, &warn);
     assert(cn != 0);
@@ -3376,7 +3379,7 @@ static void test_write_ix(void) {
     free(cbuf);
     off += cn;
   }
-  assert(off == n - 91);
+  assert(off == n - IX_FRAME_A_ROOT_DICT_SIZE);
   assert(mizu_arrow_write_ix_col(a, 2, NULL, 0, &warn) == 0);
   uint8_t untouched = 0xA5;
   assert(mizu_arrow_write_ix_col(a, 2, &untouched, 0, &warn) == 0);
@@ -3408,7 +3411,7 @@ static void test_write_ix_root_blob(void) {
   bn += mizu_ix_put_key(blob + bn, "class", 5);
   bn += mizu_ix_put_str(blob + bn, "tbl", 3);
 
-  const size_t prefix = auto_n - 91;
+  const size_t prefix = auto_n - IX_FRAME_A_ROOT_DICT_SIZE;
   mizu_arrow_root_blob(a, blob, bn);
   const size_t custom_n = mizu_arrow_write_ix(a, NULL, 0, &warn);
   assert(custom_n == prefix + bn - 2);
@@ -3514,7 +3517,7 @@ static void test_write_ix_kinds(void) {
   blob_check(buf, n);
   check_ix_frame_capacity(a, n, buf);
 
-  size_t off = 2 + 1 + 9;
+  size_t off = IX_FRAME_PREFIX_SIZE;
   size_t csz[7];
   for (int64_t i = 0; i < 7; i++) {
     csz[i] = mizu_arrow_write_ix_col(a, i, NULL, 0, &warn);
@@ -3524,7 +3527,7 @@ static void test_write_ix_kinds(void) {
   }
   assert(off < n);
   /* d: attr + intv {1, 2} + the bare factor dict (no stream header) */
-  const uint8_t *s = buf + 2 + 1 + 9;
+  const uint8_t *s = buf + IX_FRAME_PREFIX_SIZE;
   assert(s[0] == MIZU_IX_TAG_ATTR && s[1] == MIZU_IX_TAG_INTV);
   int32_t code[2];
   memcpy(code, s + 10, 8);
@@ -3695,7 +3698,7 @@ static void test_write_ix_reuse_wide(void) {
   assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_OK);
   mizu_arrow_warn warn = { 0, 0, 0 };
   const size_t n = mizu_arrow_write_ix(a, NULL, 0, &warn);
-  assert(n > 12 && n < SIZE_MAX);
+  assert(n > IX_FRAME_PREFIX_SIZE && n < SIZE_MAX);
   uint8_t *expected = malloc(n);
   uint8_t *got = malloc(n);
   assert(expected != NULL && got != NULL);

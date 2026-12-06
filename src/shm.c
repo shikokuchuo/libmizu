@@ -18,6 +18,28 @@ static unsigned int mizu_counter_seed(uint64_t x) {
   return (unsigned int) x;
 }
 
+/* A wire-carried region name must be exactly the prefix plus
+   "<hex>_<hex>": it is length-bounded only before concatenation into
+   "/dev/shm%s" or handoff to the OS open, so a "/../" name would open
+   an arbitrary same-user file. One hex run, one underscore, one hex
+   run, NUL — nothing else. */
+int mizu_name_valid(const char *name) {
+  if (name == NULL) return 0;
+  const char *p = MIZU_PREFIX_LITERAL;
+  for (const char *q = p; *q != '\0'; q++)
+    if (name[q - p] != *q) return 0;
+  const char *q = name + strlen(p);
+  if (*q == '\0') return 0;
+  for (; *q != '\0'; q++)
+    if (!((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f'))) break;
+  if (*q != '_' || q == name + strlen(p)) return 0;
+  q++;
+  if (*q == '\0') return 0;
+  for (; *q != '\0'; q++)
+    if (!((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f'))) return 0;
+  return 1;
+}
+
 // Platform-specific SHM implementations --------------------------------------
 
 #ifdef _WIN32
@@ -64,7 +86,7 @@ static size_t mizu_region_name(char *name, size_t size, unsigned int pid) {
   return (n > 0 && (size_t) n < size) ? (size_t) n : 0;
 }
 
-int mizu_shm_create_stack(mizu_shm *shm, size_t size) {
+mizu_errcat mizu_shm_create_stack(mizu_shm *shm, size_t size) {
 
   shm->addr = NULL;
   shm->size = 0;
@@ -105,7 +127,7 @@ int mizu_shm_open_stack(mizu_shm *shm, const char *name) {
   shm->collapsed = 0;
   shm->handle = NULL;
   if (mizu_shm_set_name(shm, name) != 0) return -1;
-  shm->pid = 0;                      /* consumer: never the creator */
+  shm->pid = MIZU_SHM_PID_CONSUMER;   /* consumer: never the creator */
 
   HANDLE h = OpenFileMappingA(FILE_MAP_READ, FALSE, name);
   if (h == NULL) return -1;
@@ -166,6 +188,25 @@ char **mizu_shm_reap(int *n) {
 #ifndef PATH_MAX
 #define PATH_MAX 1024
 #endif
+
+static inline int mizu_shm_is_creator(const mizu_shm *shm) {
+  return shm->pid != MIZU_SHM_PID_CONSUMER &&
+         shm->pid == (unsigned int) getpid();
+}
+
+int mizu_posix_temp_dir(char *buf, size_t size) {
+  const char *tmp = getenv("TMPDIR");
+  if (tmp != NULL && tmp[0] != '\0') {
+    int n = snprintf(buf, size, "%s", tmp);
+    return (n > 0 && (size_t) n < size) ? 0 : -1;
+  }
+#ifdef __APPLE__
+  size_t len = confstr(_CS_DARWIN_USER_TEMP_DIR, buf, size);
+  if (len > 0 && len <= size) return 0;
+#endif
+  int n = snprintf(buf, size, "%s", "/tmp");
+  return (n > 0 && (size_t) n < size) ? 0 : -1;
+}
 
 #define MIZU_HINT_NOSPACE \
   "Shared memory is provisioned at the OS or container level; in containers, " \
@@ -241,17 +282,7 @@ MIZU_STATIC_ASSERT(MIZU_NAME_MAX <= PSHMNAMLEN + 1,
    leaves no empty dir behind. $TMPDIR first; -1 if unresolvable. */
 static int mizu_log_dir(char *out, size_t size) {
   char base[PATH_MAX];
-  const char *tmp = getenv("TMPDIR");
-  if (tmp != NULL && tmp[0] != '\0') {
-    int bn = snprintf(base, sizeof(base), "%s", tmp);
-    if (bn <= 0 || (size_t) bn >= sizeof(base)) return -1;
-  } else {
-    size_t len = confstr(_CS_DARWIN_USER_TEMP_DIR, base, sizeof(base));
-    if (len == 0 || len > sizeof(base)) {
-      int bn = snprintf(base, sizeof(base), "%s", "/tmp");
-      if (bn <= 0 || (size_t) bn >= sizeof(base)) return -1;
-    }
-  }
+  if (mizu_posix_temp_dir(base, sizeof(base)) != 0) return -1;
 
   size_t bl = strlen(base);
   while (bl > 1 && base[bl - 1] == '/') base[--bl] = '\0';   /* avoid "//mizu" */
@@ -405,7 +436,6 @@ static int mizu_shm_os_unlink(const char *name) {
 
 #include <signal.h>
 #include <dirent.h>
-#include <ctype.h>
 
 static int mizu_pid_alive(pid_t pid) {
   if (pid <= 0) return 1;             /* never treat as reapable */
@@ -482,25 +512,16 @@ char **mizu_shm_reap(int *n) {
     const char *fname = ent->d_name;
     if (strncmp(fname, prefix, prefix_len) != 0) continue;
 
-    const char *pid_str = fname + prefix_len;
-    char *end;
-    long pid = strtol(pid_str, &end, 16);
-    if (end == pid_str || *end != '_') continue;    /* not <pid>_<counter> */
-    /* the region grammar is exactly "mizu_<pid>_<ctr>" — the liveness
-       lock files sharing this directory ("mizu_<pid>_<ctr>.live.host",
-       "...wk.0", "...owner", ...) are not regions and must never be
-       unlinked here */
-    char *end2;
-    if (isxdigit((unsigned char) end[1]))
-      (void) strtoul(end + 1, &end2, 16);
-    else
-      end2 = (char *) end + 1;
-    if (end2 == end + 1 || *end2 != '\0') continue;  /* a lock file */
-    if (mizu_pid_alive((pid_t) pid)) continue;
-
     char shm_name[MIZU_NAME_MAX];                    /* shm name = "/" + entry */
     int wn = snprintf(shm_name, sizeof(shm_name), "/%s", fname);
-    if (wn <= 0 || (size_t) wn >= sizeof(shm_name)) continue;
+    if (wn <= 0 || (size_t) wn >= sizeof(shm_name) ||
+        !mizu_name_valid(shm_name))
+      continue;                 /* also excludes every suffixed lock file */
+
+    const char *pid_str = fname + prefix_len;
+    long pid = strtol(pid_str, NULL, 16);
+    if (mizu_pid_alive((pid_t) pid)) continue;
+
     if (mizu_reap_unlink(shm_name, &list, &cap, &count) != 0) break;
   }
   closedir(dir);
@@ -515,10 +536,14 @@ char **mizu_shm_reap(int *n) {
     const char *fname = ent->d_name;
     if (strncmp(fname, prefix, prefix_len) != 0) continue;
 
+    char candidate[MIZU_NAME_MAX];
+    int cn = snprintf(candidate, sizeof(candidate), "/%s_0", fname);
+    if (cn <= 0 || (size_t) cn >= sizeof(candidate) ||
+        !mizu_name_valid(candidate))
+      continue;
+
     const char *pid_str = fname + prefix_len;
-    char *end;
-    long pid = strtol(pid_str, &end, 16);
-    if (end == pid_str || *end != '\0') continue;   /* log is "mizu_<pid>" */
+    long pid = strtol(pid_str, NULL, 16);
     if (mizu_pid_alive((pid_t) pid)) continue;
 
     char path[PATH_MAX];
@@ -615,7 +640,7 @@ void *mizu_mmap_aligned(int fd, size_t size, int prot, int flags) {
    by an orphan from a crashed process that reused this PID — surfaced as
    an error rather than worked around: mizu_shm_reap() reclaims such
    orphans. */
-int mizu_shm_create_stack(mizu_shm *shm, size_t size) {
+mizu_errcat mizu_shm_create_stack(mizu_shm *shm, size_t size) {
 
   shm->addr = NULL;
   shm->size = 0;
@@ -747,7 +772,7 @@ int mizu_shm_map_named(mizu_shm *shm, const char *name, int oflag, int prot,
   shm->size = 0;
   shm->collapsed = 0;
   if (mizu_shm_set_name(shm, name) != 0) return -1;
-  shm->pid = 0;                      /* consumer: never the creator */
+  shm->pid = MIZU_SHM_PID_CONSUMER;   /* consumer: never the creator */
 
   int fd = mizu_shm_os_open(name, oflag, 0);
   if (fd < 0) return -1;
@@ -794,7 +819,7 @@ void mizu_shm_close_stack(mizu_shm *shm, int unlink) {
 #ifdef __APPLE__
     /* Creator-only: opened regions carry pid 0 and were never logged
        here. */
-    if (shm->pid == (unsigned int) getpid()) mizu_log_release();
+    if (mizu_shm_is_creator(shm)) mizu_log_release();
 #endif
   }
   shm->addr = NULL;
@@ -831,11 +856,11 @@ MIZU_COLD void mizu_err_describe(mizu_errcat category, const char **summary,
 
 // Platform-independent heap-allocating variants ------------------------------
 
-int mizu_shm_create_heap(mizu_shm **out, size_t size) {
+mizu_errcat mizu_shm_create_heap(mizu_shm **out, size_t size) {
   *out = NULL;
   mizu_shm *shm = malloc(sizeof(mizu_shm));
   if (shm == NULL) return MIZU_ERRCAT_NOMEMORY;
-  int rc = mizu_shm_create_stack(shm, size);
+  mizu_errcat rc = mizu_shm_create_stack(shm, size);
   if (rc != MIZU_ERRCAT_NONE) {
     free(shm);
     return rc;
@@ -862,7 +887,7 @@ void mizu_shm_host_release(mizu_shm *shm) {
 #ifdef _WIN32
   if (shm->handle != NULL) CloseHandle(shm->handle);
 #else
-  if (shm->name[0] != '\0' && shm->pid == (unsigned int) getpid()) {
+  if (shm->name[0] != '\0' && mizu_shm_is_creator(shm)) {
     mizu_shm_os_unlink(shm->name);
 #ifdef __APPLE__
     mizu_log_release();
@@ -875,9 +900,9 @@ void mizu_shm_host_release(mizu_shm *shm) {
 // Public heap API (mizu.h) ----------------------------------------------------
 
 mizu_status mizu_shm_create(mizu_shm **out, size_t size) {
-  int rc = mizu_shm_create_heap(out, size);
+  mizu_errcat rc = mizu_shm_create_heap(out, size);
   if (rc == MIZU_ERRCAT_NONE) return MIZU_OK;
-  mizu_err_record_create((mizu_errcat) rc, "region", size);
+  mizu_err_record_create(rc, "region", size);
   return MIZU_ERR;
 }
 

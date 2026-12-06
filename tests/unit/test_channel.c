@@ -22,6 +22,9 @@
 #endif
 
 #include "internal.h"
+#include "test_util.h"
+
+#define SQUATTER_HOLD_S 2
 
 static void send_bytes(mizu_channel *c, const void *data, size_t len) {
   mizu_bytes b = { (void *) data, len };
@@ -92,7 +95,8 @@ static void test_owning_abandon_assert(void) {
 
 static int pin_token;
 static int drops;
-static int stage_mode;               /* 0 = bytes+pin, 1 = fail, 2 = spill+fail */
+enum stage_mode { STAGE_BYTES_PIN, STAGE_FAIL, STAGE_SPILL_FAIL };
+static enum stage_mode stage_mode = STAGE_BYTES_PIN;
 
 static void count_drop(void *ctx, void *pin) {
   (void) ctx;
@@ -102,14 +106,19 @@ static void count_drop(void *ctx, void *pin) {
 
 static int wrap_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
                       uint32_t inline_max, mizu_handle *h, void *ctx) {
-  if (stage_mode == 1) return 1;
-  if (stage_mode == 2) {
+  switch (stage_mode) {
+  case STAGE_BYTES_PIN:
+    break;
+  case STAGE_FAIL:
+    return 1;
+  case STAGE_SPILL_FAIL: {
     /* abandon after retaining: the checkout must roll back at the
        next verb */
     mizu_shm *shm;
     if (mizu_stage_spill_get(h, 8192, &shm) != MIZU_OK) return 1;
     mizu_stage_retain(h, shm);
     return 1;
+  }
   }
   int rc = bytesb.stage(obj, hdr, payload, inline_max, h, ctx);
   if (rc == 0) mizu_stage_pin(h, &pin_token);
@@ -203,7 +212,7 @@ static void held_lock_peer(const char *token, const char *lock_path,
   if (fork() == 0) {
     if (flock(fd, LOCK_EX) != 0) _exit(5);   /* unblocks at the peer's death */
     if (write(signal_fd, "1", 1) != 1) _exit(6);
-    sleep(2);
+    sleep(SQUATTER_HOLD_S);
     _exit(0);
   }
   _exit(0);
@@ -217,21 +226,6 @@ struct chan_thread {
   long n;
   mizu_status st;
 };
-
-/* RLIMIT_NOFILE caps the fd VALUE, not the count of open fds: with holes
-   in the fd space, "exactly k coexisting new fds" means the soft limit
-   one past the k-th free value (the k-th free value itself for k = 0).
-   Recomputed per level — the failed creates return fds to the holes. */
-static rlim_t rlim_for_free(int k) {
-  int free_n = 0;
-  for (int i = 0; i < 65536; i++) {
-    if (fcntl(i, F_GETFD) != -1) continue;
-    if (k == 0) return (rlim_t) i;
-    if (free_n + 1 == k) return (rlim_t) i + 1;
-    free_n++;
-  }
-  return (rlim_t) -1;
-}
 
 static void *chan_recv_main(void *arg) {
   struct chan_thread *a = arg;
@@ -274,7 +268,7 @@ static void *chan_paced_send_main(void *arg) {
   mizu_bytes b = { "t", 1 };
   for (long i = 0; i < a->n; i++) {
     double t0 = mizu_now();
-    while (mizu_now() - t0 < 16e-6)
+    while (mizu_now() - t0 < MIZU_SPIN_BUDGET_NS * 1e-9)
       ;
     mizu_status st;
     while ((st = mizu_channel_send(a->c, &b)) == MIZU_FULL)
@@ -307,19 +301,36 @@ int main(int argc, char **argv) {
   assert(mizu_wait_ms(mizu_now() - 1) == -1);
   assert(mizu_wait_ms(mizu_now() + 0.001) >= 1);
 
+  enum { CHANNEL_CAP = 8, CHANNEL_SLOT = 256, CHANNEL_ARENA = 64 << 10,
+         INLINE_MAX = CHANNEL_SLOT - sizeof(mizu_slot_hdr) };
   mizu_channel_opts opts;
   mizu_channel_opts_init(&opts);
-  opts.capacity = 8;                 /* small ring: the full path is cheap */
-  opts.slot_size = 256;              /* inline_max = 240 */
-  opts.arena_size = 64 << 10;
-  const char drop[] = "Sbootstrap";  /* a MIZU_DROP_SOURCE-tagged payload */
-  opts.drop = (const uint8_t *) drop;
+  opts.capacity = CHANNEL_CAP;       /* small ring: the full path is cheap */
+  opts.slot_size = CHANNEL_SLOT;
+  opts.arena_size = CHANNEL_ARENA;
+  const uint8_t drop[] = { MIZU_DROP_SOURCE, 'b', 'o', 'o', 't',
+                           's', 't', 'r', 'a', 'p', '\0' };
+  opts.drop = drop;
   opts.drop_size = sizeof(drop);
 
   mizu_channel *host = NULL, *peer = NULL;
   assert(mizu_channel_create(&host, &opts, &bytesb) == MIZU_OK);
   char token[64];
   assert(mizu_channel_token(host, token, sizeof(token)) == MIZU_OK);
+  {
+    char name[MIZU_NAME_MAX];
+    int nn = snprintf(name, sizeof(name), MIZU_PREFIX_LITERAL "%s", token);
+    assert(nn > 0 && (size_t) nn < sizeof(name));
+    mizu_shm *created = mizu_shm_open_rw_heap(name, 0);
+    assert(created != NULL);
+    mizu_preamble created_preamble;
+    assert(mizu_preamble_validate(mizu_shm_addr(created), mizu_shm_size(created),
+                                  &created_preamble) == NULL);
+    assert(created_preamble.cap == opts.capacity &&
+           created_preamble.slot == opts.slot_size &&
+           created_preamble.arena_size == opts.arena_size);
+    mizu_shm_close(created, 0);
+  }
   assert(mizu_channel_attach(&peer, token, &bytesb) == MIZU_OK);
 
   /* the drop is staged at create and readable on the peer */
@@ -481,10 +492,11 @@ int main(int argc, char **argv) {
   send_bytes(host, NULL, 0);
   recv_bytes(peer, NULL, 0);
 
-  /* ARENA round trip: past the 240-byte inline budget, within the arena.
-     The chunk is the one retain — no keeper kind, but its bytes hold
-     until the consumer drains (aalloc ahead of afree) */
+  /* ARENA round trip: past the inline budget, within the arena. The chunk
+     is the one retain — no keeper kind, but its bytes hold until the
+     consumer drains (aalloc ahead of afree) */
   unsigned char mid[4096];
+  _Static_assert(sizeof mid > INLINE_MAX, "the arena payload is past inline");
   for (size_t i = 0; i < sizeof(mid); i++) mid[i] = (unsigned char) i;
   send_bytes(host, mid, sizeof(mid));
   assert(mizu_handle_keep_out(mizu_handle_of(host)) == 0);
@@ -675,13 +687,13 @@ int main(int argc, char **argv) {
     assert(mizu_channel_ready_wait(phost, 5000) == MIZU_OK);
 
     mizu_bytes b = { "y", 1 };
-    stage_mode = 1;
+    stage_mode = STAGE_FAIL;
     assert(mizu_channel_send(phost, &b) == MIZU_ERR);
     assert(mizu_channel_errcat(phost) == MIZU_ERRCAT_STAGE);
 
-    stage_mode = 2;
+    stage_mode = STAGE_SPILL_FAIL;
     assert(mizu_channel_send(phost, &b) == MIZU_ERR);
-    stage_mode = 0;
+    stage_mode = STAGE_BYTES_PIN;
     send_bytes(phost, "z", 1);       /* rolls the checkout back */
     assert(mizu_channel_info_get(phost, &info) == MIZU_OK);
     assert(info.fl_entries == 1);
@@ -847,8 +859,8 @@ int main(int argc, char **argv) {
 
 #ifndef _WIN32
   /* a destroy parked in the drain rendezvous wakes on the consumer's
-     head publish, not on the 1000 ms bound: the caught-up publish sees
-     the peer's parked announce and unparks it */
+     head publish, not on the drain bound: the caught-up publish sees the
+     peer's parked announce and unparks it */
   {
     assert(mizu_channel_create(&host, &opts, &bytesb) == MIZU_OK);
     assert(mizu_channel_token(host, token, sizeof(token)) == MIZU_OK);
@@ -884,7 +896,7 @@ int main(int argc, char **argv) {
     double t0 = mizu_now();
     recv_bytes(host, "ping", 4);
     assert(pthread_join(th, NULL) == 0);
-    assert(mizu_now() - t0 < 0.95);   /* the 1000 ms bound never ran */
+    assert(mizu_now() - t0 < 0.95 * MIZU_CLOSE_DRAIN_MS / 1000);
     {
       void *obj = NULL;
       assert(mizu_channel_recv(host, &obj, 1000) == MIZU_CLOSED);
@@ -978,6 +990,9 @@ int main(int argc, char **argv) {
     assert(mizu_channel_ready_set(peer) == MIZU_OK);
     assert(mizu_channel_ready_wait(host, 5000) == MIZU_OK);
     unsigned char chunk[12288];
+    _Static_assert(5 * sizeof chunk <= CHANNEL_ARENA &&
+                   6 * sizeof chunk > CHANNEL_ARENA && 6 < CHANNEL_CAP,
+                   "the sixth payload reaches arena-full before ring-full");
     for (size_t i = 0; i < sizeof(chunk); i++) chunk[i] = (unsigned char) i;
     for (int i = 0; i < 5; i++) send_bytes(host, chunk, sizeof(chunk));
     assert(mizu_handle_keep_out(mizu_handle_of(host)) == 0);
@@ -1464,8 +1479,7 @@ int main(int argc, char **argv) {
     void *obj = NULL;
     double t0 = mizu_now();
     assert(mizu_channel_recv(host, &obj, 300) == MIZU_TIMEOUT);
-    assert(mizu_now() - t0 < 1.8);          /* parked, not spinning (the
-                                               squatter exits at ~2 s) */
+    assert(mizu_now() - t0 < SQUATTER_HOLD_S - 0.2); /* parked, not spinning */
     assert(mizu_channel_recv(host, &obj, 8000) == MIZU_PEER_GONE);
     mizu_channel_destroy(host);
   }

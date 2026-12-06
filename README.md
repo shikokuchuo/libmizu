@@ -172,4 +172,4 @@ See [CONTRIBUTING.md](https://github.com/shikokuchuo/libmizu/blob/main/CONTRIBUT
 ## License
 
 MIT.
-`LICENSE.note` has the third-party attributions (RngStreams jump matrices, vendored doxygen stylesheet).
+`LICENSE.note` has the third-party attribution for the vendored doxygen stylesheet.

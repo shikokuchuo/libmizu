@@ -1,7 +1,6 @@
 /* ext.c — the exported (extern) half of mizu_ext.h's dual-form accessors.
 
-   The bodies are the same offset math over the same macros — the macros,
-   not the bodies, are the one definition.
+   Every body delegates to the shared implementation helper in mizu_ext.h.
 
    The amalgamation excludes this file: folding it into the single mizu.c
    TU would redefine the inlines it already carries. FFI consumers of
@@ -12,17 +11,15 @@
 #include "mizu_ext.h"
 
 uint32_t mizu_parker_snapshot(const mizu_parker *pk) {
-  return atomic_load_explicit(pk->epoch, memory_order_acquire);
+  return mizu_ext_parker_snapshot_impl(pk);
 }
 
 MIZU_ATOMIC(uint32_t) *mizu_zc_rc(void *base) {
-  return (MIZU_ATOMIC(uint32_t) *) ((unsigned char *) base +
-                                   MIZU_ZC_REFCOUNT_OFF);
+  return mizu_ext_zc_rc_impl(base);
 }
 
 MIZU_ATOMIC(uint32_t) *mizu_zc_flags_(void *base) {
-  return (MIZU_ATOMIC(uint32_t) *) ((unsigned char *) base +
-                                   MIZU_ZC_FLAGS_OFF);
+  return mizu_ext_zc_flags_impl(base);
 }
 
 double mizu_timeout_ms(double seconds) {
@@ -31,58 +28,37 @@ double mizu_timeout_ms(double seconds) {
 
 void *mizu_stage_bytes(mizu_handle *h, size_t n, mizu_slot_hdr *hdr,
                       uint8_t *payload, uint32_t inline_max) {
-  if (n != 0 && n <= (size_t) inline_max) {
-    hdr->kind = MIZU_KIND_INLINE;
-    hdr->len = (uint32_t) n;
-    hdr->aux = 0;
-    return payload;
-  }
-  return mizu_stage_bytes_spill(h, n, hdr, payload, inline_max);
+  return mizu_ext_stage_bytes_impl(h, n, hdr, payload, inline_max);
 }
 
 void *mizu_stage_raw(mizu_handle *h, uint64_t n, int wire_type,
                     mizu_slot_hdr *hdr, uint8_t *payload,
                     uint32_t inline_max) {
-  if (n <= (uint64_t) inline_max) {
-    hdr->kind = MIZU_KIND_RAWVEC;
-    hdr->len = (uint32_t) n;
-    hdr->aux = (uint64_t) (uint32_t) wire_type;
-    return payload;
-  }
-  return mizu_stage_raw_spill(h, n, wire_type, hdr, payload, inline_max);
+  return mizu_ext_stage_raw_impl(h, n, wire_type, hdr, payload, inline_max);
 }
 
 void mizu_store_na_real(void *dst) {
-  const uint64_t bits = MIZU_NA_REAL_BITS;
-  memcpy(dst, &bits, 8);
+  mizu_ext_store_na_real_impl(dst);
 }
 
 uint64_t mizu_aux_rawspill_pool(int type, uint32_t name_len) {
-  return MIZU_AUX_PACK(type, name_len);
+  return mizu_ext_aux_rawspill_pool_impl(type, name_len);
 }
 
 uint64_t mizu_aux_shm_vec(int type, uint64_t total) {
-  return MIZU_AUX_PACK(type, total);
+  return mizu_ext_aux_shm_vec_impl(type, total);
 }
 
 int mizu_aux_type(uint64_t aux) {
-  return (int) (aux & MIZU_AUX_TYPE_MASK);
+  return mizu_ext_aux_type_impl(aux);
 }
 
 uint64_t mizu_aux_hi(uint64_t aux) {
-  return aux >> MIZU_AUX_HI_SHIFT;
+  return mizu_ext_aux_hi_impl(aux);
 }
 
 void mizu_mizh_write(void *base, int wire_type, int64_t n_elems) {
-  const uint32_t magic = MIZU_MAGIC_VEC;
-  const int32_t t32 = wire_type;
-  const int64_t zero64 = 0;
-  memcpy(base, &magic, 4);
-  memcpy((unsigned char *) base + 4, &t32, 4);
-  memcpy((unsigned char *) base + 8, &n_elems, 8);
-  memcpy((unsigned char *) base + 16, &zero64, 8);
-  memset((unsigned char *) base + MIZU_ZC_REFCOUNT_OFF, 0,
-         MIZU_HEADER_SIZE - MIZU_ZC_REFCOUNT_OFF);
+  mizu_ext_mizh_write_impl(base, wire_type, n_elems);
 }
 
 int mizu_mizh_check(const void *base, size_t size,
@@ -91,8 +67,7 @@ int mizu_mizh_check(const void *base, size_t size,
 }
 
 void mizu_mizh_validity_set(void *base, int64_t off, int64_t count) {
-  memcpy((unsigned char *) base + MIZU_HDR_VALID_OFF, &off, 8);
-  memcpy((unsigned char *) base + MIZU_HDR_VALID_COUNT, &count, 8);
+  mizu_ext_mizh_validity_set_impl(base, off, count);
 }
 
 mizu_mizs_geom mizu_mizs_geometry(int64_t n) {
@@ -241,7 +216,8 @@ int mizu_arrow_valid(const ArrowArray *arr, int64_t k) {
   return mizu_ext_arrow_valid_impl(arr, k);
 }
 
-int mizu_arrow_str_at(const ArrowArray *arr, int64_t k, int form,
+int mizu_arrow_str_at(const ArrowArray *arr, int64_t k,
+                      mizu_arrow_str_form form,
                       const uint8_t **ptr, int32_t *len) {
   return mizu_ext_arrow_str_at_impl(arr, k, form, ptr, len);
 }

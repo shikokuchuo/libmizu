@@ -61,12 +61,17 @@ typedef struct mizu_chan_rx_s {
   uint32_t unpublished;
 } mizu_chan_rx;
 
+typedef enum mizu_entity_e {
+  MIZU_CHAN_HOST = MIZU_ENTITY_HOST,
+  MIZU_CHAN_PEER = MIZU_ENTITY_PEER
+} mizu_entity_e;
+
 struct mizu_channel_s {
   struct mizu_handle_s h;
   mizu_shm shm;                   /* our mapping; unmapped only in release */
   mizu_preamble pre;
   unsigned char *base;
-  int side;                      /* MIZU_ENTITY_HOST or MIZU_ENTITY_PEER */
+  mizu_entity_e side;
   int spin;
   int released;                  /* full teardown ran; handle is dead */
   long self_pid;                 /* fork guard */
@@ -140,6 +145,10 @@ static uint32_t chan_closed_bit(const mizu_channel *c) {
   return c->side == MIZU_ENTITY_HOST ? MIZU_CLOSED_HOST : MIZU_CLOSED_PEER;
 }
 
+static mizu_entity_e chan_other_side(const mizu_channel *c) {
+  return c->side == MIZU_ENTITY_HOST ? MIZU_CHAN_PEER : MIZU_CHAN_HOST;
+}
+
 static mizu_status chan_intr(mizu_channel *c) {
   return mizu_handle_intr(&c->h);
 }
@@ -160,7 +169,7 @@ static void chan_wire(mizu_channel *c, const mizu_preamble *p) {
   c->closedw = (_Atomic uint32_t *) (b + MIZU_OFF_CLOSED);
   c->peer_pid = (_Atomic uint64_t *) (b + MIZU_OFF_PEER_PID);
 
-  int self = c->side, peer = 1 - c->side;
+  int self = c->side, peer = chan_other_side(c);
   c->self_parked =
     (_Atomic uint32_t *) (b + MIZU_ENTITY_OFFSET(self) + MIZU_ENTITY_PARKED);
   c->peer_parked =
@@ -310,7 +319,7 @@ static int chan_probe_dead(mizu_channel *c) {
   chan_survivor_unlink(c);
   /* the dead peer's view finalizers never ran: force-reclaim the lent
      regions (REFHELD ones leak + unlink — the holder set is wider) */
-  mizu_ledger_force(&c->h.fl, -1, -1, 0);
+  mizu_ledger_force(&c->h.fl, MIZU_LED_CHANNEL, MIZU_LED_CHANNEL, 0);
   return 1;
 }
 
@@ -422,7 +431,7 @@ static void chan_reap(mizu_channel *c, int force) {
   r->reaped_head = head;
   /* quota-bounded ledger sweep on the busy path (spill.c): an O(outstanding)
      scan here would tax the hot loop under held-view workloads */
-  mizu_ledger_sweep(&c->h.fl, 4);
+  mizu_ledger_sweep(&c->h.fl, MIZU_CHAN_SWEEP_QUOTA);
 }
 
 void mizu_stage_reap(mizu_handle *h) {
@@ -865,18 +874,19 @@ mizu_status mizu_channel_create(mizu_channel **out,
   uint64_t cap = opts->capacity;
   uint64_t slot = opts->slot_size;
   uint64_t arena = opts->arena_size;
-  if (!mizu_pow2_u64(cap) || cap < 2 || cap > ((uint64_t) 1 << 24)) {
+  if (!mizu_pow2_u64(cap) || cap < MIZU_QUEUE_CAP_MIN ||
+      cap > MIZU_QUEUE_CAP_MAX) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                        "capacity must be a power of two between 2 and 2^24");
     return MIZU_ERR;
   }
   if (!mizu_pow2_u64(slot) || slot < MIZU_CHANNEL_SLOT_MIN ||
-      slot > ((uint64_t) 1 << 20)) {
+      slot > MIZU_SLOT_SIZE_MAX) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                        "slot_size must be a power of two between 64 and 2^20");
     return MIZU_ERR;
   }
-  if (arena % 128 != 0 || arena > ((uint64_t) 1.1e12)) {
+  if (arena % 128 != 0 || arena > MIZU_CHANNEL_ARENA_MAX) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                        "arena_size must be a non-negative multiple of 128 "
                        "and at most 1.1e12");
@@ -915,7 +925,7 @@ mizu_status mizu_channel_create(mizu_channel **out,
   uint64_t drop_off = MIZU_FIXED_LAYOUT_SIZE + 2 * ring_bytes + 2 * arena;
   uint64_t livedir_off = MIZU_ALIGN64(drop_off + opts->drop_size);
   uint64_t total = livedir_off + livedir_len;
-  if (total > ((uint64_t) 1 << 46)) {
+  if (total > MIZU_REGION_SIZE_MAX) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER, "channel region too large");
     return MIZU_ERR;
   }
@@ -925,7 +935,7 @@ mizu_status mizu_channel_create(mizu_channel **out,
     mizu_err_record_tls(MIZU_ERRCAT_NOMEMORY, "allocation failure");
     return MIZU_ERR;
   }
-  int rc = mizu_shm_create_populate(&c->shm, (size_t) total);
+  mizu_errcat rc = mizu_shm_create_populate(&c->shm, (size_t) total);
   if (rc != MIZU_ERRCAT_NONE) {
     mizu_err_record_create((mizu_errcat) rc, "channel region", total);
     free(c);
@@ -1194,7 +1204,7 @@ void mizu_channel_drop(const mizu_channel *c, const uint8_t **bytes,
 uint64_t mizu_channel_peer_ident(const mizu_channel *c) {
   if (c == NULL || c->released || c->self_pid != mizu_self_pid()) return 0;
   const _Atomic uint64_t *w = (const _Atomic uint64_t *)
-    (c->base + MIZU_ENTITY_OFFSET(1 - c->side) + MIZU_ENTITY_IDENT);
+    (c->base + MIZU_ENTITY_OFFSET(chan_other_side(c)) + MIZU_ENTITY_IDENT);
   return atomic_load_explicit(w, memory_order_acquire);
 }
 
@@ -1441,6 +1451,8 @@ mizu_status mizu_channel_close(mizu_channel *c, double timeout_ms) {
 
 // Introspection -------------------------------------------------------------------
 
+/* Deterministic read-only test support; public snapshots carry the other
+   producer-side spill counters. */
 int64_t mizu_handle_keep_out(const mizu_handle *h) {
   if (h->htype != MIZU_HTYPE_CHANNEL) return -1;
   return ((const mizu_channel *) h)->keep_out;
@@ -1516,7 +1528,6 @@ const char *mizu_channel_error(const mizu_channel *c) {
    references a lent region. Bounded and verdict-gated: a dead peer falls
    through to chan_probe_dead's survivor cleanup; a stuck-but-live one
    costs the bound, never a hang. */
-#define MIZU_CLOSE_DRAIN_MS 1000.0
 static void chan_drain_wait(mizu_channel *c) {
   const double deadline = mizu_now() + MIZU_CLOSE_DRAIN_MS / 1000;
   for (;;) {

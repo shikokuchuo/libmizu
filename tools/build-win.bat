@@ -58,7 +58,7 @@ if "%~1"=="test" (
   )
   lib -nologo -out:build\mizu-test.lib build\test\*.obj || goto :fail
   for %%t in (tests\unit\*.c) do (
-    clang-cl %TESTCFLAGS% %%t build\mizu-test.lib -Fe:build\%%~nt.exe || goto :fail
+    clang-cl %TESTCFLAGS% -DMIZU_TEST_CORPUS_DIR=\"tests/interop\" %%t build\mizu-test.lib -Fe:build\%%~nt.exe || goto :fail
     build\%%~nt.exe || goto :fail
   )
   rem The ext surface in its exported-symbol form, linked against the

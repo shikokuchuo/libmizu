@@ -36,6 +36,10 @@ Versions carry an ABI contract: any wire-format change bumps
 - The next ext-tier minor release adds names for existing constants and the
   `mizu_ix_runner_gen_pack` / `mizu_ix_runner_gen_unpack` helpers. Both helpers
   have C inline and exported forms.
+- The next ext-tier minor release adds `mizu_arrow_dict_index` and
+  `mizu_stream_is_r_private` inline helpers. It also adds named constants and
+  types for morsel geometry, Arrow data, R serialization, and interchange
+  attributes.
 
 ### Changed
 
@@ -75,6 +79,12 @@ Versions carry an ABI contract: any wire-format change bumps
 - Mixing files from different four-file amalgamations now fails at compile
   time with a digest mismatch. `make test-amalgamation` checks deliberate stale
   mixtures as well as the public, header-inline and exported-ext consumers.
+
+### Removed
+
+- The next binding-author minor release removes `mizu_rng_jump` and
+  `mizu_handle_spill_info`. Use `mizu_channel_info_get()` or
+  `mizu_pool_dump_get()` to read spill information.
 
 ### Fixed
 

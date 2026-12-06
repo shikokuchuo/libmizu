@@ -134,9 +134,7 @@ emit_digest_guards() {
   echo "   (mizu.h and mizu_ext.h alongside must carry the same Version stamp.)"
   echo
   echo "   Copyright (c) 2026 libmizu authors. SPDX-License-Identifier: MIT."
-  echo "   The RNG jump kernel below derives from the RngStreams package by"
-  echo "   Pierre L'Ecuyer (Apache License 2.0) — its attribution notice is"
-  echo "   retained inline; full texts: LICENSE and LICENSE.note at"
+  echo "   Third-party attribution: LICENSE and LICENSE.note at"
   echo "   https://github.com/shikokuchuo/libmizu."
   echo
   echo "   mizu.h (alongside) is the public API; mizu_ext.h the binding-author"
@@ -166,9 +164,7 @@ for h in mizu.h mizu_ext.h; do
     echo "   (mizu.c alongside must carry the same Version stamp.)"
     echo
     echo "   Copyright (c) 2026 libmizu authors. SPDX-License-Identifier: MIT."
-    echo "   The RNG jump kernel in mizu.c derives from the RngStreams package"
-    echo "   by Pierre L'Ecuyer (Apache License 2.0) — attribution and license"
-    echo "   texts: LICENSE and LICENSE.note at"
+    echo "   Third-party attribution: LICENSE and LICENSE.note at"
     echo "   https://github.com/shikokuchuo/libmizu."
     echo
     echo "   The amalgamation links statically into the consumer's module:"
