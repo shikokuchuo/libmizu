@@ -28,6 +28,9 @@ jobs:
             exit 1
           fi
 
+      - name: wire ABI baseline matches the release
+        run: make check-abi-release RELEASE="$GITHUB_REF_NAME"
+
       - name: generate the amalgamation
         run: tools/amalgamate.sh dist
 

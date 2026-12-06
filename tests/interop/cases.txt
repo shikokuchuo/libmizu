@@ -170,6 +170,7 @@ task-source-r2py | task | all | task(3, 1, 30064771074, str("x + 1"), list(), di
 task-source-py2r | task | all | task(2, 1, 30064771075, str("x * 2"), list(), dict(x=int(21))) | source kind for R workers
 task-empty | task | all | task(2, 0, 30064771075, str("base::pi"), list(), dict()) | both argument fields always present, either may be empty
 task-nested | task | all | task(3, 0, 30064771074, str("builtins.len"), list(list(int(1),str("a"),nil),dict(k=strv["x","y"])), dict()) | ordinary interop values nest in the argument fields (a list of strs crosses as a 0x0b strv)
+task-runner-py2r | task | all | task(2, 2, 30064771075, str("mizu_a1b2c3d4e5f6"), int(2251799813685249), nil) | kind-2 runner: ordinal 0x200000 and morsel generation 1 in the packed i64
 
 # --- refs (F1): a region identifier as an ordinary value leaf ---
 task-ref-positional | task | all | task(3, 0, 30064771074, str("numpy.mean"), list(ref("mizu_a1b2c3d4e5f6")), dict()) | a view re-sent as a positional argument (REF)

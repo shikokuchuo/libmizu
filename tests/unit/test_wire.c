@@ -223,10 +223,10 @@ int main(void) {
   aa.buffers = abufs;
   const uint8_t *sp = NULL;
   int32_t sl = 0;
-  assert(mizu_arrow_str_at(&aa, 0, 2, &sp, &sl) == 1);
+  assert(mizu_arrow_str_at(&aa, 0, MIZU_ARROW_STR_LARGE, &sp, &sl) == 1);
   assert(sl == 3 && memcmp(sp, "abc", 3) == 0);
   aoffs[0] = -1;
-  assert(mizu_arrow_str_at(&aa, 0, 2, &sp, &sl) == -1);
+  assert(mizu_arrow_str_at(&aa, 0, MIZU_ARROW_STR_LARGE, &sp, &sl) == -1);
 
   /* mizu_arrow_str_at form 3 (string_view): the spec layout's trailing
      sizes array bounds a span; a view naming the trailing slot proves a
@@ -249,22 +249,22 @@ int main(void) {
   aa.length = 1;
   aa.n_buffers = 4;
   aa.buffers = vbufs;
-  assert(mizu_arrow_str_at(&aa, 0, 3, &sp, &sl) == 1);
+  assert(mizu_arrow_str_at(&aa, 0, MIZU_ARROW_STR_VIEW, &sp, &sl) == 1);
   assert(sl == 23 && sp == (const uint8_t *) vdata);
   /* a span past the declared size rejects */
   noff = 40;
   memcpy(views + 12, &noff, 4);
-  assert(mizu_arrow_str_at(&aa, 0, 3, &sp, &sl) == -1);
+  assert(mizu_arrow_str_at(&aa, 0, MIZU_ARROW_STR_VIEW, &sp, &sl) == -1);
   /* a buffer index past the array rejects */
   noff = 0;
   nbi = 2;
   memcpy(views + 8, &nbi, 4);
   memcpy(views + 12, &noff, 4);
-  assert(mizu_arrow_str_at(&aa, 0, 3, &sp, &sl) == -1);
+  assert(mizu_arrow_str_at(&aa, 0, MIZU_ARROW_STR_VIEW, &sp, &sl) == -1);
   /* the trailing slot referenced: the no-sizes tell — crosses unbounded */
   nbi = 1;
   memcpy(views + 8, &nbi, 4);
-  assert(mizu_arrow_str_at(&aa, 0, 3, &sp, &sl) == 1);
+  assert(mizu_arrow_str_at(&aa, 0, MIZU_ARROW_STR_VIEW, &sp, &sl) == 1);
   assert(sp == vsizes && sl == 23);
   /* the no-sizes layout proper: [NULL, views, data] */
   const void *nbuf3[3] = { NULL, views, vdata };
@@ -272,11 +272,11 @@ int main(void) {
   memcpy(views + 8, &nbi, 4);
   aa.n_buffers = 3;
   aa.buffers = nbuf3;
-  assert(mizu_arrow_str_at(&aa, 0, 3, &sp, &sl) == 1);
+  assert(mizu_arrow_str_at(&aa, 0, MIZU_ARROW_STR_VIEW, &sp, &sl) == 1);
   assert(sl == 23 && sp == (const uint8_t *) vdata);
   nbi = 1;
   memcpy(views + 8, &nbi, 4);
-  assert(mizu_arrow_str_at(&aa, 0, 3, &sp, &sl) == -1);
+  assert(mizu_arrow_str_at(&aa, 0, MIZU_ARROW_STR_VIEW, &sp, &sl) == -1);
 
   printf("test_wire: OK\n");
   return 0;

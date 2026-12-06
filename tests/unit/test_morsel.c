@@ -209,8 +209,8 @@ static void claim_tests(void) {
 
   /* claim words read back as (gen << 2) | state */
   assert(mizu_morsel_claim(base, &h, 0) ==
-         ((0u << 2) | MIZU_MORSEL_RUNNING));
-  assert(mizu_morsel_claim(base, &h, 3) == ((0u << 2) | MIZU_MORSEL_IDLE));
+         MIZU_MORSEL_WORD(0, MIZU_MORSEL_RUNNING));
+  assert(mizu_morsel_claim(base, &h, 3) == MIZU_MORSEL_WORD(0, MIZU_MORSEL_IDLE));
 
   /* pinned k bypasses the policy */
   assert(mizu_morsel_next(base, &h, &s1, 1, 0, NULL, 7, now, &m, &k,
@@ -226,7 +226,7 @@ static void claim_tests(void) {
   assert(mizu_morsel_generation(base, &h) == 1);
   assert(mizu_morsel_cursor(base, &h) == 0);
   assert(mizu_morsel_cancel_get(base, &h) == 0);
-  assert(mizu_morsel_claim(base, &h, 0) == ((1u << 2) | MIZU_MORSEL_IDLE));
+  assert(mizu_morsel_claim(base, &h, 0) == MIZU_MORSEL_WORD(1, MIZU_MORSEL_IDLE));
   /* the run boundary re-ramps the sizer */
   assert(mizu_morsel_next(base, &h, &s0, 0, 1, NULL, 0, 2.0, &m, &k,
                          &help) == 1);
@@ -263,7 +263,7 @@ static void exhaust_and_abandon_tests(void) {
 
   /* the trim is armed by exhaustion: an IDLE lane folds to ABANDONED */
   assert(mizu_morsel_abandon(base, &h, 1, 0) == MIZU_MORSEL_ABANDONED);
-  assert(mizu_morsel_claim(base, &h, 1) == ((0u << 2) | MIZU_MORSEL_ABANDONED));
+  assert(mizu_morsel_claim(base, &h, 1) == MIZU_MORSEL_WORD(0, MIZU_MORSEL_ABANDONED));
   /* a trimmed lane never starts */
   mizu_morsel_sizer s2;
   mizu_morsel_sizer_init(&s2);

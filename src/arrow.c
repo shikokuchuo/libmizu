@@ -6,15 +6,12 @@
 
 #include "internal.h"
 
-/* The MIZL remote-leaf directory tag (mizu.h's wire format). */
-#define MIZU_ARROW_TAG_REMOTE 33
-
 /* R's verbatim NA_real_ bits, for the Date / POSIXct / difftime leaves'
    missing sentinels (the corpus's pin; the quiet-bit-set twin
    MIZU_NA_REAL_BITS reads as NA too, but a relay compares payloads
    bitwise). */
 static void arrow_store_na_r(uint8_t *dst) {
-  const uint64_t bits = 0x7FF00000000007A2ULL;
+  const uint64_t bits = MIZU_NA_REAL_R_BITS;
   memcpy(dst, &bits, 8);
 }
 
@@ -806,7 +803,7 @@ typedef struct {
 
 #define ARROW_REMOTE_SUFFIX_MAX (sizeof "[2147483648]" + 1)
 
-MIZU_STATIC_ASSERT(MIZU_NAME_MAX + ARROW_REMOTE_SUFFIX_MAX <= 255,
+MIZU_STATIC_ASSERT(MIZU_NAME_MAX + ARROW_REMOTE_SUFFIX_MAX <= MIZU_REF_ID_MAX,
                    "remote leaf spans fit the wire identifier bound");
 
 typedef struct {
@@ -958,7 +955,8 @@ static int arrow_classify(mizu_arrow *a, int col, const ArrowSchema *sc) {
                           "values has no portable home", nm);
       return -1;
     }
-    pc->str_form = vf[0] == 'v' ? 3 : vf[0] == 'U' ? 2 : 1;
+    pc->str_form = vf[0] == 'v' ? MIZU_ARROW_STR_VIEW :
+      vf[0] == 'U' ? MIZU_ARROW_STR_LARGE : MIZU_ARROW_STR_UTF8;
     if (f[1] != '\0') goto bad_index;
     switch (f[0]) {
     case 'c': pc->idx_w = 1; pc->idx_signed = 1; break;
@@ -981,17 +979,17 @@ static int arrow_classify(mizu_arrow *a, int col, const ArrowSchema *sc) {
   }
   if (strcmp(f, "u") == 0) {
     pc->kind = MIZU_ARROW_STR;
-    pc->str_form = 1;
+    pc->str_form = MIZU_ARROW_STR_UTF8;
     return 0;
   }
   if (strcmp(f, "U") == 0) {
     pc->kind = MIZU_ARROW_STR;
-    pc->str_form = 2;
+    pc->str_form = MIZU_ARROW_STR_LARGE;
     return 0;
   }
   if (strcmp(f, "vu") == 0) {
     pc->kind = MIZU_ARROW_STR;
-    pc->str_form = 3;
+    pc->str_form = MIZU_ARROW_STR_VIEW;
     return 0;
   }
   if (strcmp(f, "tdD") == 0) {
@@ -1059,7 +1057,7 @@ static int arrow_dict_shape_ok(const ArrowArray *dict, int str_form) {
   if (dict->length < 0 || dict->offset < 0 || dict->null_count < -1 ||
       dict->null_count > dict->length)
     return 0;
-  const int64_t need = str_form == 3 ? 2 : 3;
+  const int64_t need = str_form == MIZU_ARROW_STR_VIEW ? 2 : 3;
   if (dict->n_buffers < need) return 0;
   if (dict->length <= 0) return 1;
   return dict->buffers[1] != NULL &&
@@ -1090,7 +1088,7 @@ static int arrow_check_batch(mizu_arrow *a, const ArrowArray *b) {
       return -1;
     }
     int64_t need = pc->kind == MIZU_ARROW_STR ?
-      (pc->str_form == 3 ? 2 : 3) : 2;
+      (pc->str_form == MIZU_ARROW_STR_VIEW ? 2 : 3) : 2;
     if (c->n_buffers < need || c->buffers == NULL || c->length < 0 ||
         c->offset < 0 || c->null_count < -1 ||
         c->null_count > c->length ||
@@ -1100,7 +1098,7 @@ static int arrow_check_batch(mizu_arrow *a, const ArrowArray *b) {
                           "an invalid Arrow C Data Interface batch");
       return -1;
     }
-    if (pc->kind == MIZU_ARROW_STR && pc->str_form != 3 &&
+    if (pc->kind == MIZU_ARROW_STR && pc->str_form != MIZU_ARROW_STR_VIEW &&
         c->buffers[2] == NULL && c->length != 0) {
       mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                           "an invalid Arrow C Data Interface batch");
@@ -1323,12 +1321,12 @@ static int arrow_size_str(mizu_arrow *a, int col) {
   for (size_t b = 0; b < a->nb; b++) {
     const ArrowArray *ba = a->batches[b]->children[col];
     if (ba->length == 0) continue;
-    if (pc->str_form != 3 && arrow_nulls(a, col, b) == 0) {
+    if (pc->str_form != MIZU_ARROW_STR_VIEW && arrow_nulls(a, col, b) == 0) {
       /* the null-free span: the endpoints alone don't prove the
          intermediate offsets — the writer rebases per element, so a
          non-monotonic interior (or an i64 span past the int32 element
          bound) would size one way and gather another; walk them */
-      if (pc->str_form == 1)
+      if (pc->str_form == MIZU_ARROW_STR_UTF8)
         ARROW_STR_SIZE_SPAN(int32_t, 4, o < prev)
       else
         ARROW_STR_SIZE_SPAN(int64_t, 8, o < prev || o - prev > INT32_MAX)
@@ -1406,7 +1404,7 @@ static void arrow_size_pass(mizu_arrow *a) {
       a->scols[i].body = (int64_t) a->remotes[i].span_len;
       a->scols[i].blob = 0;
       a->scols[i].nulls = 0;
-      if (a->remotes[i].ref_claim != -1) any_remote_unknown = 1;
+      if (a->remotes[i].ref_claim != MIZU_VALID_NA_FREE) any_remote_unknown = 1;
     } else {
       arrow_size_col(a, i, &a->scols[i]);
     }
@@ -1490,8 +1488,8 @@ static void arrow_write_str(uint8_t *block, mizu_arrow *a, int col,
   memset(enc, MIZU_CE_UTF8, (size_t) rows);
   int64_t done = 0, run = 0;
   offs[0] = 0;
-  if (!has_nulls && pc->str_form != 3) {
-    if (a->nb == 1 && pc->str_form == 2) {
+  if (!has_nulls && pc->str_form != MIZU_ARROW_STR_VIEW) {
+    if (a->nb == 1 && pc->str_form == MIZU_ARROW_STR_LARGE) {
       const ArrowArray *ba = a->batches[0]->children[col];
       if (ba->length > 0 && ba->offset == 0 &&
           (uint64_t) ba->length <= (uint64_t) (SIZE_MAX / 8 - 1)) {
@@ -1509,7 +1507,7 @@ static void arrow_write_str(uint8_t *block, mizu_arrow *a, int col,
     for (size_t b = 0; b < a->nb; b++) {
       const ArrowArray *ba = a->batches[b]->children[col];
       if (ba->length == 0) continue;
-      if (pc->str_form == 1)
+      if (pc->str_form == MIZU_ARROW_STR_UTF8)
         ARROW_STR_COPY_SPAN(int32_t, 4, int64_t)
       else
         ARROW_STR_COPY_SPAN(int64_t, 8, int64_t)
@@ -1548,7 +1546,7 @@ int64_t mizu_arrow_col_utf8(const mizu_arrow *a, int64_t col, int32_t *offs,
   MIZU_ASSERT(a->validated);
   if (col < 0 || col >= a->ncols) return -1;
   const arrow_pcol *pc = &a->cols[col];
-  if (pc->kind != MIZU_ARROW_STR || pc->str_form == 3 ||
+  if (pc->kind != MIZU_ARROW_STR || pc->str_form == MIZU_ARROW_STR_VIEW ||
       !pc->str_walked || pc->str_bytes > INT32_MAX)
     return -1;
   for (size_t b = 0; b < a->nb; b++)
@@ -1559,7 +1557,7 @@ int64_t mizu_arrow_col_utf8(const mizu_arrow *a, int64_t col, int32_t *offs,
   for (size_t b = 0; b < a->nb; b++) {
     const ArrowArray *ba = a->batches[b]->children[col];
     if (ba->length == 0) continue;
-    if (pc->str_form == 1)
+    if (pc->str_form == MIZU_ARROW_STR_UTF8)
       ARROW_STR_COPY_SPAN(int32_t, 4, int32_t)
     else
       ARROW_STR_COPY_SPAN(int64_t, 8, int32_t)
@@ -1743,7 +1741,7 @@ static void arrow_write_staged(mizu_arrow *a, void *base_,
       /* the remote leaf: the identifier span, the referenced leaf's attrs
          size as resolved — no local bytes */
       const arrow_remote *r = &a->remotes[i];
-      entry.sexptype = MIZU_ARROW_TAG_REMOTE;
+      entry.sexptype = MIZU_MIZL_TAG_REMOTE;
       entry.attrs_size = (int32_t) r->ref_attrs;
       entry.data_size = (int64_t) r->span_len;
       memcpy(dst, r->span, r->span_len);
@@ -1751,8 +1749,10 @@ static void arrow_write_staged(mizu_arrow *a, void *base_,
          holder set widens beyond the direct peer */
       int seen = 0;
       for (int k = 0; k < i; k++)
-        if (a->remotes[k].used && a->remotes[k].ref_base == r->ref_base)
+        if (a->remotes[k].used && a->remotes[k].ref_base == r->ref_base) {
           seen = 1;
+          break;
+        }
       if (!seen)
         atomic_fetch_or_explicit(mizu_zc_flags_(r->ref_base),
                                  MIZU_ZC_FLAG_REFHELD, memory_order_acq_rel);
@@ -1836,19 +1836,19 @@ static void arrow_write_staged(mizu_arrow *a, void *base_,
   for (int i = 0; i < ncols; i++) {
     const ptrdiff_t ti = 2 * (ptrdiff_t) i;
     if (a->remotes[i].used) {
-      tab[ti] = 0;
+      tab[ti] = MIZU_VALID_ABSENT;
       tab[ti + 1] = a->remotes[i].ref_claim;
-      if (a->remotes[i].ref_claim != -1) any_remote_unknown = 1;
+      if (a->remotes[i].ref_claim != MIZU_VALID_NA_FREE) any_remote_unknown = 1;
       continue;
     }
     if (a->cols[i].kind == MIZU_ARROW_STR) {
-      tab[ti] = 0;
-      tab[ti + 1] = 0;
+      tab[ti] = MIZU_VALID_ABSENT;
+      tab[ti + 1] = MIZU_VALID_ABSENT;
       continue;
     }
     if (a->scols[i].nulls == 0) {
-      tab[ti] = 0;
-      tab[ti + 1] = -1;
+      tab[ti] = MIZU_VALID_ABSENT;
+      tab[ti + 1] = MIZU_VALID_NA_FREE;
       continue;
     }
     size_t off = MIZU_ALIGN64(cur);
@@ -1863,7 +1863,7 @@ static void arrow_write_staged(mizu_arrow *a, void *base_,
     memcpy(base + tab_off, tab, 16 * (size_t) ncols);
     mizu_mizh_validity_set(base, (int64_t) tab_off, total_nulls);
   } else {
-    mizu_mizh_validity_set(base, 0, -1);
+    mizu_mizh_validity_set(base, MIZU_VALID_ABSENT, MIZU_VALID_NA_FREE);
   }
 
   {
@@ -2354,7 +2354,8 @@ int mizu_arrow_remote(mizu_arrow *a, int64_t col, const char *ident,
   r->ref_base = ref_base;
   r->ref_attrs = re.attrs_size;
   r->ref_claim = mizu_type_elt_size(rtag) != 0 &&
-    re.valid[0] == 0 && re.valid[1] == -1 ? -1 : 0;
+    re.valid[0] == MIZU_VALID_ABSENT && re.valid[1] == MIZU_VALID_NA_FREE ?
+    MIZU_VALID_NA_FREE : MIZU_VALID_ABSENT;
   r->used = 1;
   a->sized = 0;   /* the override moves the span: re-run the size pass */
   return 0;

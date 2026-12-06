@@ -317,7 +317,7 @@ const char *mizu_pool_hdr_validate(const void *region, size_t region_size,
     return "ABI version mismatch: participant and controller were built "
            "against different mizu wire formats";
   if (h.max_workers == 0 || h.max_workers > MIZU_MAX_WORKERS ||
-      h.max_submitters == 0 || h.max_submitters > 64)
+      h.max_submitters == 0 || h.max_submitters > MIZU_MAX_SUBMITTERS)
     return "registry capacities out of range";
   if ((h.inj_cap & (h.inj_cap - 1)) != 0 || h.inj_cap < 2 ||
       h.inj_cap > (1u << 24) ||
@@ -326,7 +326,7 @@ const char *mizu_pool_hdr_validate(const void *region, size_t region_size,
       (h.slot & (h.slot - 1)) != 0 || h.slot < MIZU_POOL_SLOT_MIN ||
       h.slot > (1u << 20))
     return "queue capacities or slot size are not valid powers of two";
-  if (h.result_slots == 0 || h.result_slots > (1u << MIZU_TASK_RS_BITS) ||
+  if (h.result_slots == 0 || h.result_slots > MIZU_RS_SLOTS_MAX ||
       h.result_slots % h.max_submitters != 0)
     return "result slots are out of range or not a multiple of the "
            "submitter capacity";
@@ -776,9 +776,10 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
                        MIZU_MAX_WORKERS);
     return MIZU_ERR;
   }
-  if (maxs < 1 || maxs > 64) {
+  if (maxs < 1 || maxs > MIZU_MAX_SUBMITTERS) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
-                       "max_submitters must be between 1 and 64");
+                       "max_submitters must be between 1 and %d",
+                       MIZU_MAX_SUBMITTERS);
     return MIZU_ERR;
   }
   if (!mizu_pow2_u64(inj_cap) || inj_cap < 2 || inj_cap > ((uint64_t) 1 << 24)) {
@@ -797,16 +798,18 @@ mizu_status mizu_pool_create(mizu_pool **out, const mizu_pool_opts *opts,
                        "slot_size must be a power of two between 128 and 2^20");
     return MIZU_ERR;
   }
-  if (rslots < maxs || rslots > ((uint64_t) 1 << MIZU_TASK_RS_BITS)) {
+  if (rslots < maxs || rslots > MIZU_RS_SLOTS_MAX) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
-                       "result_slots must be between max_submitters and 2^24");
+                       "result_slots must be between max_submitters and 2^%d",
+                       MIZU_TASK_RS_BITS);
     return MIZU_ERR;
   }
   rslots = (rslots + maxs - 1) / maxs * maxs;   /* per-submitter partition */
-  /* the task handle's 24-bit rs_index bounds the rounded count too: a
-     partition carry past 2^24 rounds down (maxs <= 64 keeps the floor a
-     positive multiple) */
-  if (rslots > ((uint64_t) 1 << MIZU_TASK_RS_BITS)) rslots = ((uint64_t) 1 << MIZU_TASK_RS_BITS) / maxs * maxs;
+  /* the task handle's rs_index bounds the rounded count too: a partition
+     carry past MIZU_RS_SLOTS_MAX rounds down (maxs <= MIZU_MAX_SUBMITTERS
+     keeps the floor a positive multiple) */
+  if (rslots > MIZU_RS_SLOTS_MAX)
+    rslots = MIZU_RS_SLOTS_MAX / maxs * maxs;
   const char *livedir = mizu_live_dir();
   if (livedir == NULL) {
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
@@ -1378,7 +1381,8 @@ mizu_status mizu_pool_worker_join(mizu_pool **out, const char *token,
     mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
                    "pool workers are language %u — a language %u worker "
                    "cannot join",
-                   (unsigned) (uint8_t) word, (unsigned) (uint8_t) b->ident);
+                   (unsigned) MIZU_IDENT_LANG(word),
+                   (unsigned) MIZU_IDENT_LANG(b->ident));
     pool_failed(p, 0);
     return MIZU_ERR;
   }
@@ -2501,9 +2505,9 @@ static size_t pool_entry_copy_bytes(mizu_pool *p, const mizu_entry_hdr *eh) {
     if (eh->ph.len <= p->inline_entry) return sizeof(*eh) + eh->ph.len;
     break;
   case MIZU_KIND_RAWSPILL:
-    /* the framed bytes are the region name, its length in aux >> 8 */
-    if ((eh->ph.aux >> 8) < MIZU_NAME_MAX)
-      return sizeof(*eh) + (uint32_t) (eh->ph.aux >> 8);
+    /* the framed bytes are the region name, its length in aux's high field */
+    if (mizu_aux_hi(eh->ph.aux) < MIZU_NAME_MAX)
+      return sizeof(*eh) + (uint32_t) mizu_aux_hi(eh->ph.aux);
     break;
   default:
     break;
@@ -3965,7 +3969,8 @@ static void *pool_read_outcome(mizu_pool *p, mizu_rs_hdr *rs, int32_t st,
   const mizu_slot_hdr nil = { MIZU_KIND_NIL, 0, 0 };
   const mizu_slot_hdr *hdr = snapshot != NULL ? snapshot : &nil;
   if (snapshot != NULL) {
-    uint64_t span = hdr->kind == MIZU_KIND_RAWSPILL ? hdr->aux >> 8 : hdr->len;
+    uint64_t span = hdr->kind == MIZU_KIND_RAWSPILL ?
+      mizu_aux_hi(hdr->aux) : hdr->len;
     if (span > p->inline_rs ||
         (hdr->kind == MIZU_KIND_RAWSPILL && span >= MIZU_NAME_MAX)) {
       *rflags_out = MIZU_READ_CONSUME;

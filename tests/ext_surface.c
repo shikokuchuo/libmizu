@@ -164,6 +164,8 @@ int main(void) {
   refs += sink((mizu_any_fn) &mizu_ix_put_attr);
   refs += sink((mizu_any_fn) &mizu_ix_put_err);
   refs += sink((mizu_any_fn) &mizu_ix_put_task);
+  refs += sink((mizu_any_fn) &mizu_ix_runner_gen_pack);
+  refs += sink((mizu_any_fn) &mizu_ix_runner_gen_unpack);
   refs += sink((mizu_any_fn) &mizu_ix_put_ref);
 
   /* The byte-shape helper registry: the dual forms resolve like the put
@@ -226,7 +228,7 @@ int main(void) {
   /* A taste of the stable tier: the proof links both headers' surface. */
   refs += sink((mizu_any_fn) &mizu_shm_open_view_flags);
 
-  assert(refs == 145);
+  assert(refs == 147);
 
   /* Every ext-tier type is complete here (internal.h is absent). */
   size_t sizes = sizeof(mizu_binding) + sizeof(mizu_read_ctx) +
@@ -244,6 +246,12 @@ int main(void) {
   assert(MIZU_LIVE_ACQUIRED != MIZU_LIVE_HELD);
   assert(MIZU_BINDING_SPLIT_WAITER == 1u &&
          MIZU_BINDING_EXEC_UNWIND == 2u && MIZU_BINDING_FLAGS_ALL == 3u);
+  assert(MIZU_POOL_SLOT_MIN == 128u && MIZU_IX_LGL_NA == 2 &&
+         MIZU_IX_ERR_HAS_INDEX == 1u && MIZU_IX_RUNNER_GEN_SHIFT == 32);
+  assert(MIZU_ARROW_STR_UTF8 == 1 && MIZU_ARROW_STR_LARGE == 2 &&
+         MIZU_ARROW_STR_VIEW == 3);
+  assert(MIZU_IDENT_LANG(MIZU_IDENT(MIZU_LANG_R, 7)) == MIZU_LANG_R &&
+         MIZU_IDENT_CAPS(MIZU_IDENT(MIZU_LANG_R, 7)) == 7);
 
   mizu_binding b;
   memset(&b, 0xff, sizeof b);
@@ -306,10 +314,10 @@ int main(void) {
   int64_t valid[2] = { 1, 1 };
   assert(mizu_mizh_check(mizh, sizeof mizh, &wtype, &nelem, valid) == 0);
   assert(wtype == MIZU_TYPE_REAL && nelem == 3);
-  assert(valid[0] == 0 && valid[1] == 0);   /* absent */
-  mizu_mizh_validity_set(mizh, 0, -1);      /* known-NA-free */
+  assert(valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_ABSENT);
+  mizu_mizh_validity_set(mizh, MIZU_VALID_ABSENT, MIZU_VALID_NA_FREE);
   assert(mizu_mizh_check(mizh, sizeof mizh, &wtype, &nelem, valid) == 0 &&
-         valid[0] == 0 && valid[1] == -1);
+         valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_NA_FREE);
   uint32_t rc_after_write;
   memcpy(&rc_after_write, mizh + MIZU_ZC_REFCOUNT_OFF, sizeof rc_after_write);
   assert(rc_after_write == 0);   /* the reserved band write zeroed it */
@@ -321,10 +329,10 @@ int main(void) {
   off += mizu_ix_put_list_begin(ixb + off, 3);
   off += mizu_ix_put_int(ixb + off, -7000000000LL);
   off += mizu_ix_put_str(ixb + off, "hi", 2);
-  off += mizu_ix_put_lgl(ixb + off, 2);
+  off += mizu_ix_put_lgl(ixb + off, MIZU_IX_LGL_NA);
   assert(mizu_ix_put_header(NULL) + mizu_ix_put_list_begin(NULL, 3) +
          mizu_ix_put_int(NULL, -7000000000LL) +
-         mizu_ix_put_str(NULL, "hi", 2) + mizu_ix_put_lgl(NULL, 2) == off);
+         mizu_ix_put_str(NULL, "hi", 2) + mizu_ix_put_lgl(NULL, MIZU_IX_LGL_NA) == off);
   mizu_ix cur;
   assert(mizu_ix_open(&cur, ixb, off) == MIZU_OK);
   mizu_ix_item it;
@@ -337,7 +345,7 @@ int main(void) {
   assert(mizu_ix_next(&cur, &it) == MIZU_OK && it.kind == MIZU_IX_STR1 &&
          it.len == 2 && memcmp(it.ptr, "hi", 2) == 0);
   assert(mizu_ix_next(&cur, &it) == MIZU_OK && it.kind == MIZU_IX_LGL &&
-         it.u64[0] == 2);
+         it.u64[0] == MIZU_IX_LGL_NA);
   assert(mizu_ix_end(&cur) == MIZU_OK);
 
   off = mizu_ix_put_header(ixb);
@@ -391,7 +399,7 @@ int main(void) {
     en = mizu_ix_write_err(eb, 64, "type", 4, "msg", 3, "detail", 6, 1, 42);
     assert(mizu_ix_open(&cur, eb, en) == MIZU_OK);
     assert(mizu_ix_next(&cur, &it) == MIZU_OK && it.kind == MIZU_IX_ERR &&
-           it.err_flags == 1 && it.err_index == 42);
+           it.err_flags == MIZU_IX_ERR_HAS_INDEX && it.err_index == 42);
     assert(it.err_str[2].len == 6 &&
            memcmp(it.err_str[2].ptr, "detail", 6) == 0);
     assert(mizu_ix_end(&cur) == MIZU_OK);
@@ -429,6 +437,17 @@ int main(void) {
     tn += mizu_ix_put_nil(tb + tn);
     assert(mizu_ixt_open(&cur, tb, tn, &it, 1) == MIZU_ERR);
     assert(strstr(mizu_last_error_message(), "no task tag") != NULL);
+  }
+
+  /* Runner generation packing: both dual forms preserve the exact bits. */
+  {
+    const int64_t word = mizu_ix_runner_gen_pack(0x200000u, 1u);
+    uint64_t bits;
+    memcpy(&bits, &word, sizeof bits);
+    assert(bits == UINT64_C(0x0020000000000001));
+    uint32_t ordinal = 0, generation = 0;
+    mizu_ix_runner_gen_unpack(word, &ordinal, &generation);
+    assert(ordinal == 0x200000u && generation == 1u);
   }
 
   /* Byte-stream reservation: both dual forms stage and read every tier. */

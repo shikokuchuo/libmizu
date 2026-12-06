@@ -82,6 +82,8 @@ mizu_ix_put_strelt
 mizu_ix_put_strv_begin
 mizu_ix_put_task
 mizu_ix_put_vec
+mizu_ix_runner_gen_pack
+mizu_ix_runner_gen_unpack
 mizu_ix_skip
 mizu_ix_tag_of
 mizu_ix_utf8_valid

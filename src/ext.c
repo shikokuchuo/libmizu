@@ -58,19 +58,19 @@ void mizu_store_na_real(void *dst) {
 }
 
 uint64_t mizu_aux_rawspill_pool(int type, uint32_t name_len) {
-  return (uint64_t) (uint32_t) type | ((uint64_t) name_len << 8);
+  return MIZU_AUX_PACK(type, name_len);
 }
 
 uint64_t mizu_aux_shm_vec(int type, uint64_t total) {
-  return (uint64_t) (uint32_t) type | (total << 8);
+  return MIZU_AUX_PACK(type, total);
 }
 
 int mizu_aux_type(uint64_t aux) {
-  return (int) (aux & 0xff);
+  return (int) (aux & MIZU_AUX_TYPE_MASK);
 }
 
 uint64_t mizu_aux_hi(uint64_t aux) {
-  return aux >> 8;
+  return aux >> MIZU_AUX_HI_SHIFT;
 }
 
 void mizu_mizh_write(void *base, int wire_type, int64_t n_elems) {
@@ -211,6 +211,15 @@ size_t mizu_ix_put_err(unsigned char *dst, int has_index, uint64_t index,
 size_t mizu_ix_put_task(unsigned char *dst, int target, int kind,
                        uint64_t ident) {
   return mizu_ext_ix_put_task_impl(dst, target, kind, ident);
+}
+
+int64_t mizu_ix_runner_gen_pack(uint32_t ordinal, uint32_t generation) {
+  return mizu_ext_ix_runner_gen_pack_impl(ordinal, generation);
+}
+
+void mizu_ix_runner_gen_unpack(int64_t word, uint32_t *ordinal,
+                              uint32_t *generation) {
+  mizu_ext_ix_runner_gen_unpack_impl(word, ordinal, generation);
 }
 
 size_t mizu_ix_put_ref(unsigned char *dst, const void *name,

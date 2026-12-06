@@ -20,6 +20,9 @@ Versions carry an ABI contract: any wire-format change bumps
   (binding-author tier): open an Arrow frame without walking its string
   columns, so a column registered as a remote leaf is never walked.
 - Core test builds now enable file/line debug assertions through `MIZU_DEBUG`.
+- A new human-readable ABI manifest checks wire layouts and constants against
+  the v0.1.0 baseline. CI rejects changed or removed entries. Compatible
+  additions require a reviewed compatibility record.
 - The binding-author tier adds named MIZH/MIZS/MIZL field and directory
   offsets, MIZS geometry and MIZL entry macros, aux packing, task-stream peek
   offsets and kinds, and morsel CLAIM-word helpers. These additive source-level
@@ -28,6 +31,11 @@ Versions carry an ABI contract: any wire-format change bumps
   `MIZU_ABI_VERSION`. The new `mizu_entity`, `MIZU_TASK_RS_BITS`, and
   result-state width names stay in `mizu.h` because they describe its existing
   public channel and task/result-slot wire structures.
+- `mizu.h` now provides stable names for additional wire constants, including
+  states, flags, limits, and `NA_real_` bit patterns.
+- The next ext-tier minor release adds names for existing constants and the
+  `mizu_ix_runner_gen_pack` / `mizu_ix_runner_gen_unpack` helpers. Both helpers
+  have C inline and exported forms.
 
 ### Changed
 

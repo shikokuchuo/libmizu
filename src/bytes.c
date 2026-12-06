@@ -69,7 +69,7 @@ static int bytes_resolve(const mizu_slot_hdr *hdr, const uint8_t *payload,
       /* pool framing: the region name in the payload, its length and the
          wire type packed in aux (the channel's arena framing of this
          kind is resolved by the transport before the call) */
-      uint32_t name_len = (uint32_t) (hdr->aux >> 8);
+      uint32_t name_len = (uint32_t) mizu_aux_hi(hdr->aux);
       mizu_shm *shm = mizu_read_region(ctx, payload, name_len);
       if (shm == NULL) return -1;
       if (hdr->len > shm->size) return bytes_decline(ctx, "torn payload header");

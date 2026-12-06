@@ -112,9 +112,10 @@ FUZZ_CPPFLAGS = -Iinclude -Isrc $(FEATURE_CPPFLAGS) $(TEST_CPPFLAGS)
 FUZZ_CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Werror \
               -g -O1 $(FUZZ_SAN) -fno-omit-frame-pointer
 
-.PHONY: all static shared test test-unit test-tools test-ext test-integration \
-        test-soak test-fuzz test-amalgamation check-release bench coverage \
-        coverage-run coverage-export install uninstall clean amalgamation tidy docs
+.PHONY: all static shared test test-unit test-tools test-ext test-abi \
+        test-abi-policy check-abi-release abi-manifest test-integration test-soak \
+        test-fuzz test-amalgamation check-release bench coverage coverage-run \
+        coverage-export install uninstall clean amalgamation tidy docs
 
 all: static shared
 
@@ -176,11 +177,47 @@ tests/ext_surface: tests/ext_surface.c $(TEST_STATIC)
 test-ext: tests/ext_surface
 	@./tests/ext_surface
 
-test: test-unit test-ext
+ABI_DEBUG_PROBE := build/abi/probe-debug
+ABI_RELEASE_PROBE := build/abi/probe-release
+ABI_DEBUG_MANIFEST := build/abi/manifest-debug.txt
+ABI_RELEASE_MANIFEST := build/abi/manifest-release.txt
 
-test-tools:
+$(ABI_DEBUG_PROBE): tests/abi_manifest.c include/mizu.h include/mizu_ext.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
+
+$(ABI_RELEASE_PROBE): tests/abi_manifest.c include/mizu.h include/mizu_ext.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
+
+$(ABI_DEBUG_MANIFEST): $(ABI_DEBUG_PROBE)
+	./$< > $@
+
+$(ABI_RELEASE_MANIFEST): $(ABI_RELEASE_PROBE)
+	./$< > $@
+
+test-abi: $(ABI_DEBUG_MANIFEST) $(ABI_RELEASE_MANIFEST)
+	./$(ABI_DEBUG_PROBE) --compare $(ABI_DEBUG_MANIFEST) $(ABI_RELEASE_MANIFEST)
+
+test-abi-policy: $(ABI_RELEASE_MANIFEST)
+	python3 tools/abi_manifest.py check --baseline abi/baseline.manifest \
+	  --current $(ABI_RELEASE_MANIFEST) --records abi/compatibility.json
+
+abi-manifest: $(ABI_RELEASE_PROBE)
+	python3 tools/abi_manifest.py generate --probe $(ABI_RELEASE_PROBE) \
+	  --output build/abi/current.manifest
+
+check-abi-release: test-abi
+	python3 tools/abi_manifest.py check --baseline abi/baseline.manifest \
+	  --current $(ABI_RELEASE_MANIFEST) --records abi/compatibility.json \
+	  --require-release "$(RELEASE)" --require-no-records
+
+test: test-unit test-ext test-abi
+
+test-tools: test-abi-policy
 	python3 tools/test_paired_ab.py
 	python3 tools/test_interop_corpus.py
+	python3 tools/test_abi_manifest.py
 	tools/check-rmw.sh
 	tools/test_check_rmw.sh
 	tools/test_check_release.sh
@@ -300,9 +337,9 @@ build/release/%: tests/unit/%.c $(STATIC)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(STATIC) $(LDLIBS)
 
-check-release: build/release/test_assert build/release/test_wire \
-               build/release/test_spill build/release/test_stage_bytes \
-               build/release/test_arrow
+check-release: test-abi test-abi-policy build/release/test_assert \
+               build/release/test_wire build/release/test_spill \
+               build/release/test_stage_bytes build/release/test_arrow
 	./build/release/test_assert
 	./build/release/test_wire
 	./build/release/test_spill

@@ -64,7 +64,7 @@ static void mizh_tests(void) {
   int64_t n = 0, valid[2] = { 1, 1 };
   assert(mizu_mizh_check(r, sizeof r, &type, &n, valid) == 0);
   assert(type == MIZU_TYPE_REAL && n == 3);
-  assert(valid[0] == 0 && valid[1] == 0);
+  assert(valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_ABSENT);
 
   assert(mizu_mizh_check(r, MIZU_HEADER_SIZE - 1, &type, &n, valid) != 0);
   /* an unknown set bit in the flags word rejects; S4 (bit 0) passes */
@@ -74,9 +74,9 @@ static void mizh_tests(void) {
   assert(mizu_mizh_check(r, sizeof r, &type, &n, valid) == 0);
   flags_word(r, 0u);
 
-  mizu_mizh_validity_set(r, 0, -1);
+  mizu_mizh_validity_set(r, MIZU_VALID_ABSENT, MIZU_VALID_NA_FREE);
   assert(mizu_mizh_check(r, sizeof r, &type, &n, valid) == 0 &&
-         valid[0] == 0 && valid[1] == -1);
+         valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_NA_FREE);
   mizu_mizh_validity_set(r, 0, 1);              /* {0, count} is neither */
   assert(mizu_mizh_check(r, sizeof r, &type, &n, valid) != 0);
   mizu_mizh_validity_set(r, 8, 0);              /* misaligned offset */
@@ -124,13 +124,13 @@ static void mizl_tests(void) {
   int64_t n = 0, aoff = 0, asz = 0, valid[2] = { 1, 1 };
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) == 0);
   assert(n == 2 && aoff == 384 && asz == 0);
-  assert(valid[0] == 0 && valid[1] == 0);
+  assert(valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_ABSENT);
 
   mizu_mizl_entry e;
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) == 0);
   assert(e.data_offset == 128 && e.data_size == 24 &&
          e.sexptype == MIZU_TYPE_REAL && e.length == 3 &&
-         e.valid[0] == 0 && e.valid[1] == 0);
+         e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_ABSENT);
   assert(mizu_mizl_elem(r, sizeof r, 1, &e) == 0);
   assert(e.sexptype == MIZU_TYPE_STR && e.length == 2);
   assert(mizu_mizl_elem(r, sizeof r, 2, &e) != 0);   /* past n */
@@ -158,7 +158,7 @@ static void mizl_tests(void) {
   /* a well-formed remote leaf (tag 33): the span is the identifier, and
      length / attrs_size describe the referenced column as resolved */
   put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_DATA_SIZE_OFF, 20);
-  put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF, 33);
+  put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF, MIZU_MIZL_TAG_REMOTE);
   put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_LENGTH_OFF, 1000000);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) == 0);
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) == 0 &&
@@ -176,17 +176,17 @@ static void mizl_tests(void) {
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
   put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_LENGTH_OFF, 1000000);
   put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF,
-        33 | MIZU_MIZL_S4);                         /* S4 bit set */
+        MIZU_MIZL_TAG_REMOTE | MIZU_MIZL_S4);                         /* S4 bit set */
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
   put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF, MIZU_TYPE_REAL);
   put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_DATA_SIZE_OFF, 24);
   put64(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_LENGTH_OFF, 3);
 
   /* the header validity table: {0, -1} covers every leaf */
-  mizu_mizh_validity_set(r, 0, -1);
+  mizu_mizh_validity_set(r, MIZU_VALID_ABSENT, MIZU_VALID_NA_FREE);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) == 0 &&
-         valid[0] == 0 && valid[1] == -1);
-  assert(mizu_mizl_elem(r, sizeof r, 1, &e) == 0 && e.valid[1] == -1);
+         valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_NA_FREE);
+  assert(mizu_mizl_elem(r, sizeof r, 1, &e) == 0 && e.valid[1] == MIZU_VALID_NA_FREE);
 
   /* a present table at 448: REAL leaf bitmap at 512, STR leaf {0, 0} */
   mizu_mizh_validity_set(r, 448, 1);
@@ -199,7 +199,7 @@ static void mizl_tests(void) {
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) == 0 &&
          e.valid[0] == 512 && e.valid[1] == 1);
   assert(mizu_mizl_elem(r, sizeof r, 1, &e) == 0 &&
-         e.valid[0] == 0 && e.valid[1] == 0);
+         e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_ABSENT);
 
   /* a header total above the directory entry count is accepted... */
   mizu_mizh_validity_set(r, 448, 3);            /* 3 > n = 2, <= sum 3 */
@@ -224,24 +224,24 @@ static void mizl_tests(void) {
 
   /* a remote leaf's table row is a {0,0} / {0,-1} claim alone — a bitmap
      offset is region-local and rejects at elem time */
-  put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF, 33);
+  put32(r, MIZU_MIZL_ENTRY_OFF(0) + MIZU_MIZL_SEXPTYPE_OFF, MIZU_MIZL_TAG_REMOTE);
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) != 0);   /* row {512, 4} */
   put64(r, 448, 0);
   put64(r, 456, -1);
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) == 0 &&
-         e.valid[0] == 0 && e.valid[1] == -1);
+         e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_NA_FREE);
   put64(r, 456, 0);
   assert(mizu_mizl_elem(r, sizeof r, 0, &e) == 0 &&
-         e.valid[0] == 0 && e.valid[1] == 0);
+         e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_ABSENT);
 
   /* an all-remote tree: a remote column contributes no bitmap and no
      count to the header validity, so tallying one checks as corrupt */
-  put32(r, MIZU_MIZL_ENTRY_OFF(1) + MIZU_MIZL_SEXPTYPE_OFF, 33);
+  put32(r, MIZU_MIZL_ENTRY_OFF(1) + MIZU_MIZL_SEXPTYPE_OFF, MIZU_MIZL_TAG_REMOTE);
   mizu_mizh_validity_set(r, 448, 0);
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) == 0 &&
          valid[0] == 448 && valid[1] == 0);
   assert(mizu_mizl_elem(r, sizeof r, 1, &e) == 0 &&
-         e.valid[0] == 0 && e.valid[1] == 0);
+         e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_ABSENT);
   mizu_mizh_validity_set(r, 448, 1);            /* remote nulls tallied */
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
 }

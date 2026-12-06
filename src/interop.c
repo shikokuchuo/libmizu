@@ -161,7 +161,7 @@ mizu_status mizu_ix_next(mizu_ix *cur, mizu_ix_item *it) {
     if (!ix_has(cur, 1))
       IX_FAIL(cur, "truncated interop stream");
     const uint32_t v = cur->p[0];
-    if (v > 2)
+    if (v > MIZU_IX_LGL_NA)
       IX_FAIL(cur, "malformed interop stream: an lgl1 value past 2");
     cur->p++;
     it->kind = MIZU_IX_LGL;
@@ -298,11 +298,11 @@ mizu_status mizu_ix_next(mizu_ix *cur, mizu_ix_item *it) {
     uint16_t flags;
     memcpy(&flags, cur->p, 2);
     cur->p += 2;
-    if ((flags & ~(uint16_t) 1u) != 0)
+    if ((flags & ~(uint16_t) MIZU_IX_ERR_HAS_INDEX) != 0)
       IX_FAIL(cur, "malformed interop stream: unknown err flag bits set");
     it->kind = MIZU_IX_ERR;
     it->err_flags = flags;
-    if ((flags & 1u) != 0) {
+    if ((flags & MIZU_IX_ERR_HAS_INDEX) != 0) {
       if (!ix_has(cur, 8))
         IX_FAIL(cur, "truncated interop stream");
       memcpy(&it->err_index, cur->p, 8);
