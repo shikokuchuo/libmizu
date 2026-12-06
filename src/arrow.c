@@ -2287,7 +2287,7 @@ static void arrow_ixe_frame_dict(arrow_ixe *e, const mizu_arrow *a) {
     const size_t n = a->root_blob_len - 2;
     if (!arrow_ixe_reserve(e, n)) return;
     if (e->dst != NULL) {
-      memcpy(ARROW_IXE_DST(e), (const uint8_t *) a->root_blob + 2, n);
+      memcpy(e->dst + e->total, (const uint8_t *) a->root_blob + 2, n);
     }
     e->total += n;
     return;
