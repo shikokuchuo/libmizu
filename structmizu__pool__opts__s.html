@@ -110,7 +110,7 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>max_workers</b></
 <tr class="memdesc:a2f3bbbe7f4e964fb348d88c1c10c8025"><td class="mdescLeft">&#160;</td><td class="mdescRight">&lt;= MIZU_MAX_WORKERS <br /></td></tr>
 <tr class="memitem:a1a52a7c30e013b83b4d01093ed74a271" id="r_a1a52a7c30e013b83b4d01093ed74a271"><td class="memItemLeft" align="right" valign="top"><a id="a1a52a7c30e013b83b4d01093ed74a271" name="a1a52a7c30e013b83b4d01093ed74a271"></a>
 uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>max_submitters</b></td></tr>
-<tr class="memdesc:a1a52a7c30e013b83b4d01093ed74a271"><td class="mdescLeft">&#160;</td><td class="mdescRight">&lt;= 64 <br /></td></tr>
+<tr class="memdesc:a1a52a7c30e013b83b4d01093ed74a271"><td class="mdescLeft">&#160;</td><td class="mdescRight">&lt;= MIZU_MAX_SUBMITTERS <br /></td></tr>
 <tr class="memitem:a4d913e8cbc2c6cd6110184347a8194f3" id="r_a4d913e8cbc2c6cd6110184347a8194f3"><td class="memItemLeft" align="right" valign="top"><a id="a4d913e8cbc2c6cd6110184347a8194f3" name="a4d913e8cbc2c6cd6110184347a8194f3"></a>
 uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>injection_cap</b></td></tr>
 <tr class="memdesc:a4d913e8cbc2c6cd6110184347a8194f3"><td class="mdescLeft">&#160;</td><td class="mdescRight">entries per submitter ring, power of two <br /></td></tr>
@@ -119,7 +119,7 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>per_worker_cap</b
 <tr class="memdesc:aac472027ca0330555ce3fac1e727dfcb"><td class="mdescLeft">&#160;</td><td class="mdescRight">deque entries per worker, power of two <br /></td></tr>
 <tr class="memitem:abb6a1bfa125fe9ecc005ff0a1950173d" id="r_abb6a1bfa125fe9ecc005ff0a1950173d"><td class="memItemLeft" align="right" valign="top"><a id="abb6a1bfa125fe9ecc005ff0a1950173d" name="abb6a1bfa125fe9ecc005ff0a1950173d"></a>
 uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>result_slots</b></td></tr>
-<tr class="memdesc:abb6a1bfa125fe9ecc005ff0a1950173d"><td class="mdescLeft">&#160;</td><td class="mdescRight">rounded up to a multiple of max_submitters <br /></td></tr>
+<tr class="memdesc:abb6a1bfa125fe9ecc005ff0a1950173d"><td class="mdescLeft">&#160;</td><td class="mdescRight">&lt;= MIZU_RS_SLOTS_MAX; rounded up to a multiple of max_submitters <br /></td></tr>
 <tr class="memitem:a468030fad81b1280d01263d7789d05da" id="r_a468030fad81b1280d01263d7789d05da"><td class="memItemLeft" align="right" valign="top"><a id="a468030fad81b1280d01263d7789d05da" name="a468030fad81b1280d01263d7789d05da"></a>
 uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>slot_size</b></td></tr>
 <tr class="memdesc:a468030fad81b1280d01263d7789d05da"><td class="mdescLeft">&#160;</td><td class="mdescRight">bytes per entry / result slot, pow2, 128..2^20 <br /></td></tr>

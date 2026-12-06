@@ -162,6 +162,9 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 <tr class="memitem:a8e924e2d2ea46a9922aac7253cbd0e33" id="r_a8e924e2d2ea46a9922aac7253cbd0e33"><td class="memItemLeft" align="right" valign="top"><a id="a8e924e2d2ea46a9922aac7253cbd0e33" name="a8e924e2d2ea46a9922aac7253cbd0e33"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_OPEN_CACHE_MAX</b>&#160;&#160;&#160;16</td></tr>
 <tr class="memdesc:a8e924e2d2ea46a9922aac7253cbd0e33"><td class="mdescLeft">&#160;</td><td class="mdescRight">The core's consumer SHM_RAW mapping cache size; a binding sizes its own view cache to match. <br /></td></tr>
+<tr class="memitem:a8a9378445c65242815206965b1193ab7" id="r_a8a9378445c65242815206965b1193ab7"><td class="memItemLeft" align="right" valign="top"><a id="a8a9378445c65242815206965b1193ab7" name="a8a9378445c65242815206965b1193ab7"></a>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_POOL_SLOT_MIN</b>&#160;&#160;&#160;128u</td></tr>
+<tr class="memdesc:a8a9378445c65242815206965b1193ab7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Minimum pool entry / result-slot size. <br /></td></tr>
 <tr class="memitem:aa35eda60e5d8ba03789b8fd3c715acc1" id="r_aa35eda60e5d8ba03789b8fd3c715acc1"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa35eda60e5d8ba03789b8fd3c715acc1">MIZU_CODEC_MAGIC</a>&#160;&#160;&#160;0x52u</td></tr>
 <tr class="memdesc:aa35eda60e5d8ba03789b8fd3c715acc1"><td class="mdescLeft">&#160;</td><td class="mdescRight">The self-describing stream dispatch byte: payload byte 0 of an INLINE frame, where an R native stream carries 'B'/'X'.  <br /></td></tr>
 <tr class="memitem:a3cc5f137d434a4a7e292b69c9177f040" id="r_a3cc5f137d434a4a7e292b69c9177f040"><td class="memItemLeft" align="right" valign="top"><a id="a3cc5f137d434a4a7e292b69c9177f040" name="a3cc5f137d434a4a7e292b69c9177f040"></a>
@@ -207,6 +210,8 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 <tr class="memdesc:a98482f75d4b846bce9bab808001504fd"><td class="mdescLeft">&#160;</td><td class="mdescRight">reads ordered factors: the factor attr shape whose class is the two-element strv c("ordered", "factor") — on the 'I' inline form, the layout attribute blob, and an Arrow frame's dictionary column <br /></td></tr>
 <tr class="memitem:a5b840ab0de642c2462a22c967295f6e2" id="r_a5b840ab0de642c2462a22c967295f6e2"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5b840ab0de642c2462a22c967295f6e2">MIZU_IDENT</a>(lang,  caps)</td></tr>
 <tr class="memdesc:a5b840ab0de642c2462a22c967295f6e2"><td class="mdescLeft">&#160;</td><td class="mdescRight">The identity word: the language in bits 0-7, the 32-bit capability mask in bits 32-63, bits 8-31 reserved: written zero and ignored by readers (a negotiation word, so a later field needs no reader taught to skip it).  <br /></td></tr>
+<tr class="memitem:a57fb8d4e353789311a1add71ead7bd33" id="r_a57fb8d4e353789311a1add71ead7bd33"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a57fb8d4e353789311a1add71ead7bd33">MIZU_IDENT_LANG</a>(w)</td></tr>
+<tr class="memitem:ac8785e9cd806dff3e88c40726caa7d52" id="r_ac8785e9cd806dff3e88c40726caa7d52"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac8785e9cd806dff3e88c40726caa7d52">MIZU_IDENT_CAPS</a>(w)</td></tr>
 <tr class="memitem:a8b5190cadbc71574f32687e4ab3d94b9" id="r_a8b5190cadbc71574f32687e4ab3d94b9"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8b5190cadbc71574f32687e4ab3d94b9">MIZU_READ_CONSUME</a>&#160;&#160;&#160;1u</td></tr>
 <tr class="memdesc:a8b5190cadbc71574f32687e4ab3d94b9"><td class="mdescLeft">&#160;</td><td class="mdescRight">read_fn flags (ctx-&gt;flags, zero at each read's start): CONSUME makes a NULL return consume the slot exactly as on success while the verb still returns MIZU_ERR (the foreign/corrupt-payload contract; see the seam comment above).  <br /></td></tr>
 <tr class="memitem:aff1c67a263cde261afa7dbc198f68829" id="r_aff1c67a263cde261afa7dbc198f68829"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aff1c67a263cde261afa7dbc198f68829">MIZU_BINDING_SPLIT_WAITER</a>&#160;&#160;&#160;1u</td></tr>
@@ -284,15 +289,21 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_IX_DEPTH_MAX</b>&#160;&#160;&#160;64</td></tr>
 <tr class="memitem:a2d2f8086fe3a66d71650268cceb9aaa7" id="r_a2d2f8086fe3a66d71650268cceb9aaa7"><td class="memItemLeft" align="right" valign="top"><a id="a2d2f8086fe3a66d71650268cceb9aaa7" name="a2d2f8086fe3a66d71650268cceb9aaa7"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_IX_TAG8_SIZE</b>&#160;&#160;&#160;9u</td></tr>
+<tr class="memitem:a262672b8a56e94bfbeab297ec579505b" id="r_a262672b8a56e94bfbeab297ec579505b"><td class="memItemLeft" align="right" valign="top"><a id="a262672b8a56e94bfbeab297ec579505b" name="a262672b8a56e94bfbeab297ec579505b"></a>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_IX_LGL_NA</b>&#160;&#160;&#160;2</td></tr>
 <tr class="memitem:a49c95df2932bee3bcb10527747714507" id="r_a49c95df2932bee3bcb10527747714507"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a49c95df2932bee3bcb10527747714507">MIZU_IX_TASK_OFF_TAG</a>&#160;&#160;&#160;2u</td></tr>
 <tr class="memdesc:a49c95df2932bee3bcb10527747714507"><td class="mdescLeft">&#160;</td><td class="mdescRight">Cursor-less task-stream peeks: the complete stream's two-byte 'I' header precedes these offsets.  <br /></td></tr>
 <tr class="memitem:a15e9de0ae562a4887bfdd18e1c82482d" id="r_a15e9de0ae562a4887bfdd18e1c82482d"><td class="memItemLeft" align="right" valign="top"><a id="a15e9de0ae562a4887bfdd18e1c82482d" name="a15e9de0ae562a4887bfdd18e1c82482d"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_IX_TASK_OFF_TARGET</b>&#160;&#160;&#160;3u</td></tr>
 <tr class="memitem:a672cc97f72eae985baa4516b2f9ad81a" id="r_a672cc97f72eae985baa4516b2f9ad81a"><td class="memItemLeft" align="right" valign="top"><a id="a672cc97f72eae985baa4516b2f9ad81a" name="a672cc97f72eae985baa4516b2f9ad81a"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_IX_TASK_OFF_KIND</b>&#160;&#160;&#160;4u</td></tr>
+<tr class="memitem:aec34e03c5495971d16cd246c03696648" id="r_aec34e03c5495971d16cd246c03696648"><td class="memItemLeft" align="right" valign="top"><a id="aec34e03c5495971d16cd246c03696648" name="aec34e03c5495971d16cd246c03696648"></a>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_IX_RUNNER_GEN_SHIFT</b>&#160;&#160;&#160;32</td></tr>
+<tr class="memitem:ac0256a69092adc792003818a1d9fd1a7" id="r_ac0256a69092adc792003818a1d9fd1a7"><td class="memItemLeft" align="right" valign="top"><a id="ac0256a69092adc792003818a1d9fd1a7" name="ac0256a69092adc792003818a1d9fd1a7"></a>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_IX_ERR_HAS_INDEX</b>&#160;&#160;&#160;1u</td></tr>
+<tr class="memdesc:ac0256a69092adc792003818a1d9fd1a7"><td class="mdescLeft">&#160;</td><td class="mdescRight">The err framer's budget constants (mizu_ix_write_err below), the wire authority for the bounded err item: magic + version + tag + flags + index + three counted lengths of headroom, and the type span's share cap. <br /></td></tr>
 <tr class="memitem:ae4e04a118d8555a16f1930148c01f6fd" id="r_ae4e04a118d8555a16f1930148c01f6fd"><td class="memItemLeft" align="right" valign="top"><a id="ae4e04a118d8555a16f1930148c01f6fd" name="ae4e04a118d8555a16f1930148c01f6fd"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_IX_ERR_OVERHEAD</b>&#160;&#160;&#160;(2u + 1u + 2u + 8u + 3u * 4u)</td></tr>
-<tr class="memdesc:ae4e04a118d8555a16f1930148c01f6fd"><td class="mdescLeft">&#160;</td><td class="mdescRight">The err framer's budget constants (mizu_ix_write_err below), the wire authority for the bounded err item: magic + version + tag + flags + index + three counted lengths of headroom, and the type span's share cap. <br /></td></tr>
 <tr class="memitem:aa7745faa1690a4a8445689f7282d2dce" id="r_aa7745faa1690a4a8445689f7282d2dce"><td class="memItemLeft" align="right" valign="top"><a id="aa7745faa1690a4a8445689f7282d2dce" name="aa7745faa1690a4a8445689f7282d2dce"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_IX_ERR_TYPE_SHARE</b>&#160;&#160;&#160;128u</td></tr>
 <tr class="memitem:a0a5dc7b08113bcb5a6cbbc2e5b502efe" id="r_a0a5dc7b08113bcb5a6cbbc2e5b502efe"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0a5dc7b08113bcb5a6cbbc2e5b502efe">MIZU_IX_ATTR_NAMES</a>&#160;&#160;&#160;&quot;names&quot;</td></tr>
@@ -496,34 +507,38 @@ Enumerations</h2></td></tr>
 <br />
  }</td></tr>
 <tr class="memdesc:aed2a35867b0efb23c718fcff6f1aa9ee"><td class="mdescLeft">&#160;</td><td class="mdescRight">What mizu_ix_next yields.  <a href="#aed2a35867b0efb23c718fcff6f1aa9ee">More...</a><br /></td></tr>
-<tr class="memitem:a226c4d6a70a15e74ed419b2dbc0b386e" id="r_a226c4d6a70a15e74ed419b2dbc0b386e"><td class="memItemLeft" align="right" valign="top">enum &#160;</td><td class="memItemRight" valign="bottom">{ <br />
-&#160;&#160;<a class="el" href="#a226c4d6a70a15e74ed419b2dbc0b386ea65b04e9ff5f523ae6e849d6d68df7ba9">MIZU_CVT_COPY</a> = 0
-, <a class="el" href="#a226c4d6a70a15e74ed419b2dbc0b386eac6bea9ed2d6ecd6e1c6fe2b3f7a3c78e">MIZU_CVT_I8_INT</a>
-, <b>MIZU_CVT_I16_INT</b>
-, <a class="el" href="#a226c4d6a70a15e74ed419b2dbc0b386ea18b7df4bc021ecfe0d94b0c6fc3ece5c">MIZU_CVT_U16_INT</a>
-, <br />
-&#160;&#160;<a class="el" href="#a226c4d6a70a15e74ed419b2dbc0b386ea7620385fecc7d007ee3bf4eb9b8d0ddb">MIZU_CVT_U32_REAL</a>
-, <a class="el" href="#a226c4d6a70a15e74ed419b2dbc0b386ea909165a0bec041b390032edd88b1fa0d">MIZU_CVT_U64_INT64</a>
-, <a class="el" href="#a226c4d6a70a15e74ed419b2dbc0b386ead186e594d9ba41fa7bdad5f40c8fc42e">MIZU_CVT_F16_REAL</a>
-, <a class="el" href="#a226c4d6a70a15e74ed419b2dbc0b386ea840ed29e6e7ac7452b9b2f062cb5c01e">MIZU_CVT_F32_REAL</a>
-, <br />
-&#160;&#160;<a class="el" href="#a226c4d6a70a15e74ed419b2dbc0b386ea80fb9e257cf6065e3f3c8467dd06106a">MIZU_CVT_BOOL8_LGL</a>
-, <a class="el" href="#a226c4d6a70a15e74ed419b2dbc0b386ea9f108194359b26a70110bb3cfafdf937">MIZU_CVT_BIT_LGL</a>
-, <a class="el" href="#a226c4d6a70a15e74ed419b2dbc0b386eacc49549fd5fd3fb0b09e006a6312d94c">MIZU_CVT_C64_CPLX</a>
-<br />
+<tr class="memitem:a226c4d6a70a15e74ed419b2dbc0b386e" id="r_a226c4d6a70a15e74ed419b2dbc0b386e"><td class="memItemLeft" align="right" valign="top"><a id="a226c4d6a70a15e74ed419b2dbc0b386e" name="a226c4d6a70a15e74ed419b2dbc0b386e"></a>enum &#160;</td><td class="memItemRight" valign="bottom">{ <b>MIZU_ARROW_STR_UTF8</b> = 1
+, <b>MIZU_ARROW_STR_LARGE</b> = 2
+, <b>MIZU_ARROW_STR_VIEW</b> = 3
  }</td></tr>
-<tr class="memdesc:a226c4d6a70a15e74ed419b2dbc0b386e"><td class="mdescLeft">&#160;</td><td class="mdescRight">The fixed-width conversion rows: an element width pair plus the kernel, producing a MIZU_TYPE_* leaf.  <a href="#a226c4d6a70a15e74ed419b2dbc0b386e">More...</a><br /></td></tr>
 <tr class="memitem:ac3cfc0fcfab83606f0e896a5e174591f" id="r_ac3cfc0fcfab83606f0e896a5e174591f"><td class="memItemLeft" align="right" valign="top">enum &#160;</td><td class="memItemRight" valign="bottom">{ <br />
-&#160;&#160;<a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fa259c1c2c0f135846860c09eb17ea70ea">MIZU_ARROW_CVT</a> = 0
-, <a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fada854f1ac2ac098d7fc9917bb81b1b30">MIZU_ARROW_STR</a>
-, <a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fad0672a2bc18c5b4e46aec19c11783b6e">MIZU_ARROW_DICT</a>
-, <a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fabe824dd50bfd2fd551a8f6015c65327b">MIZU_ARROW_DATE</a>
+&#160;&#160;<a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fa65b04e9ff5f523ae6e849d6d68df7ba9">MIZU_CVT_COPY</a> = 0
+, <a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fac6bea9ed2d6ecd6e1c6fe2b3f7a3c78e">MIZU_CVT_I8_INT</a>
+, <b>MIZU_CVT_I16_INT</b>
+, <a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fa18b7df4bc021ecfe0d94b0c6fc3ece5c">MIZU_CVT_U16_INT</a>
 , <br />
-&#160;&#160;<a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fa0d8d56dac1bf8dc9f423a0e321cb1495">MIZU_ARROW_TS</a>
-, <a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fa1e6944edb3ead7cacbf042365c1042b5">MIZU_ARROW_TD</a>
+&#160;&#160;<a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fa7620385fecc7d007ee3bf4eb9b8d0ddb">MIZU_CVT_U32_REAL</a>
+, <a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fa909165a0bec041b390032edd88b1fa0d">MIZU_CVT_U64_INT64</a>
+, <a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fad186e594d9ba41fa7bdad5f40c8fc42e">MIZU_CVT_F16_REAL</a>
+, <a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fa840ed29e6e7ac7452b9b2f062cb5c01e">MIZU_CVT_F32_REAL</a>
+, <br />
+&#160;&#160;<a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fa80fb9e257cf6065e3f3c8467dd06106a">MIZU_CVT_BOOL8_LGL</a>
+, <a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591fa9f108194359b26a70110bb3cfafdf937">MIZU_CVT_BIT_LGL</a>
+, <a class="el" href="#ac3cfc0fcfab83606f0e896a5e174591facc49549fd5fd3fb0b09e006a6312d94c">MIZU_CVT_C64_CPLX</a>
 <br />
  }</td></tr>
-<tr class="memdesc:ac3cfc0fcfab83606f0e896a5e174591f"><td class="mdescLeft">&#160;</td><td class="mdescRight">The per-column classification, mizu_arrow_col_info's out-param: the kind, the conversion row, and the string-form particulars a binding's own emitters key on.  <a href="#ac3cfc0fcfab83606f0e896a5e174591f">More...</a><br /></td></tr>
+<tr class="memdesc:ac3cfc0fcfab83606f0e896a5e174591f"><td class="mdescLeft">&#160;</td><td class="mdescRight">The fixed-width conversion rows: an element width pair plus the kernel, producing a MIZU_TYPE_* leaf.  <a href="#ac3cfc0fcfab83606f0e896a5e174591f">More...</a><br /></td></tr>
+<tr class="memitem:a6dc2e5d7a77bb2d1d90715ab21be605e" id="r_a6dc2e5d7a77bb2d1d90715ab21be605e"><td class="memItemLeft" align="right" valign="top">enum &#160;</td><td class="memItemRight" valign="bottom">{ <br />
+&#160;&#160;<a class="el" href="#a6dc2e5d7a77bb2d1d90715ab21be605ea259c1c2c0f135846860c09eb17ea70ea">MIZU_ARROW_CVT</a> = 0
+, <a class="el" href="#a6dc2e5d7a77bb2d1d90715ab21be605eada854f1ac2ac098d7fc9917bb81b1b30">MIZU_ARROW_STR</a>
+, <a class="el" href="#a6dc2e5d7a77bb2d1d90715ab21be605ead0672a2bc18c5b4e46aec19c11783b6e">MIZU_ARROW_DICT</a>
+, <a class="el" href="#a6dc2e5d7a77bb2d1d90715ab21be605eabe824dd50bfd2fd551a8f6015c65327b">MIZU_ARROW_DATE</a>
+, <br />
+&#160;&#160;<a class="el" href="#a6dc2e5d7a77bb2d1d90715ab21be605ea0d8d56dac1bf8dc9f423a0e321cb1495">MIZU_ARROW_TS</a>
+, <a class="el" href="#a6dc2e5d7a77bb2d1d90715ab21be605ea1e6944edb3ead7cacbf042365c1042b5">MIZU_ARROW_TD</a>
+<br />
+ }</td></tr>
+<tr class="memdesc:a6dc2e5d7a77bb2d1d90715ab21be605e"><td class="mdescLeft">&#160;</td><td class="mdescRight">The per-column classification, mizu_arrow_col_info's out-param: the kind, the conversion row, and the string-form particulars a binding's own emitters key on.  <a href="#a6dc2e5d7a77bb2d1d90715ab21be605e">More...</a><br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-func-members" class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
@@ -745,6 +760,10 @@ static void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_mizh_vali
 <tr class="memdesc:a0bff4a01bf046367912ae2c9bf6771f4"><td class="mdescLeft">&#160;</td><td class="mdescRight">The sentinels-to-bitmap scan: bit (bit_off + i) of bitmap records element i of src, 1 = present (the MIZS string block's convention); a type with no missing sentinel is all-present.  <br /></td></tr>
 <tr class="memitem:ae0e71cd0b6440e20bbec19d43f7efc2d" id="r_ae0e71cd0b6440e20bbec19d43f7efc2d"><td class="memItemLeft" align="right" valign="top">static uint64_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae0e71cd0b6440e20bbec19d43f7efc2d">mizu_na_apply</a> (int type, void *dst, const void *src, const uint8_t *bitmap, uint64_t n)</td></tr>
 <tr class="memdesc:ae0e71cd0b6440e20bbec19d43f7efc2d"><td class="mdescLeft">&#160;</td><td class="mdescRight">The bitmap-to-sentinels copy: n elements land at dst, the clear bits' elements written as the wire type's missing sentinel.  <br /></td></tr>
+<tr class="memitem:ad9e26757671fc802a23ff228b2141ee4" id="r_ad9e26757671fc802a23ff228b2141ee4"><td class="memItemLeft" align="right" valign="top"><a id="ad9e26757671fc802a23ff228b2141ee4" name="ad9e26757671fc802a23ff228b2141ee4"></a>
+static int64_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_ix_runner_gen_pack_impl</b> (uint32_t ordinal, uint32_t generation)</td></tr>
+<tr class="memitem:abb2405700cbaa7bb8474ff6f7bb45949" id="r_abb2405700cbaa7bb8474ff6f7bb45949"><td class="memItemLeft" align="right" valign="top"><a id="abb2405700cbaa7bb8474ff6f7bb45949" name="abb2405700cbaa7bb8474ff6f7bb45949"></a>
+static void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_ix_runner_gen_unpack_impl</b> (int64_t word, uint32_t *ordinal, uint32_t *generation)</td></tr>
 <tr class="memitem:a4738f6b64f1777e49ab4ccf0003279a2" id="r_a4738f6b64f1777e49ab4ccf0003279a2"><td class="memItemLeft" align="right" valign="top"><a class="el" href="mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4738f6b64f1777e49ab4ccf0003279a2">mizu_ix_open</a> (<a class="el" href="#ac3e0d1af772ed4dee41ebcd15bc78aed">mizu_ix</a> *cur, const void *buf, size_t len)</td></tr>
 <tr class="memdesc:a4738f6b64f1777e49ab4ccf0003279a2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Open a cursor over a whole stream: the magic and version checks, the unknown version taking the informative "the peer uses a newer format" decline.  <br /></td></tr>
 <tr class="memitem:a72a3f1446b4c236461a823c7f4474bcc" id="r_a72a3f1446b4c236461a823c7f4474bcc"><td class="memItemLeft" align="right" valign="top"><a class="el" href="mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a72a3f1446b4c236461a823c7f4474bcc">mizu_ix_next</a> (<a class="el" href="#ac3e0d1af772ed4dee41ebcd15bc78aed">mizu_ix</a> *cur, mizu_ix_item *item)</td></tr>
@@ -856,6 +875,11 @@ static size_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ix_put_
 <tr class="memitem:abae1748ab530c415cd03c8652687957f" id="r_abae1748ab530c415cd03c8652687957f"><td class="memItemLeft" align="right" valign="top"><a id="abae1748ab530c415cd03c8652687957f" name="abae1748ab530c415cd03c8652687957f"></a>
 static size_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ix_put_task</b> (unsigned char *dst, int target, int kind, uint64_t ident)</td></tr>
 <tr class="memdesc:abae1748ab530c415cd03c8652687957f"><td class="mdescLeft">&#160;</td><td class="mdescRight">The task header: target language byte, kind byte, the reserved u16 flags written zero, then the submitter identity. <br /></td></tr>
+<tr class="memitem:a05ff780853add140f3e96e3b4e5847bb" id="r_a05ff780853add140f3e96e3b4e5847bb"><td class="memItemLeft" align="right" valign="top"><a id="a05ff780853add140f3e96e3b4e5847bb" name="a05ff780853add140f3e96e3b4e5847bb"></a>
+static int64_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ix_runner_gen_pack</b> (uint32_t ordinal, uint32_t generation)</td></tr>
+<tr class="memdesc:a05ff780853add140f3e96e3b4e5847bb"><td class="mdescLeft">&#160;</td><td class="mdescRight">The runner ordinal / morsel generation pair's exact i64 bit pattern. <br /></td></tr>
+<tr class="memitem:a8c4e132bd3618ba25f6ea0451f326efc" id="r_a8c4e132bd3618ba25f6ea0451f326efc"><td class="memItemLeft" align="right" valign="top"><a id="a8c4e132bd3618ba25f6ea0451f326efc" name="a8c4e132bd3618ba25f6ea0451f326efc"></a>
+static void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ix_runner_gen_unpack</b> (int64_t word, uint32_t *ordinal, uint32_t *generation)</td></tr>
 <tr class="memitem:a476ed331ba270a008580a3721b43471f" id="r_a476ed331ba270a008580a3721b43471f"><td class="memItemLeft" align="right" valign="top"><a id="a476ed331ba270a008580a3721b43471f" name="a476ed331ba270a008580a3721b43471f"></a>
 static size_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ix_put_ref</b> (unsigned char *dst, const void *name, uint32_t name_len)</td></tr>
 <tr class="memdesc:a476ed331ba270a008580a3721b43471f"><td class="mdescLeft">&#160;</td><td class="mdescRight">The ref leaf: the region identifier span (1-255 bytes; 0 returns 0). <br /></td></tr>
@@ -933,7 +957,7 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_tune</b> (void)<
 <p>The sanctioned surface for language bindings and the built-in bytes binding: the callback seam, the stager/read/publish services, and the promoted internals the first-party bindings (mizu for R, pymizu for Python) compile against.</p>
 <p>Tier policy: this header is version-pinned per minor release. Any declaration, struct layout, or macro here may change on a minor version bump, without deprecation, including after <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a>'s stable promise starts at 1.0. Consumers rebuild against each libmizu minor release (the first-party bindings vendor the sources at a pinned commit). <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a> carries the stable-ABI promise; src/internal.h stays private. There is no third state: a symbol not here or in <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a> is private.</p>
 <p>Conventions differ from <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a> where the consumers differ: this tier is C-only binding surface, so macros are fine, and the hot accessors plus the small wire-format helpers ship in dual form (below). Every other operation is a real exported function (MIZU_API), so FFI consumers see the full tier.</p>
-<p>Dual-form fast paths (the CPython Py_INCREF pattern): mizu_parker_snapshot, mizu_zc_rc, mizu_zc_flags_, mizu_stage_bytes, mizu_stage_raw, the wire helpers (mizu_timeout_ms, mizu_store_na_real, mizu_aux_rawspill_pool, mizu_aux_shm_vec, mizu_aux_type, mizu_aux_hi, mizu_mizh_write, mizu_mizh_check, mizu_mizh_validity_set, mizu_mizs_geometry, mizu_mizs_check, mizu_mizl_check, mizu_mizl_elem, mizu_na_build, mizu_na_apply), the interchange byte-shape helpers (mizu_ix_utf8_valid, mizu_ix_tag_of, mizu_ix_attr_reserved, mizu_ix_write_err) and emit helpers (mizu_ix_put_*), and the Arrow accessors (mizu_arrow_valid, mizu_arrow_str_at) ship as <span class="tt">static inline</span> here AND as same-named exported functions (src/ext.c). A C TU inlines its own copy at zero cost, while an FFI binds the exported symbol. This is legal C: internal and external linkage of the same name in different TUs do not clash; taking the address in an ordinary TU yields the local inline's address, which is harmless (the accessors are pure offset math over the wire-format offsets). A TU defining the exported forms defines MIZU_EXT_NO_INLINES before including this header: a static inline and an extern definition of one name cannot coexist in a TU. Single-sourcing: both forms are thin wrappers over the same offset macros / struct definitions below, so the macros, not the bodies, are the one definition. </p>
+<p>Dual-form fast paths (the CPython Py_INCREF pattern): mizu_parker_snapshot, mizu_zc_rc, mizu_zc_flags_, mizu_stage_bytes, mizu_stage_raw, the wire helpers (mizu_timeout_ms, mizu_store_na_real, mizu_aux_rawspill_pool, mizu_aux_shm_vec, mizu_aux_type, mizu_aux_hi, mizu_mizh_write, mizu_mizh_check, mizu_mizh_validity_set, mizu_mizs_geometry, mizu_mizs_check, mizu_mizl_check, mizu_mizl_elem, mizu_na_build, mizu_na_apply), the interchange byte-shape helpers (mizu_ix_utf8_valid, mizu_ix_tag_of, mizu_ix_attr_reserved, mizu_ix_write_err) and emit helpers (mizu_ix_put_*), the runner generation pack pair (mizu_ix_runner_gen_pack, mizu_ix_runner_gen_unpack), and the Arrow accessors (mizu_arrow_valid, mizu_arrow_str_at) ship as <span class="tt">static inline</span> here AND as same-named exported functions (src/ext.c). A C TU inlines its own copy at zero cost, while an FFI binds the exported symbol. This is legal C: internal and external linkage of the same name in different TUs do not clash; taking the address in an ordinary TU yields the local inline's address, which is harmless (the accessors are pure offset math over the wire-format offsets). A TU defining the exported forms defines MIZU_EXT_NO_INLINES before including this header: a static inline and an extern definition of one name cannot coexist in a TU. Single-sourcing: both forms are thin wrappers over the same offset macros / struct definitions below, so the macros, not the bodies, are the one definition. </p>
 </div><a name="doc-define-members" id="doc-define-members"></a><h2 id="header-doc-define-members" class="groupheader">Macro Definition Documentation</h2>
 <a id="adb072bb2f7fcb281cd6bfb5b146b9087" name="adb072bb2f7fcb281cd6bfb5b146b9087"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#adb072bb2f7fcb281cd6bfb5b146b9087">&#9670;&#160;</a></span>MIZU_EXT_LOAD_ACQ</h2>
@@ -1067,6 +1091,42 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 
 </div>
 </div>
+<a id="a57fb8d4e353789311a1add71ead7bd33" name="a57fb8d4e353789311a1add71ead7bd33"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a57fb8d4e353789311a1add71ead7bd33">&#9670;&#160;</a></span>MIZU_IDENT_LANG</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define MIZU_IDENT_LANG</td>
+          <td>(</td>
+          <td class="paramtype"></td>          <td class="paramname"><span class="paramname"><em>w</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<b>Value:</b><div class="fragment"><div class="line">((uint8_t) (w))</div>
+</div><!-- fragment -->
+</div>
+</div>
+<a id="ac8785e9cd806dff3e88c40726caa7d52" name="ac8785e9cd806dff3e88c40726caa7d52"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac8785e9cd806dff3e88c40726caa7d52">&#9670;&#160;</a></span>MIZU_IDENT_CAPS</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define MIZU_IDENT_CAPS</td>
+          <td>(</td>
+          <td class="paramtype"></td>          <td class="paramname"><span class="paramname"><em>w</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<b>Value:</b><div class="fragment"><div class="line">((uint32_t) ((uint64_t) (w) &gt;&gt; 32))</div>
+</div><!-- fragment -->
+</div>
+</div>
 <a id="a8b5190cadbc71574f32687e4ab3d94b9" name="a8b5190cadbc71574f32687e4ab3d94b9"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a8b5190cadbc71574f32687e4ab3d94b9">&#9670;&#160;</a></span>MIZU_READ_CONSUME</h2>
 
@@ -1142,7 +1202,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><div class="memdoc">
 <b>Value:</b><div class="fragment"><div class="line">  ((uint32_t) ((uint32_t) (gen) &lt;&lt; <a class="code hl_define" href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a> | \</div>
 <div class="line">               (uint32_t) (state)))</div>
-<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:910</div></div>
+<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:918</div></div>
 </div><!-- fragment -->
 </div>
 </div>
@@ -1754,8 +1814,8 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 
 </div>
 </div>
-<a id="a226c4d6a70a15e74ed419b2dbc0b386e" name="a226c4d6a70a15e74ed419b2dbc0b386e"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a226c4d6a70a15e74ed419b2dbc0b386e">&#9670;&#160;</a></span>anonymous enum</h2>
+<a id="ac3cfc0fcfab83606f0e896a5e174591f" name="ac3cfc0fcfab83606f0e896a5e174591f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac3cfc0fcfab83606f0e896a5e174591f">&#9670;&#160;</a></span>anonymous enum</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1768,33 +1828,33 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 
 <p>The fixed-width conversion rows: an element width pair plus the kernel, producing a MIZU_TYPE_* leaf. </p>
 <table class="fieldtable">
-<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a226c4d6a70a15e74ed419b2dbc0b386ea65b04e9ff5f523ae6e849d6d68df7ba9" name="a226c4d6a70a15e74ed419b2dbc0b386ea65b04e9ff5f523ae6e849d6d68df7ba9"></a>MIZU_CVT_COPY&#160;</td><td class="fielddoc"><p>identity: one memcpy per run </p>
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fa65b04e9ff5f523ae6e849d6d68df7ba9" name="ac3cfc0fcfab83606f0e896a5e174591fa65b04e9ff5f523ae6e849d6d68df7ba9"></a>MIZU_CVT_COPY&#160;</td><td class="fielddoc"><p>identity: one memcpy per run </p>
 </td></tr>
-<tr><td class="fieldname"><a id="a226c4d6a70a15e74ed419b2dbc0b386eac6bea9ed2d6ecd6e1c6fe2b3f7a3c78e" name="a226c4d6a70a15e74ed419b2dbc0b386eac6bea9ed2d6ecd6e1c6fe2b3f7a3c78e"></a>MIZU_CVT_I8_INT&#160;</td><td class="fielddoc"><p>sign-widen </p>
+<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fac6bea9ed2d6ecd6e1c6fe2b3f7a3c78e" name="ac3cfc0fcfab83606f0e896a5e174591fac6bea9ed2d6ecd6e1c6fe2b3f7a3c78e"></a>MIZU_CVT_I8_INT&#160;</td><td class="fielddoc"><p>sign-widen </p>
 </td></tr>
-<tr><td class="fieldname"><a id="a226c4d6a70a15e74ed419b2dbc0b386ea18b7df4bc021ecfe0d94b0c6fc3ece5c" name="a226c4d6a70a15e74ed419b2dbc0b386ea18b7df4bc021ecfe0d94b0c6fc3ece5c"></a>MIZU_CVT_U16_INT&#160;</td><td class="fielddoc"><p>zero-widen </p>
+<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fa18b7df4bc021ecfe0d94b0c6fc3ece5c" name="ac3cfc0fcfab83606f0e896a5e174591fa18b7df4bc021ecfe0d94b0c6fc3ece5c"></a>MIZU_CVT_U16_INT&#160;</td><td class="fielddoc"><p>zero-widen </p>
 </td></tr>
-<tr><td class="fieldname"><a id="a226c4d6a70a15e74ed419b2dbc0b386ea7620385fecc7d007ee3bf4eb9b8d0ddb" name="a226c4d6a70a15e74ed419b2dbc0b386ea7620385fecc7d007ee3bf4eb9b8d0ddb"></a>MIZU_CVT_U32_REAL&#160;</td><td class="fielddoc"><p>exact </p>
+<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fa7620385fecc7d007ee3bf4eb9b8d0ddb" name="ac3cfc0fcfab83606f0e896a5e174591fa7620385fecc7d007ee3bf4eb9b8d0ddb"></a>MIZU_CVT_U32_REAL&#160;</td><td class="fielddoc"><p>exact </p>
 </td></tr>
-<tr><td class="fieldname"><a id="a226c4d6a70a15e74ed419b2dbc0b386ea909165a0bec041b390032edd88b1fa0d" name="a226c4d6a70a15e74ed419b2dbc0b386ea909165a0bec041b390032edd88b1fa0d"></a>MIZU_CVT_U64_INT64&#160;</td><td class="fielddoc"><p>in-range exact; past INT64_MAX the int64 NA sentinel, counted in n_range </p>
+<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fa909165a0bec041b390032edd88b1fa0d" name="ac3cfc0fcfab83606f0e896a5e174591fa909165a0bec041b390032edd88b1fa0d"></a>MIZU_CVT_U64_INT64&#160;</td><td class="fielddoc"><p>in-range exact; past INT64_MAX the int64 NA sentinel, counted in n_range </p>
 </td></tr>
-<tr><td class="fieldname"><a id="a226c4d6a70a15e74ed419b2dbc0b386ead186e594d9ba41fa7bdad5f40c8fc42e" name="a226c4d6a70a15e74ed419b2dbc0b386ead186e594d9ba41fa7bdad5f40c8fc42e"></a>MIZU_CVT_F16_REAL&#160;</td><td class="fielddoc"><p>exact (half decodes into double's wider fields) </p>
+<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fad186e594d9ba41fa7bdad5f40c8fc42e" name="ac3cfc0fcfab83606f0e896a5e174591fad186e594d9ba41fa7bdad5f40c8fc42e"></a>MIZU_CVT_F16_REAL&#160;</td><td class="fielddoc"><p>exact (half decodes into double's wider fields) </p>
 </td></tr>
-<tr><td class="fieldname"><a id="a226c4d6a70a15e74ed419b2dbc0b386ea840ed29e6e7ac7452b9b2f062cb5c01e" name="a226c4d6a70a15e74ed419b2dbc0b386ea840ed29e6e7ac7452b9b2f062cb5c01e"></a>MIZU_CVT_F32_REAL&#160;</td><td class="fielddoc"><p>exact </p>
+<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fa840ed29e6e7ac7452b9b2f062cb5c01e" name="ac3cfc0fcfab83606f0e896a5e174591fa840ed29e6e7ac7452b9b2f062cb5c01e"></a>MIZU_CVT_F32_REAL&#160;</td><td class="fielddoc"><p>exact </p>
 </td></tr>
-<tr><td class="fieldname"><a id="a226c4d6a70a15e74ed419b2dbc0b386ea80fb9e257cf6065e3f3c8467dd06106a" name="a226c4d6a70a15e74ed419b2dbc0b386ea80fb9e257cf6065e3f3c8467dd06106a"></a>MIZU_CVT_BOOL8_LGL&#160;</td><td class="fielddoc"><p>one byte per source lane (numpy '? </p>
+<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fa80fb9e257cf6065e3f3c8467dd06106a" name="ac3cfc0fcfab83606f0e896a5e174591fa80fb9e257cf6065e3f3c8467dd06106a"></a>MIZU_CVT_BOOL8_LGL&#160;</td><td class="fielddoc"><p>one byte per source lane (numpy '? </p>
 <p>') -&gt; int32 0/1 </p>
 </td></tr>
-<tr><td class="fieldname"><a id="a226c4d6a70a15e74ed419b2dbc0b386ea9f108194359b26a70110bb3cfafdf937" name="a226c4d6a70a15e74ed419b2dbc0b386ea9f108194359b26a70110bb3cfafdf937"></a>MIZU_CVT_BIT_LGL&#160;</td><td class="fielddoc"><p>one bit per source lane (Arrow 'b') -&gt; int32 0/1 </p>
+<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fa9f108194359b26a70110bb3cfafdf937" name="ac3cfc0fcfab83606f0e896a5e174591fa9f108194359b26a70110bb3cfafdf937"></a>MIZU_CVT_BIT_LGL&#160;</td><td class="fielddoc"><p>one bit per source lane (Arrow 'b') -&gt; int32 0/1 </p>
 </td></tr>
-<tr><td class="fieldname"><a id="a226c4d6a70a15e74ed419b2dbc0b386eacc49549fd5fd3fb0b09e006a6312d94c" name="a226c4d6a70a15e74ed419b2dbc0b386eacc49549fd5fd3fb0b09e006a6312d94c"></a>MIZU_CVT_C64_CPLX&#160;</td><td class="fielddoc"><p>float re/im -&gt; double re/im </p>
+<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591facc49549fd5fd3fb0b09e006a6312d94c" name="ac3cfc0fcfab83606f0e896a5e174591facc49549fd5fd3fb0b09e006a6312d94c"></a>MIZU_CVT_C64_CPLX&#160;</td><td class="fielddoc"><p>float re/im -&gt; double re/im </p>
 </td></tr>
 </table>
 
 </div>
 </div>
-<a id="ac3cfc0fcfab83606f0e896a5e174591f" name="ac3cfc0fcfab83606f0e896a5e174591f"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ac3cfc0fcfab83606f0e896a5e174591f">&#9670;&#160;</a></span>anonymous enum</h2>
+<a id="a6dc2e5d7a77bb2d1d90715ab21be605e" name="a6dc2e5d7a77bb2d1d90715ab21be605e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6dc2e5d7a77bb2d1d90715ab21be605e">&#9670;&#160;</a></span>anonymous enum</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1808,17 +1868,17 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 <p>The per-column classification, mizu_arrow_col_info's out-param: the kind, the conversion row, and the string-form particulars a binding's own emitters key on. </p>
 <p>The column bodies and attribute dicts are the per-column writers below. </p>
 <table class="fieldtable">
-<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fa259c1c2c0f135846860c09eb17ea70ea" name="ac3cfc0fcfab83606f0e896a5e174591fa259c1c2c0f135846860c09eb17ea70ea"></a>MIZU_ARROW_CVT&#160;</td><td class="fielddoc"><p>fixed-width, through the cvt row </p>
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a6dc2e5d7a77bb2d1d90715ab21be605ea259c1c2c0f135846860c09eb17ea70ea" name="a6dc2e5d7a77bb2d1d90715ab21be605ea259c1c2c0f135846860c09eb17ea70ea"></a>MIZU_ARROW_CVT&#160;</td><td class="fielddoc"><p>fixed-width, through the cvt row </p>
 </td></tr>
-<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fada854f1ac2ac098d7fc9917bb81b1b30" name="ac3cfc0fcfab83606f0e896a5e174591fada854f1ac2ac098d7fc9917bb81b1b30"></a>MIZU_ARROW_STR&#160;</td><td class="fielddoc"><p>utf8 / large_utf8 / string_view -&gt; MIZS </p>
+<tr><td class="fieldname"><a id="a6dc2e5d7a77bb2d1d90715ab21be605eada854f1ac2ac098d7fc9917bb81b1b30" name="a6dc2e5d7a77bb2d1d90715ab21be605eada854f1ac2ac098d7fc9917bb81b1b30"></a>MIZU_ARROW_STR&#160;</td><td class="fielddoc"><p>utf8 / large_utf8 / string_view -&gt; MIZS </p>
 </td></tr>
-<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fad0672a2bc18c5b4e46aec19c11783b6e" name="ac3cfc0fcfab83606f0e896a5e174591fad0672a2bc18c5b4e46aec19c11783b6e"></a>MIZU_ARROW_DICT&#160;</td><td class="fielddoc"><p>dictionary&lt;strings&gt; -&gt; a factor </p>
+<tr><td class="fieldname"><a id="a6dc2e5d7a77bb2d1d90715ab21be605ead0672a2bc18c5b4e46aec19c11783b6e" name="a6dc2e5d7a77bb2d1d90715ab21be605ead0672a2bc18c5b4e46aec19c11783b6e"></a>MIZU_ARROW_DICT&#160;</td><td class="fielddoc"><p>dictionary&lt;strings&gt; -&gt; a factor </p>
 </td></tr>
-<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fabe824dd50bfd2fd551a8f6015c65327b" name="ac3cfc0fcfab83606f0e896a5e174591fabe824dd50bfd2fd551a8f6015c65327b"></a>MIZU_ARROW_DATE&#160;</td><td class="fielddoc"><p>date32 -&gt; REAL days + the Date blob </p>
+<tr><td class="fieldname"><a id="a6dc2e5d7a77bb2d1d90715ab21be605eabe824dd50bfd2fd551a8f6015c65327b" name="a6dc2e5d7a77bb2d1d90715ab21be605eabe824dd50bfd2fd551a8f6015c65327b"></a>MIZU_ARROW_DATE&#160;</td><td class="fielddoc"><p>date32 -&gt; REAL days + the Date blob </p>
 </td></tr>
-<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fa0d8d56dac1bf8dc9f423a0e321cb1495" name="ac3cfc0fcfab83606f0e896a5e174591fa0d8d56dac1bf8dc9f423a0e321cb1495"></a>MIZU_ARROW_TS&#160;</td><td class="fielddoc"><p>timestamp -&gt; REAL seconds + the POSIXct blob </p>
+<tr><td class="fieldname"><a id="a6dc2e5d7a77bb2d1d90715ab21be605ea0d8d56dac1bf8dc9f423a0e321cb1495" name="a6dc2e5d7a77bb2d1d90715ab21be605ea0d8d56dac1bf8dc9f423a0e321cb1495"></a>MIZU_ARROW_TS&#160;</td><td class="fielddoc"><p>timestamp -&gt; REAL seconds + the POSIXct blob </p>
 </td></tr>
-<tr><td class="fieldname"><a id="ac3cfc0fcfab83606f0e896a5e174591fa1e6944edb3ead7cacbf042365c1042b5" name="ac3cfc0fcfab83606f0e896a5e174591fa1e6944edb3ead7cacbf042365c1042b5"></a>MIZU_ARROW_TD&#160;</td><td class="fielddoc"><p>duration -&gt; REAL seconds + the difftime blob </p>
+<tr><td class="fieldname"><a id="a6dc2e5d7a77bb2d1d90715ab21be605ea1e6944edb3ead7cacbf042365c1042b5" name="a6dc2e5d7a77bb2d1d90715ab21be605ea1e6944edb3ead7cacbf042365c1042b5"></a>MIZU_ARROW_TD&#160;</td><td class="fielddoc"><p>duration -&gt; REAL seconds + the difftime blob </p>
 </td></tr>
 </table>
 

@@ -127,9 +127,9 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>n_submitters</b><
 <tr class="memitem:a7ac908b151d105a7bcd71546362d43a2" id="r_a7ac908b151d105a7bcd71546362d43a2"><td class="memItemLeft" align="right" valign="top"><a id="a7ac908b151d105a7bcd71546362d43a2" name="a7ac908b151d105a7bcd71546362d43a2"></a>
 uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>worker_state</b> [<a class="el" href="mizu_8h.html#af131fb86cf4d98956e2979247a514bc1">MIZU_MAX_WORKERS</a>]</td></tr>
 <tr class="memdesc:a7ac908b151d105a7bcd71546362d43a2"><td class="mdescLeft">&#160;</td><td class="mdescRight">MIZU_WK_*. <br /></td></tr>
-<tr class="memitem:a3522ec4825c931603474a3662a11ebda" id="r_a3522ec4825c931603474a3662a11ebda"><td class="memItemLeft" align="right" valign="top"><a id="a3522ec4825c931603474a3662a11ebda" name="a3522ec4825c931603474a3662a11ebda"></a>
-uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>sub_state</b> [64]</td></tr>
-<tr class="memdesc:a3522ec4825c931603474a3662a11ebda"><td class="mdescLeft">&#160;</td><td class="mdescRight">MIZU_SUB_*. <br /></td></tr>
+<tr class="memitem:acb15e18b84bd6d2246b096f5c2522a10" id="r_acb15e18b84bd6d2246b096f5c2522a10"><td class="memItemLeft" align="right" valign="top"><a id="acb15e18b84bd6d2246b096f5c2522a10" name="acb15e18b84bd6d2246b096f5c2522a10"></a>
+uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>sub_state</b> [<a class="el" href="mizu_8h.html#a4b8fd3391ceb69a9772a0ea43cf513d5">MIZU_MAX_SUBMITTERS</a>]</td></tr>
+<tr class="memdesc:acb15e18b84bd6d2246b096f5c2522a10"><td class="mdescLeft">&#160;</td><td class="mdescRight">MIZU_SUB_*. <br /></td></tr>
 <tr class="memitem:addf3e96b352e1aa3bc00493afd3a39a6" id="r_addf3e96b352e1aa3bc00493afd3a39a6"><td class="memItemLeft" align="right" valign="top"><a id="addf3e96b352e1aa3bc00493afd3a39a6" name="addf3e96b352e1aa3bc00493afd3a39a6"></a>
 int64_t&#160;</td><td class="memItemRight" valign="bottom"><b>deque_depth</b> [<a class="el" href="mizu_8h.html#af131fb86cf4d98956e2979247a514bc1">MIZU_MAX_WORKERS</a>]</td></tr>
 <tr class="memdesc:addf3e96b352e1aa3bc00493afd3a39a6"><td class="mdescLeft">&#160;</td><td class="mdescRight">bottom - top <br /></td></tr>
@@ -139,9 +139,9 @@ uint64_t&#160;</td><td class="memItemRight" valign="bottom"><b>parked_mask</b></
 <tr class="memitem:ac681b67b364325dbb3219c65dfe7c843" id="r_ac681b67b364325dbb3219c65dfe7c843"><td class="memItemLeft" align="right" valign="top"><a id="ac681b67b364325dbb3219c65dfe7c843" name="ac681b67b364325dbb3219c65dfe7c843"></a>
 uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>tasks_by_state</b> [8]</td></tr>
 <tr class="memdesc:ac681b67b364325dbb3219c65dfe7c843"><td class="mdescLeft">&#160;</td><td class="mdescRight">occupancy indexed by MIZU_RS_* <br /></td></tr>
-<tr class="memitem:acddb97d4a0f528424ea0efd50b6679d7" id="r_acddb97d4a0f528424ea0efd50b6679d7"><td class="memItemLeft" align="right" valign="top"><a id="acddb97d4a0f528424ea0efd50b6679d7" name="acddb97d4a0f528424ea0efd50b6679d7"></a>
-uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>inj_queued</b> [64]</td></tr>
-<tr class="memdesc:acddb97d4a0f528424ea0efd50b6679d7"><td class="mdescLeft">&#160;</td><td class="mdescRight">unclaimed injection entries <br /></td></tr>
+<tr class="memitem:a854e19d21115dc442c9d9510df3fb3fe" id="r_a854e19d21115dc442c9d9510df3fb3fe"><td class="memItemLeft" align="right" valign="top"><a id="a854e19d21115dc442c9d9510df3fb3fe" name="a854e19d21115dc442c9d9510df3fb3fe"></a>
+uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>inj_queued</b> [<a class="el" href="mizu_8h.html#a4b8fd3391ceb69a9772a0ea43cf513d5">MIZU_MAX_SUBMITTERS</a>]</td></tr>
+<tr class="memdesc:a854e19d21115dc442c9d9510df3fb3fe"><td class="mdescLeft">&#160;</td><td class="mdescRight">unclaimed injection entries <br /></td></tr>
 <tr class="memitem:aa099700f06381afc31b403ab3679eee0" id="r_aa099700f06381afc31b403ab3679eee0"><td class="memItemLeft" align="right" valign="top"><a id="aa099700f06381afc31b403ab3679eee0" name="aa099700f06381afc31b403ab3679eee0"></a>
 int32_t&#160;</td><td class="memItemRight" valign="bottom"><b>shutdown</b></td></tr>
 </table>
