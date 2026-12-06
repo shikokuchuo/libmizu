@@ -664,8 +664,8 @@ const char *&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_preamble
 <tr class="memdesc:a2a13266b5756027d1f83ced8677936b5"><td class="mdescLeft">&#160;</td><td class="mdescRight">One doorbell help beat (claims a map runner and re-homes it onto the helper's own deque) and the test-harness injection pull.  <br /></td></tr>
 <tr class="memitem:a5c41701aa190f4749852ed5a926eaba4" id="r_a5c41701aa190f4749852ed5a926eaba4"><td class="memItemLeft" align="right" valign="top"><a id="a5c41701aa190f4749852ed5a926eaba4" name="a5c41701aa190f4749852ed5a926eaba4"></a>
 int&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_pool_deque_pull</b> (mizu_pool *, uint32_t n)</td></tr>
-<tr class="memitem:ac0180e91c00e2d31bd546b7e39335003" id="r_ac0180e91c00e2d31bd546b7e39335003"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac0180e91c00e2d31bd546b7e39335003">mizu_pool_map_caps</a> (mizu_pool *, uint32_t *free_rs, uint32_t *inj_cap, uint32_t *inline_entry)</td></tr>
-<tr class="memdesc:ac0180e91c00e2d31bd546b7e39335003"><td class="mdescLeft">&#160;</td><td class="mdescRight">A map's batch-sizing inputs: claims the worker's nested-submitter slot when unclaimed (as a first nested submit does), then reports the caller's FREE result slots, the injection cap, and the entry inline budget.  <br /></td></tr>
+<tr class="memitem:a957fe58a04565f5eb9afdde72b9aaa12" id="r_a957fe58a04565f5eb9afdde72b9aaa12"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a957fe58a04565f5eb9afdde72b9aaa12">mizu_pool_map_caps</a> (mizu_pool *, uint32_t *free_rs, uint32_t *inj_cap, uint32_t *inline_entry, uint32_t *live_workers)</td></tr>
+<tr class="memdesc:a957fe58a04565f5eb9afdde72b9aaa12"><td class="mdescLeft">&#160;</td><td class="mdescRight">A map's batch-sizing inputs: claims the worker's nested-submitter slot when unclaimed (as a first nested submit does), then reports the caller's FREE result slots, the injection cap, the entry inline budget, and the live-worker count.  <br /></td></tr>
 <tr class="memitem:a281b2bf26ed4b73d031f7f2acbdceeea" id="r_a281b2bf26ed4b73d031f7f2acbdceeea"><td class="memItemLeft" align="right" valign="top"><a id="a281b2bf26ed4b73d031f7f2acbdceeea" name="a281b2bf26ed4b73d031f7f2acbdceeea"></a>
 <a class="el" href="mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_pool_submit_flags</b> (mizu_pool *, void *task_obj, uint16_t flags, <a class="el" href="mizu_8h.html#a7a937da3734c874fd127a27e7c1c45d2">mizu_task</a> *out, double timeout_ms)</td></tr>
 <tr class="memdesc:a281b2bf26ed4b73d031f7f2acbdceeea"><td class="mdescLeft">&#160;</td><td class="mdescRight">The map runner's submit: mizu_pool_submit plus the entry flags (MIZU_ENTRY_RUNNER marks a map's join ticket, which a doorbell help beat re-homes onto the helper's own deque instead of executing). <br /></td></tr>
@@ -1235,7 +1235,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><div class="memdoc">
 <b>Value:</b><div class="fragment"><div class="line">  ((uint32_t) ((uint32_t) (gen) &lt;&lt; <a class="code hl_define" href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a> | \</div>
 <div class="line">               (uint32_t) (state)))</div>
-<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:940</div></div>
+<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:941</div></div>
 </div><!-- fragment -->
 </div>
 </div>
@@ -1523,7 +1523,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
       </table>
 </div><div class="memdoc">
 <b>Value:</b><div class="fragment"><div class="line"><a class="code hl_define" href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a>(X)</div>
-<div class="ttc" id="amizu__ext_8h_html_a94a0a13283ae2dc7198b9486ed5e0b0a"><div class="ttname"><a href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a></div><div class="ttdeci">#define MIZU_IX_ATTR_LIST(X)</div><div class="ttdoc">The attribute vocabulary (DESIGN.md&#39;s byte-shape helper registry): the shape whitelist&#39;s wire strings...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:2065</div></div>
+<div class="ttc" id="amizu__ext_8h_html_a94a0a13283ae2dc7198b9486ed5e0b0a"><div class="ttname"><a href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a></div><div class="ttdeci">#define MIZU_IX_ATTR_LIST(X)</div><div class="ttdoc">The attribute vocabulary (DESIGN.md&#39;s byte-shape helper registry): the shape whitelist&#39;s wire strings...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:2066</div></div>
 </div><!-- fragment -->
 </div>
 </div>
@@ -2573,8 +2573,8 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 
 </div>
 </div>
-<a id="ac0180e91c00e2d31bd546b7e39335003" name="ac0180e91c00e2d31bd546b7e39335003"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ac0180e91c00e2d31bd546b7e39335003">&#9670;&#160;</a></span>mizu_pool_map_caps()</h2>
+<a id="a957fe58a04565f5eb9afdde72b9aaa12" name="a957fe58a04565f5eb9afdde72b9aaa12"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a957fe58a04565f5eb9afdde72b9aaa12">&#9670;&#160;</a></span>mizu_pool_map_caps()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -2597,12 +2597,17 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">uint32_t *</td>          <td class="paramname"><span class="paramname"><em>inline_entry</em></span>&#160;)</td>
+          <td class="paramtype">uint32_t *</td>          <td class="paramname"><span class="paramname"><em>inline_entry</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint32_t *</td>          <td class="paramname"><span class="paramname"><em>live_workers</em></span>&#160;)</td>
         </tr>
       </table>
 </div><div class="memdoc">
 
-<p>A map's batch-sizing inputs: claims the worker's nested-submitter slot when unclaimed (as a first nested submit does), then reports the caller's FREE result slots, the injection cap, and the entry inline budget. </p>
+<p>A map's batch-sizing inputs: claims the worker's nested-submitter slot when unclaimed (as a first nested submit does), then reports the caller's FREE result slots, the injection cap, the entry inline budget, and the live-worker count. </p>
 <p>Only this process allocates from its own subrange, so the FREE count can only grow under it. Returns -1 on a claim failure (the handle error slot holds it). </p>
 
 </div>

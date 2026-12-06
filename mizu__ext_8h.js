@@ -108,7 +108,7 @@ var mizu__ext_8h =
     [ "mizu_preamble_write", "mizu__ext_8h.html#a890b9bea0c52cb9120bacaca16ff50a6", null ],
     [ "mizu_pool_signals", "mizu__ext_8h.html#aa2d7aeff7c404743ae66f7768d54fa16", null ],
     [ "mizu_pool_help_once", "mizu__ext_8h.html#a2a13266b5756027d1f83ced8677936b5", null ],
-    [ "mizu_pool_map_caps", "mizu__ext_8h.html#ac0180e91c00e2d31bd546b7e39335003", null ],
+    [ "mizu_pool_map_caps", "mizu__ext_8h.html#a957fe58a04565f5eb9afdde72b9aaa12", null ],
     [ "mizu_pool_submit_flags", "mizu__ext_8h.html#a281b2bf26ed4b73d031f7f2acbdceeea", null ],
     [ "mizu_pool_submit_batch_abandon_wake", "mizu__ext_8h.html#a23686c83515dcf0d69d142662021af16", null ],
     [ "mizu_morsel_layout", "mizu__ext_8h.html#a962a33c01eb923d346dab0cdc848a67e", null ],

@@ -112,7 +112,7 @@ var searchData=
   ['mizu_5fpool_5fexec_5frecovery_5fmark_109',['mizu_pool_exec_recovery_mark',['../mizu__ext_8h.html#a2fe557faae658fbfc4a2482c5134705c',1,'mizu_ext.h']]],
   ['mizu_5fpool_5fexec_5frecovery_5fsink_110',['mizu_pool_exec_recovery_sink',['../mizu__ext_8h.html#ac256d3c2fa49590094a0e4ec61fab33b',1,'mizu_ext.h']]],
   ['mizu_5fpool_5fhelp_5fonce_111',['mizu_pool_help_once',['../mizu__ext_8h.html#a2a13266b5756027d1f83ced8677936b5',1,'mizu_ext.h']]],
-  ['mizu_5fpool_5fmap_5fcaps_112',['mizu_pool_map_caps',['../mizu__ext_8h.html#ac0180e91c00e2d31bd546b7e39335003',1,'mizu_ext.h']]],
+  ['mizu_5fpool_5fmap_5fcaps_112',['mizu_pool_map_caps',['../mizu__ext_8h.html#a957fe58a04565f5eb9afdde72b9aaa12',1,'mizu_ext.h']]],
   ['mizu_5fpool_5fretire_113',['mizu_pool_retire',['../mizu_8h.html#adbb376df9f4cd1d004ba483e0cba1ca1',1,'mizu.h']]],
   ['mizu_5fpool_5fsignals_114',['mizu_pool_signals',['../mizu__ext_8h.html#aa2d7aeff7c404743ae66f7768d54fa16',1,'mizu_ext.h']]],
   ['mizu_5fpool_5fstop_115',['mizu_pool_stop',['../mizu_8h.html#a895a9771867e8a7e96bdc4580ba669b4',1,'mizu.h']]],

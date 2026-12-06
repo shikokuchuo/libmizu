@@ -261,7 +261,7 @@ var searchData=
   ['mizu_5fpool_5finfo_258',['mizu_pool_info',['../mizu_8h.html#af3b1a1accd004f7ee9891f15e4121c55',1,'mizu.h']]],
   ['mizu_5fpool_5finfo_5fs_259',['mizu_pool_info_s',['../structmizu__pool__info__s.html',1,'']]],
   ['mizu_5fpool_5fmagic_260',['MIZU_POOL_MAGIC',['../mizu_8h.html#af6e5f6208d976425a468daa84212298c',1,'mizu.h']]],
-  ['mizu_5fpool_5fmap_5fcaps_261',['mizu_pool_map_caps',['../mizu__ext_8h.html#ac0180e91c00e2d31bd546b7e39335003',1,'mizu_ext.h']]],
+  ['mizu_5fpool_5fmap_5fcaps_261',['mizu_pool_map_caps',['../mizu__ext_8h.html#a957fe58a04565f5eb9afdde72b9aaa12',1,'mizu_ext.h']]],
   ['mizu_5fpool_5fopts_262',['mizu_pool_opts',['../mizu_8h.html#af891210fd73a5ac9cbc2217aa495ee87',1,'mizu.h']]],
   ['mizu_5fpool_5fopts_5fs_263',['mizu_pool_opts_s',['../structmizu__pool__opts__s.html',1,'']]],
   ['mizu_5fpool_5fretire_264',['mizu_pool_retire',['../mizu_8h.html#adbb376df9f4cd1d004ba483e0cba1ca1',1,'mizu.h']]],
