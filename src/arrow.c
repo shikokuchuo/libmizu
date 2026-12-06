@@ -1749,8 +1749,10 @@ static void arrow_write_staged(mizu_arrow *a, void *base_,
          holder set widens beyond the direct peer */
       int seen = 0;
       for (int k = 0; k < i; k++)
-        if (a->remotes[k].used && a->remotes[k].ref_base == r->ref_base)
+        if (a->remotes[k].used && a->remotes[k].ref_base == r->ref_base) {
           seen = 1;
+          break;
+        }
       if (!seen)
         atomic_fetch_or_explicit(mizu_zc_flags_(r->ref_base),
                                  MIZU_ZC_FLAG_REFHELD, memory_order_acq_rel);

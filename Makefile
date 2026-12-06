@@ -182,13 +182,13 @@ ABI_RELEASE_PROBE := build/abi/probe-release
 ABI_DEBUG_MANIFEST := build/abi/manifest-debug.txt
 ABI_RELEASE_MANIFEST := build/abi/manifest-release.txt
 
-$(ABI_DEBUG_PROBE): tests/abi_manifest.c include/mizu.h include/mizu_ext.h
+$(ABI_DEBUG_PROBE): tests/abi_manifest.c include/mizu.h include/mizu_ext.h Makefile
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) -o $@ $<
+	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
 
-$(ABI_RELEASE_PROBE): tests/abi_manifest.c include/mizu.h include/mizu_ext.h
+$(ABI_RELEASE_PROBE): tests/abi_manifest.c include/mizu.h include/mizu_ext.h Makefile
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
 
 $(ABI_DEBUG_MANIFEST): $(ABI_DEBUG_PROBE)
 	./$< > $@

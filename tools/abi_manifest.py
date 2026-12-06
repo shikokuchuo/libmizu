@@ -163,6 +163,8 @@ def evaluate(baseline, current, records, require_release=None, require_no_record
         errors.append("historical same-ABI compatibility records must be cleared for release")
 
     diff = semantic_diff(baseline, current)
+    if current.abi < baseline.abi:
+        errors.append(f"ABI version downgrade {baseline.abi} -> {current.abi}")
     if baseline.abi != current.abi:
         return errors, diff, 0
 

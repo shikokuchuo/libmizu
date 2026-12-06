@@ -84,6 +84,18 @@ class AbiManifestTests(unittest.TestCase):
         self.assertIn("-field:mizu_preamble.magic 0", result.stdout)
         self.assertIn("+constant:MIZU_NEW 7", result.stdout)
 
+    def test_abi_downgrade_fails(self):
+        self.baseline.write_text(
+            BASELINE.replace("v0.1.0", "v0.2.0").replace("abi 1", "abi 2"),
+            encoding="utf-8",
+        )
+        self.current.write_text(BASELINE.replace(" 42", " 43"), encoding="utf-8")
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ABI version downgrade 2 -> 1", result.stderr)
+        self.assertIn("-constant:MIZU_TEST 42", result.stderr)
+        self.assertIn("+constant:MIZU_TEST 43", result.stderr)
+
     def test_tooling_only_output_needs_no_record(self):
         self.current.write_text(
             "# reordered and respelled\nrelease v9.0.0\nabi 0x1\n"
