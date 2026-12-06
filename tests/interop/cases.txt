@@ -10,6 +10,9 @@
 # entry). langs: all, R, PY.
 # tools/interop_corpus.py regenerates tests/interop/corpus.txt from this
 # file — edit here, never there. A string literal never contains " => ".
+# The attr-* rows have one hand-authored read-gate verdict per binding in
+# attribute-shapes.txt; their kind/langs exercise the accepting or rejecting
+# home through the ordinary corpus consumer, while the table records both.
 
 # --- scalars ---
 nil | rt | all | nil
@@ -150,6 +153,55 @@ py-difftime-mins | dec | PY | attr(realv[1.5,na], class=str("difftime"), units=s
 py-difftime-ms-enc | enc | PY | attr(realv[0.25,2], class=str("difftime"), units=str("secs")) | a timedelta64[ms] writes seconds (units normalize)
 err-difftime-units | read-err | all | attr(realv[1], class=str("difftime"), units=str("fortnights")) | builder: an unknown difftime unit
 wd-difftime-units | write-decline | R | attr(realv[1], class=str("difftime"), units=str("fortnights")) | an unknown unit declines at send (binding)
+
+# --- attribute-shape read gates (attribute-shapes.txt records both bindings) ---
+attr-factor-valid | dec | R | attr(intv[1,na,2], levels=strv["x","y"], class=str("factor")) | valid codes, including NA
+attr-factor-ordered | dec | R | attr(intv[2,1], levels=strv["x","y"], class=strv["ordered","factor"]) | the ordered class form
+attr-factor-class-invalid | read-err | all | attr(intv[1], levels=strv["x"], class=str("ordered")) | builder: an invalid factor class
+attr-factor-class-wrong-type | read-err | all | attr(intv[1], levels=strv["x"], class=int(1)) | builder: a non-string factor class
+attr-factor-levels-missing | read-err | all | attr(intv[1], class=str("factor")) | builder: levels are required
+attr-factor-levels-wrong-type | read-err | all | attr(intv[1], levels=intv[1], class=str("factor")) | builder: levels must be strings
+attr-factor-extra-attr | read-err | all | attr(intv[1], levels=strv["x"], class=str("factor"), extra=int(1)) | builder: the factor attribute set is exact
+attr-factor-code-zero | read-err | all | attr(intv[0], levels=strv["x"], class=str("factor")) | builder: factor codes are 1-based
+attr-factor-code-high | read-err | all | attr(intv[2], levels=strv["x"], class=str("factor")) | builder: a factor code past the levels
+attr-factor-level-na | read-err | all | attr(intv[1], levels=strv["x",na], class=str("factor")) | builder: an NA factor level
+attr-factor-levels-duplicate | dec | PY | attr(intv[1,2], levels=strv["x","x"], class=str("factor")) => list(str("x"),str("x")) | mizu rejects duplicate levels; pymizu accepts them
+attr-factor-value-wrong-type | read-err | all | attr(realv[1], levels=strv["x"], class=str("factor")) | builder: factor codes must be intv
+attr-date-valid | dec | R | attr(realv[19000,19001], class=str("Date")) | integral days
+attr-date-na | dec | R | attr(realv[19000,na], class=str("Date")) | the NA_real_ payload is a missing day
+attr-date-class-invalid | read-err | all | attr(realv[1], class=str("Dates")) | builder: an invalid Date class
+attr-date-class-missing | read-err | all | attr(realv[1],) | builder: Date requires its class
+attr-date-extra-attr | read-err | all | attr(realv[1], class=str("Date"), tzone=str("UTC")) | builder: the Date attribute set is exact
+attr-date-fractional | read-err | all | attr(realv[1.5], class=str("Date")) | builder: a fractional Date
+attr-date-nonfinite | read-err | all | attr(realv[inf], class=str("Date")) | builder: a nonfinite Date
+attr-date-int-values | read-err | all | attr(intv[1,2], class=str("Date")) | builder: Date values must be realv
+attr-date-large | dec | R | attr(realv[5000000000000000000], class=str("Date")) | mizu accepts a finite integral day; pymizu's range walk rejects it
+attr-posixct-valid | dec | R | attr(realv[1700000000,1700000000.5], class=strv["POSIXct","POSIXt"], tzone=str("UTC")) | a named display zone
+attr-posixct-naive | dec | R | attr(realv[1700000000], class=strv["POSIXct","POSIXt"]) | tzone absent
+attr-posixct-class-invalid | read-err | all | attr(realv[1], class=strv["POSIXt","POSIXct"]) | builder: the POSIXct class order is exact
+attr-posixct-class-missing | read-err | all | attr(realv[1], tzone=str("UTC")) | builder: POSIXct requires its class
+attr-posixct-extra-attr | read-err | all | attr(realv[1], class=strv["POSIXct","POSIXt"], tzone=str("UTC"), extra=int(1)) | builder: the POSIXct attribute set is exact
+attr-posixct-tzone-vector | dec | PY | attr(realv[1], class=strv["POSIXct","POSIXt"], tzone=strv["UTC","GMT"]) => attr(realv[1], class=strv["POSIXct","POSIXt"], tzone=str("UTC")) | mizu rejects a vector tzone; pymizu accepts and drops standalone zone metadata
+attr-posixct-tzone-nonstring | dec | PY | attr(realv[1], class=strv["POSIXct","POSIXt"], tzone=int(1)) => attr(realv[1], class=strv["POSIXct","POSIXt"], tzone=str("UTC")) | mizu rejects a non-string tzone; pymizu accepts and drops standalone zone metadata
+attr-posixct-tzone-na | read-err | all | attr(realv[1], class=strv["POSIXct","POSIXt"], tzone=str(na)) | builder: tzone cannot be NA
+attr-posixct-int-values | read-err | all | attr(intv[1], class=strv["POSIXct","POSIXt"]) | builder: POSIXct values must be realv
+attr-posixct-large | dec | R | attr(realv[10000000000000], class=strv["POSIXct","POSIXt"], tzone=str("UTC")) | mizu accepts the instant; pymizu's microsecond range walk rejects it
+attr-posixct-nonfinite | dec | R | attr(realv[inf], class=strv["POSIXct","POSIXt"], tzone=str("UTC")) | mizu accepts a nonfinite instant; pymizu's finiteness walk rejects it
+attr-difftime-secs | dec | R | attr(realv[90,135], class=str("difftime"), units=str("secs")) | seconds
+attr-difftime-mins | dec | R | attr(realv[1.5,2], class=str("difftime"), units=str("mins")) | minutes
+attr-difftime-hours | dec | R | attr(realv[1.5,2], class=str("difftime"), units=str("hours")) | hours
+attr-difftime-days | dec | R | attr(realv[1.5,2], class=str("difftime"), units=str("days")) | days
+attr-difftime-weeks | dec | R | attr(realv[1.5,2], class=str("difftime"), units=str("weeks")) | weeks
+attr-difftime-units-strv1 | dec | R | attr(realv[1], class=str("difftime"), units=strv["secs"]) | mizu accepts a one-element strv units; pymizu requires the scalar string form
+attr-difftime-units-missing | read-err | all | attr(realv[1], class=str("difftime")) | builder: units are required
+attr-difftime-units-wrong-type | read-err | all | attr(realv[1], class=str("difftime"), units=int(1)) | builder: units must be a string
+attr-difftime-units-vector | read-err | all | attr(realv[1], class=str("difftime"), units=strv["secs","mins"]) | builder: units must have length one
+attr-difftime-units-na | read-err | all | attr(realv[1], class=str("difftime"), units=str(na)) | builder: units cannot be NA
+attr-difftime-units-unknown | read-err | all | attr(realv[1], class=str("difftime"), units=str("fortnights")) | builder: an unknown difftime unit
+attr-difftime-class-invalid | read-err | all | attr(realv[1], class=str("difftimes"), units=str("secs")) | builder: an invalid difftime class
+attr-difftime-extra-attr | read-err | all | attr(realv[1], class=str("difftime"), units=str("secs"), extra=int(1)) | builder: the difftime attribute set is exact
+attr-difftime-large | dec | R | attr(realv[10000000000000], class=str("difftime"), units=str("secs")) | mizu accepts the duration; pymizu's microsecond range walk rejects it
+attr-difftime-nonfinite | dec | R | attr(realv[nan], class=str("difftime"), units=str("secs")) | mizu accepts a nonfinite duration; pymizu's finiteness walk rejects it
 
 # --- depth ---
 depth-64 | rt | all | list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(nil)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) | at the cap: accepts

@@ -1,0 +1,6 @@
+# Independent cross-language policy expectations, not generated from bindings.
+# These values are binding-owned scheduling policy, not core wire or ABI contract.
+# id | value (decimal)
+notify-quantum | 2048
+morsel-cap | 256
+morsels-per-runner | 256

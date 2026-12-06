@@ -348,3 +348,21 @@ writing pass and short-capacity failure atomicity are unchanged.
 
 Status: unit + ext + release + fuzz + amalgamation green; clang-tidy has no
 new findings in the changed code. Windows was not run locally.
+
+## 2026-12-06 — Inline Arrow automatic-root metadata (3cc3286 + working tree)
+
+A/B isolation, log only: `3cc3286` against the Phase 4 working tree. Apple M4
+Pro, Apple clang 21, `-O2` without LTO, freshly built identical release arms
+with no debug or test hooks. Thirty alternating AB/BA pairs per row, three
+warmups per arm. Each measurement sizes and exactly writes one four-column
+frame with automatic root metadata; both arms produce byte-identical streams.
+No best-known update.
+
+| row | baseline median | candidate median | paired difference median (IQR) | paired ratio median |
+|---|---:|---:|---:|---:|
+| `arrow_inline_auto_root_small` | 25.0233 ms | 23.5356 ms | -1.4973 (0.5422) ms | 0.940 |
+| `arrow_inline_auto_root_medium` | 43.3539 ms | 40.9192 ms | -2.4233 (0.7812) ms | 0.944 |
+
+Status: core unit + ext + integration + release + amalgamation gates green;
+the small row writes 397 bytes and the medium row 16021 bytes per iteration.
+Windows was not run locally.

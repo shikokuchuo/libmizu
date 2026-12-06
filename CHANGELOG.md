@@ -53,6 +53,12 @@ Versions carry an ABI contract: any wire-format change bumps
   (binding-author tier) now validate their output capacities before writing.
 - `mizu_arrow_col_utf8` (binding-author tier) also concatenates a null-free
   `large_utf8` column, narrowing its offsets, where it declined before.
+- `mizu_arrow_root_blob` now applies to `mizu_arrow_write_ix` as well as the
+  region writer. Custom frame metadata crosses on the inline copy tier with
+  the same exact-capacity guards; clearing or installing the override after
+  sizing refreshes both size caches. The whole-frame row limit is unchanged.
+- Ordered-dictionary capability errors no longer prescribe an
+  ecosystem-specific cast.
 - A batch submit wakes at most one idle worker per task: a short batch no
   longer wakes every idle worker in the pool, and no worker is woken twice
   for the same batch.

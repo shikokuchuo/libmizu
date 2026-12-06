@@ -1,14 +1,16 @@
 /* Unit tier: the mizu_mizh_ / mizu_mizs_ / mizu_mizl_ layout checks
    (accept written regions, reject truncated or corrupt ones), the
    validity-section setter, the string-block geometry, and the NA
-   build/apply primitives. Hand-stamped byte layouts stand in for the
-   bindings' writers. Assert-based; run via `make test`. */
+   build/apply primitives. Hand-stamped byte layouts and the canonical
+   literal fixtures stand in for the bindings' writers. Assert-based; run
+   via `make test` from the repo root (fixture paths are relative). */
 
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "mizu_ext.h"
+#include "test_fixture.h"
 
 static void put32(unsigned char *base, size_t off, uint32_t v) {
   memcpy(base + off, &v, 4);
@@ -246,6 +248,47 @@ static void mizl_tests(void) {
   assert(mizu_mizl_check(r, sizeof r, &n, &aoff, &asz, valid) != 0);
 }
 
+static void layout_fixture_tests(void) {
+  unsigned char r[259];
+  size_t size = test_layout_fixture("mizs-two-utf8", r, sizeof r);
+  assert(size == sizeof r);
+  int64_t n = 0, block = 0, attrs = 0;
+  assert(mizu_mizs_check(r, size, &n, &block, &attrs) == 0);
+  assert(n == 2 && block == 195 && attrs == 0 && r[64] == 0x03);
+  int64_t offsets[3];
+  memcpy(offsets, r + 128, sizeof offsets);
+  assert(offsets[0] == 0 && offsets[1] == 1 && offsets[2] == 3);
+  assert(r[192] == MIZU_CE_UTF8 && r[193] == MIZU_CE_UTF8);
+  assert(memcmp(r + 256, "abc", 3) == 0);
+
+  size = test_layout_fixture("mizh-int-named", r, sizeof r);
+  assert(size == 111);
+  int type = 0;
+  int64_t valid[2] = { 1, 1 };
+  assert(mizu_mizh_check(r, size, &type, &n, valid) == 0);
+  assert(type == MIZU_TYPE_INT && n == 2 && valid[0] == 0 && valid[1] == 0);
+  int32_t values[2];
+  memcpy(values, r + 64, sizeof values);
+  assert(values[0] == 7 && values[1] == 9);
+  mizu_ix cur;
+  assert(mizu_ix_open(&cur, r + 72, size - 72) == MIZU_OK);
+  mizu_ix_item item;
+  while (!cur.done) assert(mizu_ix_next(&cur, &item) == MIZU_OK);
+  assert(mizu_ix_end(&cur) == MIZU_OK);
+
+  size = test_layout_fixture("mizl-remote-leaf", r, sizeof r);
+  assert(size == 192);
+  int64_t aoff = 0;
+  assert(mizu_mizl_check(r, size, &n, &aoff, &attrs, valid) == 0);
+  assert(n == 1 && aoff == 192 && attrs == 0 && valid[0] == 0 && valid[1] == 0);
+  mizu_mizl_entry e;
+  assert(mizu_mizl_elem(r, size, 0, &e) == 0);
+  assert(e.data_offset == 128 && e.data_size == 15 &&
+         e.sexptype == MIZU_MIZL_TAG_REMOTE && e.attrs_size == 0 &&
+         e.length == 3 && e.valid[0] == 0 && e.valid[1] == 0);
+  assert(memcmp(r + e.data_offset, "/mizu_remote[1]", 15) == 0);
+}
+
 static void na_tests(void) {
   uint8_t bm[8];
 
@@ -330,6 +373,7 @@ int main(void) {
   mizh_tests();
   mizs_tests();
   mizl_tests();
+  layout_fixture_tests();
   na_tests();
   printf("test_layout: OK\n");
   return 0;

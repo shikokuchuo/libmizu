@@ -18,6 +18,7 @@ __pycache__/
 /build/
 tests/unit/*
 !tests/unit/*.c
+!tests/unit/*.h
 tests/integration/*
 !tests/integration/*.c
 tests/soak/*

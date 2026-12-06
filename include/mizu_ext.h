@@ -2756,9 +2756,11 @@ typedef struct mizu_arrow_col_s {
    caller-owned and must outlive the handle; the writer reads them only
    inside mizu_arrow_write. peer_caps is the peer's capability mask: the
    stage's capability conjunction and the per-column leaf choices key off
-   it. MIZU_OK, or MIZU_ERR with the decline in the thread-local slot
-   (mizu_last_error_message) naming the column, its format and the
-   remedy. */
+   it. The whole-frame forms decline rows past INT32_MAX even when a root
+   override will replace the automatic row.names; mizu_arrow_open_vector is
+   exempt. MIZU_OK, or MIZU_ERR with a thread-local diagnostic
+   (mizu_last_error_message) describing the decline, including the column,
+   format and remedy where applicable. */
 MIZU_API mizu_status mizu_arrow_open(mizu_arrow **out,
                                      const ArrowSchema *schema,
                                      const ArrowArray *const *batches,
@@ -2868,13 +2870,14 @@ MIZU_API size_t mizu_arrow_write_ix_col(const mizu_arrow *, int64_t col,
    (mizu_arrow_write_ix_col), then the root dict {names, class =
    "data.frame", row.names = c(NA, -n)}: one C write directly off the
    Arrow buffers, where a below-gate frame previously converted back to a
-   language value first. The root dict is always the automatic form (the
-   root-blob override is the region writer's); the MIZL-only leaves (the
-   ns INT64 counts, the u64 lanes) never appear. dst NULL sizes and ignores
-   cap. Otherwise cap is the destination's byte capacity: an insufficient cap
-   or unrepresentable size returns SIZE_MAX before any write or warning
-   accumulation. Exact fit succeeds, returning the exact byte count. The
-   conversion counts accumulate into warn on the writing pass only. */
+   language value first. mizu_arrow_root_blob replaces the automatic root
+   dict as it does on the region writer; the whole-frame INT32_MAX row limit
+   at open still applies. The MIZL-only leaves (the ns INT64 counts, the u64
+   lanes) never appear. dst NULL sizes and ignores cap. Otherwise cap is the
+   destination's byte capacity: an insufficient cap or unrepresentable size
+   returns SIZE_MAX before any write or warning accumulation. Exact fit
+   succeeds, returning the exact byte count. The conversion counts accumulate
+   into warn on the writing pass only. */
 MIZU_API size_t mizu_arrow_write_ix(const mizu_arrow *, uint8_t *dst,
                                     size_t cap, mizu_arrow_warn *warn);
 
@@ -2891,9 +2894,13 @@ MIZU_API int mizu_arrow_remote(mizu_arrow *, int64_t col,
                                void *ref_base, size_t ref_size,
                                int64_t ref_leaf);
 
-/** The root-blob override: a complete 'I' stream for the frame attributes
-   the caller built (pymizu's custom row_names). Absent, the writer emits
-   names + class data.frame + the automatic c(NA, -n) row.names. */
+/** The root-blob override for both the region and inline frame writers: a
+   borrowed complete 'I' stream for caller-built frame attributes, such as
+   custom row names. Absent, the writer emits names + class data.frame + the
+   automatic c(NA, -n) row.names. blob NULL clears the override. A non-NULL
+   blob shorter than the two-byte stream header is rejected and leaves the
+   current override unchanged; the caller validates the rest of the stream.
+   Installing or clearing after sizing invalidates both memoized frame sizes. */
 MIZU_API void mizu_arrow_root_blob(mizu_arrow *, const void *blob,
                                    size_t len);
 

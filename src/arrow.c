@@ -940,8 +940,7 @@ static int arrow_classify(mizu_arrow *a, int col, const ArrowSchema *sc) {
         mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                             "column '%s': an ordered dictionary column "
                             "needs a peer with the ordered factor "
-                            "capability (polars Enum: cast to "
-                            "pl.Categorical)", nm);
+                            "capability", nm);
         return -1;
       }
       pc->ordered = 1;
@@ -2033,8 +2032,7 @@ static mizu_status arrow_open(mizu_arrow **out, const ArrowSchema *schema,
     a->rows += ba->length;
   }
   /* the root dict's automatic row.names are the compact c(NA, -n) int32
-     form — past 2^31 rows the emit would wrap, and the inline 'I' form
-     has no root-blob override to escape it */
+     form — the whole-frame bound holds with a root-blob override too */
   if (frame && a->rows > INT32_MAX) {
     mizu_arrow_close(a);
     return arrow_decline("an Arrow frame past the int32 row range has no "
@@ -2285,6 +2283,15 @@ size_t mizu_arrow_write_ix_col(const mizu_arrow *a, int64_t col,
 }
 
 static void arrow_ixe_frame_dict(arrow_ixe *e, const mizu_arrow *a) {
+  if (a->root_blob != NULL) {
+    const size_t n = a->root_blob_len - 2;
+    if (!arrow_ixe_reserve(e, n)) return;
+    if (e->dst != NULL) {
+      memcpy(e->dst + e->total, (const uint8_t *) a->root_blob + 2, n);
+    }
+    e->total += n;
+    return;
+  }
   const size_t n = arrow_ix_root_dict_size(a);
   if (!arrow_ixe_reserve(e, n)) return;
   if (e->dst != NULL &&
@@ -2305,8 +2312,6 @@ static size_t arrow_ix_frame(const mizu_arrow *a, uint8_t *dst, size_t cap,
                                        (uint64_t) a->ncols));
   for (int64_t i = 0; i < a->ncols && !e.failed; i++)
     arrow_ix_col(&e, a, i, warn);
-  /* the root dict's automatic form; the root-blob override is the region
-     writer's and does not apply to the inline form */
   arrow_ixe_frame_dict(&e, a);
   return arrow_ixe_done(&e);
 }
@@ -2317,7 +2322,8 @@ static size_t arrow_ix_frame_size(const mizu_arrow *a) {
   for (int64_t i = 0; i < a->ncols && n != SIZE_MAX; i++)
     n = arrow_ixe_size_add(n, arrow_ix_col_size(a, i));
   if (n != SIZE_MAX)
-    n = arrow_ixe_size_add(n, arrow_ix_root_dict_size(a));
+    n = arrow_ixe_size_add(n, a->root_blob != NULL ? a->root_blob_len - 2 :
+                           arrow_ix_root_dict_size(a));
   ((mizu_arrow *) a)->ix_size = n;
   return n;
 }
@@ -2363,8 +2369,10 @@ int mizu_arrow_remote(mizu_arrow *a, int64_t col, const char *ident,
 
 void mizu_arrow_root_blob(mizu_arrow *a, const void *blob, size_t len) {
   MIZU_ASSERT(a->validated);
+  if (blob != NULL && len < 2) return;
   a->root_blob = blob;
-  a->root_blob_len = len;
+  a->root_blob_len = blob != NULL ? len : 0;
+  a->ix_size = 0;
   a->sized = 0;
 }
 
