@@ -4859,12 +4859,12 @@ mizu_pool_sig *mizu_pool_signals(mizu_pool *p) {
 /* The map's batch-sizing inputs, in one read pass: the caller's FREE
    result slots in its own subrange (not rs_count — the subrange is shared
    with whatever tasks are already outstanding, and pool_alloc_rs would
-   otherwise error mid-submit), the injection cap, and the entry inline
-   budget. A worker's first nested map claims its submitter slot here —
-   before the count, which would otherwise read an unclaimed subrange —
-   exactly as nested submit does. */
+   otherwise error mid-submit), the injection cap, the entry inline
+   budget, and the live-worker count. A worker's first nested map claims
+   its submitter slot here — before the count, which would otherwise read
+   an unclaimed subrange — exactly as nested submit does. */
 int mizu_pool_map_caps(mizu_pool *p, uint32_t *free_rs, uint32_t *inj_cap,
-                      uint32_t *inline_entry) {
+                      uint32_t *inline_entry, uint32_t *live_workers) {
   if (pool_get(p) == NULL) return -1;
   if (atomic_load_explicit(p->shutdown, memory_order_acquire) != 0) {
     mizu_err_record(&p->h, MIZU_ERRCAT_STOPPED, "pool stopped");
@@ -4884,6 +4884,13 @@ int mizu_pool_map_caps(mizu_pool *p, uint32_t *free_rs, uint32_t *inj_cap,
   if (free_rs != NULL) *free_rs = n;
   if (inj_cap != NULL) *inj_cap = p->hdr.inj_cap;
   if (inline_entry != NULL) *inline_entry = p->inline_entry;
+  if (live_workers != NULL) {
+    uint32_t live = 0;
+    for (uint32_t i = 0; i < p->hdr.max_workers; i++)
+      live += atomic_load_explicit(&p->wk[i].status,
+                                   memory_order_acquire) == MIZU_WK_LIVE;
+    *live_workers = live;
+  }
   return 0;
 }
 
