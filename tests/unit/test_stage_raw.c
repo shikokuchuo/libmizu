@@ -147,7 +147,7 @@ static void chan_row(uint32_t slot_size, uint64_t arena, int churn,
     assert(got->len == 0);
   } else {
     assert(got->len == o->n);
-    assert(memcmp(got->data, o->data, (size_t) o->n) == 0);
+    assert(o->n == 0 || memcmp(got->data, o->data, (size_t) o->n) == 0);
   }
   mizu_bytes_free(got);
   mizu_channel_destroy(host);

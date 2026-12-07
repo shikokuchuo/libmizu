@@ -306,6 +306,8 @@ its file/line failure helper and the test hooks compile out of release objects.
 - Comments are concise and to the point: state the invariant or the
   why (protocol guarantees, platform quirks), skip narrative filler and
   restatement of the code. Keep license/attribution headers intact.
+- For every new wire-format, ordering, lifetime, or memory-safety invariant,
+  add a test, assertion, or other executable check.
 - README structure is shared with the bindings; contributor notes live in
   `CONTRIBUTING.md`, not the README.
 - Commit messages: a short single-line summary, no body — describe the
