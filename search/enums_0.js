@@ -9,5 +9,6 @@ var searchData=
   ['mizu_5fstep_5fresult_5fe_6',['mizu_step_result_e',['../mizu_8h.html#a4474b506c7df421992f716de14db4bc9',1,'mizu.h']]],
   ['mizu_5ftrace_5fevent_5fe_7',['mizu_trace_event_e',['../mizu_8h.html#aa0517d1447c801f3c3cc1ef5f0807062',1,'mizu.h']]],
   ['mizu_5ftype_5fe_8',['mizu_type_e',['../mizu_8h.html#a0ef55225735b8e86f3edaae38da674c1',1,'mizu.h']]],
-  ['mizu_5fworker_5fexit_5fe_9',['mizu_worker_exit_e',['../mizu_8h.html#a3493c65ef390a9342732d9fceaf38174',1,'mizu.h']]]
+  ['mizu_5fvalidity_5fe_9',['mizu_validity_e',['../mizu__ext_8h.html#aaa97b8c73bb154ab7fa9fb3aebbaa61a',1,'mizu_ext.h']]],
+  ['mizu_5fworker_5fexit_5fe_10',['mizu_worker_exit_e',['../mizu_8h.html#a3493c65ef390a9342732d9fceaf38174',1,'mizu.h']]]
 ];

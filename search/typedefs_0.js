@@ -36,6 +36,7 @@ var searchData=
   ['mizu_5ftask_33',['mizu_task',['../mizu_8h.html#a7a937da3734c874fd127a27e7c1c45d2',1,'mizu.h']]],
   ['mizu_5ftrace_5fevent_34',['mizu_trace_event',['../mizu_8h.html#a48550d9d6d7b6fcdf2606c5611fe824d',1,'mizu.h']]],
   ['mizu_5ftype_35',['mizu_type',['../mizu_8h.html#a48ef91b9cfead9ad559199629a26bef5',1,'mizu.h']]],
-  ['mizu_5fwk_5fslot_36',['mizu_wk_slot',['../mizu_8h.html#a69827f4ec2240db25fe09766d7b3554e',1,'mizu.h']]],
-  ['mizu_5fworker_5fexit_37',['mizu_worker_exit',['../mizu_8h.html#a14ba11cfd46dc11f210a19a45b8f3706',1,'mizu.h']]]
+  ['mizu_5fvalidity_36',['mizu_validity',['../mizu__ext_8h.html#a05f182bbb314a2cce0273f6794786c40',1,'mizu_ext.h']]],
+  ['mizu_5fwk_5fslot_37',['mizu_wk_slot',['../mizu_8h.html#a69827f4ec2240db25fe09766d7b3554e',1,'mizu.h']]],
+  ['mizu_5fworker_5fexit_38',['mizu_worker_exit',['../mizu_8h.html#a14ba11cfd46dc11f210a19a45b8f3706',1,'mizu.h']]]
 ];
