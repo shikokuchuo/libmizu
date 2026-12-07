@@ -32,8 +32,12 @@ cat > "$WORK/forbidden_stage.c" <<'EOF'
 void mizu_arrow_write(void) {}
 int mizu_stage_bytes_test_fail;
 EOF
+cat > "$WORK/forbidden_log.c" <<'EOF'
+void mizu_arrow_write(void) {}
+long mizu_log_trunc_min(void) { return 256; }
+EOF
 
-for unit in valid undefined forbidden forbidden_stage; do
+for unit in valid undefined forbidden forbidden_stage forbidden_log; do
   "$CC" -c "$WORK/$unit.c" -o "$WORK/$unit.o"
   "$AR" rcs "$WORK/$unit.a" "$WORK/$unit.o"
 done
@@ -54,5 +58,6 @@ expect_failure() {
 expect_failure "$WORK/undefined.a" "production mizu_arrow_write missing"
 expect_failure "$WORK/forbidden.a" "debug/test-only symbol"
 expect_failure "$WORK/forbidden_stage.a" "mizu_stage_bytes_test_fail"
+expect_failure "$WORK/forbidden_log.a" "mizu_log_trunc_min"
 
 echo "check-release regression tests: ok"

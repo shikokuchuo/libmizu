@@ -70,6 +70,10 @@ void mizu_mizh_validity_set(void *base, int64_t off, int64_t count) {
   mizu_ext_mizh_validity_set_impl(base, off, count);
 }
 
+mizu_validity mizu_valid_kind(const int64_t valid[2]) {
+  return mizu_ext_valid_kind_impl(valid);
+}
+
 mizu_mizs_geom mizu_mizs_geometry(int64_t n) {
   return mizu_ext_mizs_geometry_impl(n);
 }

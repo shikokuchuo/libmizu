@@ -26,7 +26,7 @@
    mizu_stage_raw, the
    wire helpers (mizu_timeout_ms, mizu_store_na_real,
    mizu_aux_rawspill_pool, mizu_aux_shm_vec, mizu_aux_type, mizu_aux_hi,
-   mizu_mizh_write, mizu_mizh_check, mizu_mizh_validity_set,
+   mizu_mizh_write, mizu_mizh_check, mizu_mizh_validity_set, mizu_valid_kind,
    mizu_mizs_geometry, mizu_mizs_check, mizu_mizl_check, mizu_mizl_elem,
    mizu_na_build, mizu_na_apply), the interchange byte-shape helpers
    (mizu_ix_utf8_valid, mizu_ix_tag_of, mizu_ix_attr_reserved,
@@ -1319,6 +1319,35 @@ MIZU_EXT_INLINE int mizu_ext_flags_known(const void *base) {
   return (flags & ~MIZU_HDR_FLAGS_ALL) == 0;
 }
 
+/** The three validity-pair states: a bitmap section, a lazy sentinel scan,
+   or a known-NA-free claim. */
+typedef enum mizu_validity_e {
+  MIZU_VALIDITY_BITMAP = 0,
+  MIZU_VALIDITY_LAZY = 1,
+  MIZU_VALIDITY_NA_FREE = 2
+} mizu_validity;
+
+MIZU_STATIC_ASSERT(MIZU_VALIDITY_BITMAP == 0 && MIZU_VALIDITY_LAZY == 1 &&
+                   MIZU_VALIDITY_NA_FREE == 2,
+                   "validity classifier states keep their source values");
+
+/** Classify an MIZH header or MIZL leaf-table validity pair. Dual form (see
+   the banner): a nonzero first word names a bitmap section, {0, 0} takes the
+   lazy sentinel scan, and {0, -1} is known-NA-free. */
+MIZU_EXT_INLINE mizu_validity mizu_ext_valid_kind_impl(
+    const int64_t valid[2]) {
+  if (valid[0] != MIZU_VALID_ABSENT) return MIZU_VALIDITY_BITMAP;
+  return valid[1] == MIZU_VALID_NA_FREE ? MIZU_VALIDITY_NA_FREE
+                                         : MIZU_VALIDITY_LAZY;
+}
+#ifdef MIZU_EXT_NO_INLINES
+MIZU_API mizu_validity mizu_valid_kind(const int64_t valid[2]);
+#else
+MIZU_EXT_INLINE mizu_validity mizu_valid_kind(const int64_t valid[2]) {
+  return mizu_ext_valid_kind_impl(valid);
+}
+#endif
+
 /** The three-state validity pair of an MIZH header or one MIZL leaf-table
    entry: {0, 0} absent, {0, -1} known-NA-free, or a 64-byte-aligned
    offset whose ceil(n / 8)-byte bitmap fits the region, 0 <= count <= n. */
@@ -1332,24 +1361,35 @@ MIZU_EXT_INLINE int mizu_ext_valid_ok(int64_t off, int64_t count,
          bytes <= (uint64_t) size - (uint64_t) off;
 }
 
-/** A directory entry's sexptype: MIZU_MIZL_S4 masked off, the remainder a
-   listed tag: 0 (a serialized leaf), the atomic tags, STR, VEC, INT64,
-   and the remote leaf (33). Anything else unlisted rejects. */
-MIZU_EXT_INLINE int mizu_ext_mizl_tag_ok(int32_t sexptype) {
-  switch (sexptype & ~(int32_t) MIZU_MIZL_S4) {
-  case 0:
+/** The atomic subset of listed tags, shared by directory validation and
+   NA-free remote claims so their type domains cannot drift apart. */
+MIZU_EXT_INLINE int mizu_ext_atomic_tag_ok(int32_t tag) {
+  switch (tag) {
   case MIZU_TYPE_LGL:
   case MIZU_TYPE_INT:
   case MIZU_TYPE_REAL:
   case MIZU_TYPE_CPLX:
-  case MIZU_TYPE_STR:
-  case MIZU_TYPE_VEC:
   case MIZU_TYPE_RAW:
   case MIZU_TYPE_INT64:
-  case MIZU_MIZL_TAG_REMOTE:
     return 1;
   default:
     return 0;
+  }
+}
+
+/** A directory entry's sexptype: MIZU_MIZL_S4 masked off, the remainder a
+   listed tag: 0 (a serialized leaf), the atomic tags, STR, VEC, INT64,
+   and the remote leaf (33). Anything else unlisted rejects. */
+MIZU_EXT_INLINE int mizu_ext_mizl_tag_ok(int32_t sexptype) {
+  const int32_t tag = sexptype & ~(int32_t) MIZU_MIZL_S4;
+  switch (tag) {
+  case 0:
+  case MIZU_TYPE_STR:
+  case MIZU_TYPE_VEC:
+  case MIZU_MIZL_TAG_REMOTE:
+    return 1;
+  default:
+    return mizu_ext_atomic_tag_ok(tag);
   }
 }
 

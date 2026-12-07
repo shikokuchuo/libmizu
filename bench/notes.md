@@ -408,3 +408,37 @@ unchanged.
 
 Status: unit + ext + integration + release + amalgamation gates green;
 clang-tidy has no new findings. Windows was not run locally.
+
+## 2026-12-07 — Inline Arrow remote atomic-tag claims (fc0fe4d + working tree)
+
+A/B isolation, log only: `fc0fe4d` against the final working tree. Apple
+M4 Pro, Apple clang 21, `-O2` without LTO, freshly built identical release
+arms with no debug or test hooks. Thirty alternating AB/BA pairs per row,
+three warmups per arm, five million remote registrations per measurement.
+The shared inline atomic-tag predicate avoids the out-of-line type-size call
+for NA-free claims and skips the claim's tag check for lazy/bitmap inputs.
+Every output fixture is byte-identical between arms. No best-known update.
+
+| row | baseline median | candidate median | paired difference median (IQR) | paired ratio median |
+|---|---:|---:|---:|---:|
+| `arrow_remote_na_free` (ns/call) | 36.3568 | 36.2323 | -0.0712 (0.6118) | 0.998 |
+| `arrow_remote_lazy` (ns/call) | 37.5604 | 37.2117 | -0.1896 (0.7274) | 0.995 |
+| `arrow_remote_bitmap` (ns/call) | 46.5053 | 43.2993 | -1.2097 (2.7243) | 0.973 |
+
+Independent 40-pair confirmations kept the NA-free control neutral and the
+bitmap row neutral-to-faster; absolute levels shifted with host conditions,
+so the paired differences are the evidence.
+
+| row | baseline median | candidate median | paired difference median (IQR) | paired ratio median |
+|---|---:|---:|---:|---:|
+| `arrow_remote_na_free` confirmation (ns/call) | 39.8560 | 39.8861 | +0.0028 (1.9342) | 1.00007 |
+| `arrow_remote_bitmap` confirmation (ns/call) | 41.3392 | 41.0319 | -0.3065 (1.7707) | 0.992 |
+
+The NA-free confirmation split 20/20 faster/slower. Reordering the two
+existing predicate terms alone was dropped after its 40-pair NA-free control
+regressed by 1.1%; moving the claim store ahead of `snprintf` also regressed
+that control.
+
+Status: unit + ext + integration + tools + release + export + amalgamation
+gates and fixed-seed fuzz bursts green; clang-tidy has no findings at the
+changed lines. Windows was not run locally.

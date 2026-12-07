@@ -126,6 +126,7 @@ int main(void) {
   refs += sink((mizu_any_fn) &mizu_mizh_write);
   refs += sink((mizu_any_fn) &mizu_mizh_check);
   refs += sink((mizu_any_fn) &mizu_mizh_validity_set);
+  refs += sink((mizu_any_fn) &mizu_valid_kind);
   refs += sink((mizu_any_fn) &mizu_mizs_geometry);
   refs += sink((mizu_any_fn) &mizu_mizs_check);
   refs += sink((mizu_any_fn) &mizu_mizl_check);
@@ -226,7 +227,7 @@ int main(void) {
   /* A taste of the stable tier: the proof links both headers' surface. */
   refs += sink((mizu_any_fn) &mizu_shm_open_view_flags);
 
-  assert(refs == 145);
+  assert(refs == 146);
 
   /* Every ext-tier type is complete here (internal.h is absent). */
   size_t sizes = sizeof(mizu_binding) + sizeof(mizu_read_ctx) +
@@ -248,6 +249,8 @@ int main(void) {
          MIZU_IX_ERR_HAS_INDEX == 1u && MIZU_IX_RUNNER_GEN_SHIFT == 32);
   assert(MIZU_ARROW_STR_UTF8 == 1 && MIZU_ARROW_STR_LARGE == 2 &&
          MIZU_ARROW_STR_VIEW == 3);
+  assert(MIZU_VALIDITY_BITMAP == 0 && MIZU_VALIDITY_LAZY == 1 &&
+         MIZU_VALIDITY_NA_FREE == 2);
   assert(MIZU_IDENT_LANG(MIZU_IDENT(MIZU_LANG_R, 7)) == MIZU_LANG_R &&
          MIZU_IDENT_CAPS(MIZU_IDENT(MIZU_LANG_R, 7)) == 7);
 
@@ -316,6 +319,14 @@ int main(void) {
   mizu_mizh_validity_set(mizh, MIZU_VALID_ABSENT, MIZU_VALID_NA_FREE);
   assert(mizu_mizh_check(mizh, sizeof mizh, &wtype, &nelem, valid) == 0 &&
          valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_NA_FREE);
+  {
+    const int64_t bitmap[2] = { 64, 3 };
+    const int64_t lazy[2] = { 0, 0 };
+    const int64_t na_free[2] = { 0, -1 };
+    assert(mizu_valid_kind(bitmap) == MIZU_VALIDITY_BITMAP);
+    assert(mizu_valid_kind(lazy) == MIZU_VALIDITY_LAZY);
+    assert(mizu_valid_kind(na_free) == MIZU_VALIDITY_NA_FREE);
+  }
   uint32_t rc_after_write;
   memcpy(&rc_after_write, mizh + MIZU_ZC_REFCOUNT_OFF, sizeof rc_after_write);
   assert(rc_after_write == 0);   /* the reserved band write zeroed it */
@@ -495,17 +506,20 @@ int main(void) {
   {
     unsigned char eb[256];
     const char *long_msg = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    size_t en = mizu_ix_write_err(eb, 64, "some.error", 10, long_msg, 40,
-                                  "detail", 6, 0, 0);
-    assert(en <= 64);
-    assert(mizu_ix_write_err(NULL, 64, "some.error", 10, long_msg, 40,
-                             "detail", 6, 0, 0) == en);
+    const size_t budget = 64, type_len = 10;
+    size_t en = mizu_ix_write_err(eb, budget, "some.error", type_len,
+                                  long_msg, 40, "detail", 6, 0, 0);
+    assert(en <= budget);
+    assert(mizu_ix_write_err(NULL, budget, "some.error", type_len, long_msg,
+                             40, "detail", 6, 0, 0) == en);
     assert(mizu_ix_open(&cur, eb, en) == MIZU_OK);
     assert(mizu_ix_next(&cur, &it) == MIZU_OK && it.kind == MIZU_IX_ERR &&
            it.err_flags == 0);
     assert(it.err_str[0].len == 10 &&
            memcmp(it.err_str[0].ptr, "some.error", 10) == 0);
-    assert(it.err_str[1].len == 29);          /* min(64/2, 64-25-10) = 29 */
+    const size_t msg_cap = budget / 2 < budget - MIZU_IX_ERR_OVERHEAD - type_len
+      ? budget / 2 : budget - MIZU_IX_ERR_OVERHEAD - type_len;
+    assert(it.err_str[1].len == msg_cap);
     assert(it.err_str[2].len == 0);           /* the budget is spent */
     assert(mizu_ix_end(&cur) == MIZU_OK);
 

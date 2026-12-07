@@ -143,7 +143,8 @@ static int cb_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
    exactly a crash).
    _exit skips the atexit leak report (ASan's LSan would flag the
    intentionally leaked handle and mask the exit code). */
-static void reap_race_child(const char *token, int strand, int gate_fd) {
+_Noreturn static void reap_race_child(const char *token, int strand,
+                                      int gate_fd) {
   cb_strand = strand;
   mizu_binding wb;
   mizu_binding_bytes(&wb);
