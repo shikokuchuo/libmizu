@@ -2464,6 +2464,64 @@ static uint8_t *ref_region(int with_nulls, int64_t rows, size_t *total_out) {
   return buf;
 }
 
+static uint8_t *ref_str_region(int64_t rows, size_t *total_out) {
+  ArrowSchema cx, root;
+  ArrowSchema *kids[1] = { &cx };
+  mk_schema(&cx, "u", "x", NULL, 0, NULL, 0);
+  mk_schema(&root, "+s", NULL, kids, 1, NULL, 0);
+  int32_t offsets[129];
+  char bytes[128];
+  assert(rows <= 128);
+  for (int64_t i = 0; i < rows; i++) {
+    offsets[i] = (int32_t) i;
+    bytes[i] = (char) ('a' + i % 26);
+  }
+  offsets[rows] = (int32_t) rows;
+  const void *xb[3] = { NULL, offsets, bytes };
+  ArrowArray ax, batch;
+  ArrowArray *bk[1] = { &ax };
+  mk_array(&ax, rows, 0, 0, 3, xb, NULL, NULL);
+  mk_array(&batch, rows, 0, 0, 1, NULL, bk, NULL);
+  batch.n_children = 1;
+  const ArrowArray *batches[1] = { &batch };
+  mizu_arrow_warn warn;
+  mizu_arrow *a;
+  uint8_t *buf = frame_write(&root, batches, 1, 0, total_out, &warn, &a);
+  mizu_arrow_close(a);
+  return buf;
+}
+
+static void check_remote_absent(uint8_t *ref, size_t reftotal) {
+  ArrowSchema cx, root;
+  ArrowSchema *kids[1] = { &cx };
+  mk_schema(&cx, "i", "x", NULL, 0, NULL, 0);
+  mk_schema(&root, "+s", NULL, kids, 1, NULL, 0);
+  const int32_t x[3] = { 7, 8, 9 };
+  const void *xb[2] = { NULL, x };
+  ArrowArray ax, batch;
+  ArrowArray *bk[1] = { &ax };
+  mk_array(&ax, 3, 0, 0, 2, xb, NULL, NULL);
+  mk_array(&batch, 3, 0, 0, 1, NULL, bk, NULL);
+  batch.n_children = 1;
+  const ArrowArray *batches[1] = { &batch };
+  mizu_arrow *a = NULL;
+  assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_OK);
+  const char *ident = "/mizu_testref";
+  assert(mizu_arrow_remote(a, 0, ident, strlen(ident), ref, reftotal, 0) == 0);
+  size_t total = mizu_arrow_size(a);
+  uint8_t *buf = calloc(1, total);
+  assert(buf != NULL);
+  mizu_arrow_warn warn;
+  memset(&warn, 0, sizeof warn);
+  mizu_arrow_write(a, buf, &warn);
+  mizu_mizl_entry e;
+  assert(mizu_mizl_elem(buf, total, 0, &e) == 0);
+  assert(e.sexptype == MIZU_MIZL_TAG_REMOTE &&
+         e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_ABSENT);
+  free(buf);
+  mizu_arrow_close(a);
+}
+
 static void test_remote(void) {
   /* the outgoing frame: col 0 the remote leaf, col 1 a local int32 */
   size_t reftotal;
@@ -2556,6 +2614,26 @@ static void test_remote(void) {
   assert(e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_ABSENT);
   free(b3);
   mizu_arrow_close(a);
+
+  /* a pre-section region takes the lazy sentinel scan, never the claim */
+  uint8_t *lazy = malloc(reftotal);
+  assert(lazy != NULL);
+  memcpy(lazy, ref, reftotal);
+  const int64_t absent = MIZU_VALID_ABSENT;
+  memcpy(lazy + MIZU_HDR_VALID_COUNT, &absent, sizeof absent);
+  assert(mizu_mizl_elem(lazy, reftotal, 0, &e) == 0 &&
+         e.valid[0] == MIZU_VALID_ABSENT && e.valid[1] == MIZU_VALID_ABSENT);
+  check_remote_absent(lazy, reftotal);
+  free(lazy);
+
+  /* a non-atomic leaf cannot propagate the root's known-NA-free claim */
+  size_t refstrtotal;
+  uint8_t *refstr = ref_str_region(3, &refstrtotal);
+  assert(mizu_mizl_elem(refstr, refstrtotal, 0, &e) == 0 &&
+         e.sexptype == MIZU_TYPE_STR && e.valid[0] == MIZU_VALID_ABSENT &&
+         e.valid[1] == MIZU_VALID_NA_FREE);
+  check_remote_absent(refstr, refstrtotal);
+  free(refstr);
   free(ref2);
   free(ref);
 }

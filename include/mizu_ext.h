@@ -1361,24 +1361,35 @@ MIZU_EXT_INLINE int mizu_ext_valid_ok(int64_t off, int64_t count,
          bytes <= (uint64_t) size - (uint64_t) off;
 }
 
-/** A directory entry's sexptype: MIZU_MIZL_S4 masked off, the remainder a
-   listed tag: 0 (a serialized leaf), the atomic tags, STR, VEC, INT64,
-   and the remote leaf (33). Anything else unlisted rejects. */
-MIZU_EXT_INLINE int mizu_ext_mizl_tag_ok(int32_t sexptype) {
-  switch (sexptype & ~(int32_t) MIZU_MIZL_S4) {
-  case 0:
+/** The atomic subset of listed tags, shared by directory validation and
+   NA-free remote claims so their type domains cannot drift apart. */
+MIZU_EXT_INLINE int mizu_ext_atomic_tag_ok(int32_t tag) {
+  switch (tag) {
   case MIZU_TYPE_LGL:
   case MIZU_TYPE_INT:
   case MIZU_TYPE_REAL:
   case MIZU_TYPE_CPLX:
-  case MIZU_TYPE_STR:
-  case MIZU_TYPE_VEC:
   case MIZU_TYPE_RAW:
   case MIZU_TYPE_INT64:
-  case MIZU_MIZL_TAG_REMOTE:
     return 1;
   default:
     return 0;
+  }
+}
+
+/** A directory entry's sexptype: MIZU_MIZL_S4 masked off, the remainder a
+   listed tag: 0 (a serialized leaf), the atomic tags, STR, VEC, INT64,
+   and the remote leaf (33). Anything else unlisted rejects. */
+MIZU_EXT_INLINE int mizu_ext_mizl_tag_ok(int32_t sexptype) {
+  const int32_t tag = sexptype & ~(int32_t) MIZU_MIZL_S4;
+  switch (tag) {
+  case 0:
+  case MIZU_TYPE_STR:
+  case MIZU_TYPE_VEC:
+  case MIZU_MIZL_TAG_REMOTE:
+    return 1;
+  default:
+    return mizu_ext_atomic_tag_ok(tag);
   }
 }
 
