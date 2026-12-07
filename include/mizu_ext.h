@@ -1653,7 +1653,7 @@ MIZU_EXT_INLINE int mizu_ext_mizl_elem_impl(const void *base, size_t size,
      string block, the nested header, and the blob each speak for
      themselves, and the writers stamp those rows {0,0} */
   const int32_t ltag = elem->sexptype & ~(int32_t) MIZU_MIZL_S4;
-  if ((ltag == MIZU_MIZL_TAG_REMOTE || mizu_type_elt_size(ltag) == 0) &&
+  if ((ltag == MIZU_MIZL_TAG_REMOTE || !mizu_ext_atomic_tag_ok(ltag)) &&
       loff != MIZU_VALID_ABSENT)
     return -1;
   if (!mizu_ext_valid_ok(loff, lcount, (uint64_t) elem->length, size))
