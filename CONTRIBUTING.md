@@ -53,8 +53,8 @@ Conventions:
   prints them as a unified diff.
 - Run `make abi-manifest` to regenerate only `build/abi/current.manifest`.
   This command never updates the baseline and cannot make a failing check pass.
-  The same probe generated the checked-in v0.1.0 baseline from
-  `git archive v0.1.0 include`.
+  The release steps below refresh the checked-in baseline. The initial baseline
+  came from `git archive v0.1.0 include`.
   Version-guarded aliases in `tests/abi_manifest.c` reconstruct later names for
   literals and layout formulas already present in the v0.1.0 tag. This includes
   the fixed `mizu_entity` block. The aliases do not define new wire assignments.
@@ -69,6 +69,8 @@ Conventions:
   Release CI requires the baseline and current release metadata to match the
   tag. The record list must be empty.
 - `DESIGN.md` is the design authority. When you change an invariant, update it.
+  For every new wire-format, ordering, lifetime, or memory-safety invariant,
+  add a test, assertion, or other executable check.
 - Format public header comments for doxygen. Use `/** ... */` blocks and
   trailing `/**< ... */` comments on members. Run `make docs` to build the API
   reference.
