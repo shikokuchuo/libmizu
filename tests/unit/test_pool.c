@@ -1758,7 +1758,13 @@ static void test_submitter_force_deferred(void) {
   /* the dead occupant's pending task precedes the live claimant's */
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
-  collect_bytes(sub, &live, "x", 1);
+  obj = NULL;
+  assert(mizu_pool_collect(sub, &live, &obj, 1000) == MIZU_OK);
+  mizu_bytes *b = obj;
+  assert(b->len == 1);
+  assert(memcmp(b->data, "x", 1) == 0);
+  free(b->data);
+  free(b);
 
   pool_end();
   puts("ok submitter_force_deferred");
