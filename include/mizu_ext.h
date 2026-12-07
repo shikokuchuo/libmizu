@@ -1741,11 +1741,13 @@ MIZU_EXT_INLINE void mizu_ext_mizh_write_impl(void *base, int wire_type,
          MIZU_HEADER_SIZE - MIZU_ZC_REFCOUNT_OFF);
 }
 
+/* mori-vendor: carve begin mizh-validity-set-impl */
 MIZU_EXT_INLINE void mizu_ext_mizh_validity_set_impl(void *base, int64_t off,
                                                     int64_t count) {
   memcpy((unsigned char *) base + MIZU_HDR_VALID_OFF, &off, 8);
   memcpy((unsigned char *) base + MIZU_HDR_VALID_COUNT, &count, 8);
 }
+/* mori-vendor: carve end mizh-validity-set-impl */
 
 #ifdef MIZU_EXT_NO_INLINES
 MIZU_API double mizu_timeout_ms(double seconds);
