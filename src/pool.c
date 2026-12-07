@@ -31,6 +31,8 @@ typedef struct {
   _Atomic int *reap_owner;
   _Atomic uint64_t force_pending;
   _Atomic int64_t force_pid[MIZU_MAX_WORKERS];
+  _Atomic uint64_t sub_force_pending;
+  _Atomic int64_t sub_force_pid[MIZU_MAX_SUBMITTERS];
   int split_waiter;
   const char *region_name;
   const char *livedir;
@@ -487,6 +489,7 @@ static int pool_split_waiter(const mizu_pool *p);
 static int pool_rel_alloc(mizu_pool *p, uint32_t n);
 static void pool_rel_defer(mizu_pool *p, uint32_t idx);
 static void pool_force_defer(mizu_pool *p, uint32_t slot, int64_t pid);
+static void pool_sub_force_defer(mizu_pool *p, uint32_t slot, int64_t pid);
 static void pool_force_drain(mizu_pool *p);
 static void pool_deferred_drain(mizu_pool *p);
 static void pool_orphan_teardown_try(mizu_pool *p);
@@ -1256,7 +1259,7 @@ static mizu_status pool_claim_sub_slot(mizu_pool *p, intptr_t *lock_out) {
       /* the zc death backstop, as in pool_probe_submitter: this handle's
          lent regions consumed by the dead submitter force-reclaim (on a
          worker's nested claim the ledger can hold them) */
-      mizu_ledger_force(&p->h.fl, MIZU_LED_SUB, (int32_t) j, dead_pid);
+      pool_sub_force_defer(p, j, dead_pid);
       if (!pool_sub_go_live(p, j, per)) {
         mizu_live_unlock(r.lock);   /* another claimant beat us */
         pool_reap_release(&r);
@@ -2043,6 +2046,14 @@ static void pool_force_defer(mizu_pool *p, uint32_t slot, int64_t pid) {
   pool_view_force_defer(&p->rv, slot, pid);
 }
 
+static void pool_sub_force_defer(mizu_pool *p, uint32_t slot, int64_t pid) {
+  if (slot < MIZU_MAX_SUBMITTERS) {
+    atomic_store_explicit(&p->rv.sub_force_pid[slot], pid, memory_order_relaxed);
+    atomic_fetch_or_explicit(&p->rv.sub_force_pending, (uint64_t) 1 << slot,
+                             memory_order_release);
+  }
+}
+
 static void pool_force_drain(mizu_pool *p) {
   if (atomic_load_explicit(&p->rv.force_pending, memory_order_acquire) == 0)
     return;
@@ -2057,10 +2068,25 @@ static void pool_force_drain(mizu_pool *p) {
   }
 }
 
-/* Both masks, on the producing thread: one load each when idle. */
+static void pool_sub_force_drain(mizu_pool *p) {
+  if (atomic_load_explicit(&p->rv.sub_force_pending, memory_order_acquire) == 0)
+    return;
+  uint64_t m = atomic_exchange_explicit(&p->rv.sub_force_pending, 0,
+                                        memory_order_acq_rel);
+  for (uint32_t s = 0; m != 0 && s < MIZU_MAX_SUBMITTERS; s++) {
+    if (!(m & ((uint64_t) 1 << s))) continue;
+    m &= ~((uint64_t) 1 << s);
+    mizu_ledger_force(&p->h.fl, MIZU_LED_SUB, (int32_t) s,
+                      atomic_load_explicit(&p->rv.sub_force_pid[s],
+                                           memory_order_relaxed));
+  }
+}
+
+/* All deferred work drains on the producing thread. */
 static void pool_deferred_drain(mizu_pool *p) {
   pool_rel_drain(p);
   pool_force_drain(p);
+  pool_sub_force_drain(p);
 }
 
 /* Mint after staging and the trace so the commit uses the latest
@@ -3232,11 +3258,10 @@ static void pool_probe_submitter(mizu_pool *p, uint32_t j) {
     }
   }
   /* the zc death backstop rides the submitter reap: this handle's lent
-     regions consumed by the dead submitter force-reclaim (REFHELD ones
-     leak + unlink). Only ever runs on the handle-owning thread (the probe
-     callers), never in the controller's off-thread death callback */
+     regions consumed by the dead submitter force-reclaim at the next
+     producing-thread drain (REFHELD ones leak + unlink) */
   if (reaped)
-    mizu_ledger_force(&p->h.fl, MIZU_LED_SUB, (int32_t) j, dead_pid);
+    pool_sub_force_defer(p, j, dead_pid);
 }
 
 // Death watches ------------------------------------------------------------------
