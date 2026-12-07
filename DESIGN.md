@@ -729,6 +729,7 @@ The death verdict on the producer then force-reclaims its lent regions.
 Ledger keys carry the consumer's kind (worker or submitter slot) in the high half, so a pool verdict reclaims exactly one namespace, since a worker handle lends result regions to submitters and task-arg regions to workers under colliding slot numbers.
 Each entry also records the pid occupying that slot at the release (the result slot's `claimant_pid` for a task-arg region, the submitter slot's pid for a result region), and a verdict reclaims only the entries recorded under the dead occupant: a slot's next occupant, or a cleanly departed earlier one whose process still holds its views, keeps its own.
 A deferred verdict (the controller's death callback, a split waiter's collect) carries that pid to the producing thread's drain beside the slot bit.
+Submitter verdicts use a separate per-submitter-slot mask: both claim- and probe-side reaps defer their force to the next producing-thread drain rather than entering the ledger from the reap graph.
 REFHELD-flagged regions (their identifiers escaped by reference) leak and unlink instead.
 On a ledger overflow, the entry closes the mapping but keeps the name, so a REF in flight can still resolve.
 The unlink lands at handle teardown.

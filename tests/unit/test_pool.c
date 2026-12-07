@@ -1684,6 +1684,92 @@ static void test_ledger_key_kinds(void) {
   puts("ok ledger_key_kinds");
 }
 
+static void test_submitter_force_deferred(void) {
+  zc_mode = ZC_ECHO;
+  zc_pool_pair(1, (mizu_pool_opts) { .max_submitters = 2, .result_slots = 6,
+               .slot_size = 256 });
+  mizu_binding sb;
+  make_zc_binding(&sb, 0);
+  assert(mizu_pool_attach(&sub, token, &sb) == MIZU_OK);
+
+  mizu_bytes req = { (void *) "big", 3 };
+  mizu_task t;
+  assert(mizu_pool_submit(sub, &req, &t, 1000) == MIZU_OK);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  mizu_shm *region = zc_last;
+  mizu_zc_ref(region);
+  void *obj = NULL;
+  assert(mizu_pool_collect(sub, &t, &obj, 1000) == MIZU_OK);
+  free(((mizu_bytes *) obj)->data);
+  free(obj);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_IDLE);
+  uint32_t fl, led;
+  spill_info(wk, &fl, &led);
+  assert(fl == 0 && led == 1);
+
+  mizu_bytes n = { (void *) "n", 1 };
+  mizu_task cancelled, pending;
+  assert(mizu_pool_submit(sub, &n, &cancelled, 0) == MIZU_OK);
+  assert(mizu_pool_cancel(sub, &cancelled) == 1);
+  assert(mizu_pool_submit(sub, &n, &pending, 0) == MIZU_OK);
+  (void) pending;
+  mizu_pool_destroy(sub);
+  sub = NULL;
+
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  spill_info(wk, &fl, &led);
+  assert(fl == 0 && led == 1);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  spill_info(wk, &fl, &led);
+  assert(fl == 1 && led == 0);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_IDLE);
+  spill_info(wk, &fl, &led);
+  assert(fl == 1 && led == 0);
+
+  pool_end();
+
+  zc_pool_pair(1, (mizu_pool_opts) { .max_submitters = 2, .result_slots = 6,
+               .slot_size = 256 });
+  assert(mizu_pool_attach(&sub, token, &sb) == MIZU_OK);
+  assert(mizu_pool_submit(sub, &n, &pending, 0) == MIZU_OK);
+  int64_t dead_pid = mizu_self_pid();
+  mizu_pool_destroy(sub);
+  sub = NULL;
+  assert(mizu_pool_attach(&sub, token, &sb) == MIZU_OK);
+
+  mizu_handle *h = mizu_handle_of(sub);
+  mizu_keeper tab[1];
+  memset(tab, 0, sizeof(tab));
+  mizu_shm *z = mizu_spill_region_get(&h->fl, 100);
+  mizu_mizh_write(z->addr, MIZU_TYPE_RAW, 0);
+  mizu_stage_retain_zc(h, z);
+  mizu_keeper_commit(h, tab, 0);
+  tab[0].key = MIZU_LED_KEY(MIZU_LED_SUB, 1);
+  tab[0].pid = dead_pid;
+  mizu_zc_ref(z);
+  mizu_keeper_release(h, tab, 0);
+  mizu_zc_unref(z);
+  spill_info(sub, &fl, &led);
+  assert(fl == 0 && led == 1);
+
+  mizu_task live = submit_bytes(sub, "x", 1);
+  spill_info(sub, &fl, &led);
+  assert(fl == 1 && led == 0);
+  /* the dead occupant's pending task precedes the live claimant's */
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  obj = NULL;
+  assert(mizu_pool_collect(sub, &live, &obj, 1000) == MIZU_OK);
+  mizu_bytes *b = obj;
+  assert(b->len == 1);
+  assert(memcmp(b->data, "x", 1) == 0);
+  free(b->data);
+  free(b);
+
+  pool_end();
+  puts("ok submitter_force_deferred");
+}
+
 /* A payload-vanished publish is LOST, not DIED: the claim frees the slot
    with the lost message and no claimant record, and performs no
    force-reclaim of the (live) claimant's lent regions. */
@@ -5172,6 +5258,7 @@ int main(void) {
   test_introspection();
   test_map_support();
   test_ledger_key_kinds();
+  test_submitter_force_deferred();
   test_lost_task();
 #if !defined(_WIN32)
   test_zombie_entry();
