@@ -40,6 +40,8 @@ Versions carry an ABI contract: any wire-format change bumps
   `mizu_stream_is_r_private` inline helpers. It also adds named constants and
   types for morsel geometry, Arrow data, R serialization, and interchange
   attributes.
+- Add `mizu_valid_kind()` to classify MIZH/MIZL validity pairs, with inline and
+  exported binding-author forms.
 
 ### Changed
 

@@ -46,6 +46,10 @@ static int cmp_u32(const void *a, const void *b) {
 }
 
 int main(void) {
+  const long log_trunc_min = mizu_log_trunc_min();
+  assert(TOTAL > log_trunc_min);
+  assert(1 < log_trunc_min);
+
   /* Scratch registry dir: the log resolves $TMPDIR per call. */
   char scratch[PATH_MAX];
   int sn = snprintf(scratch, sizeof(scratch), "/tmp/mizu_test_reg_%ld",

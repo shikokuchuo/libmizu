@@ -26,7 +26,7 @@
    mizu_stage_raw, the
    wire helpers (mizu_timeout_ms, mizu_store_na_real,
    mizu_aux_rawspill_pool, mizu_aux_shm_vec, mizu_aux_type, mizu_aux_hi,
-   mizu_mizh_write, mizu_mizh_check, mizu_mizh_validity_set,
+   mizu_mizh_write, mizu_mizh_check, mizu_mizh_validity_set, mizu_valid_kind,
    mizu_mizs_geometry, mizu_mizs_check, mizu_mizl_check, mizu_mizl_elem,
    mizu_na_build, mizu_na_apply), the interchange byte-shape helpers
    (mizu_ix_utf8_valid, mizu_ix_tag_of, mizu_ix_attr_reserved,
@@ -1318,6 +1318,35 @@ MIZU_EXT_INLINE int mizu_ext_flags_known(const void *base) {
   memcpy(&flags, (const unsigned char *) base + MIZU_HDR_FLAGS_OFF, 4);
   return (flags & ~MIZU_HDR_FLAGS_ALL) == 0;
 }
+
+/** The three validity-pair states: a bitmap section, a lazy sentinel scan,
+   or a known-NA-free claim. */
+typedef enum mizu_validity_e {
+  MIZU_VALIDITY_BITMAP = 0,
+  MIZU_VALIDITY_LAZY = 1,
+  MIZU_VALIDITY_NA_FREE = 2
+} mizu_validity;
+
+MIZU_STATIC_ASSERT(MIZU_VALIDITY_BITMAP == 0 && MIZU_VALIDITY_LAZY == 1 &&
+                   MIZU_VALIDITY_NA_FREE == 2,
+                   "validity classifier states keep their source values");
+
+/** Classify an MIZH header or MIZL leaf-table validity pair. Dual form (see
+   the banner): a nonzero first word names a bitmap section, {0, 0} takes the
+   lazy sentinel scan, and {0, -1} is known-NA-free. */
+MIZU_EXT_INLINE mizu_validity mizu_ext_valid_kind_impl(
+    const int64_t valid[2]) {
+  if (valid[0] != MIZU_VALID_ABSENT) return MIZU_VALIDITY_BITMAP;
+  return valid[1] == MIZU_VALID_NA_FREE ? MIZU_VALIDITY_NA_FREE
+                                         : MIZU_VALIDITY_LAZY;
+}
+#ifdef MIZU_EXT_NO_INLINES
+MIZU_API mizu_validity mizu_valid_kind(const int64_t valid[2]);
+#else
+MIZU_EXT_INLINE mizu_validity mizu_valid_kind(const int64_t valid[2]) {
+  return mizu_ext_valid_kind_impl(valid);
+}
+#endif
 
 /** The three-state validity pair of an MIZH header or one MIZL leaf-table
    entry: {0, 0} absent, {0, -1} known-NA-free, or a 64-byte-aligned

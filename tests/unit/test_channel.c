@@ -175,7 +175,7 @@ static int stage_rawspill(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
    process image (TSan forbids a thread start after a multi-threaded
    fork, and the test process has long armed its own listener). _exit
    skips the atexit leak report, as below. */
-static void gone_peer(const char *token, int spill) {
+_Noreturn static void gone_peer(const char *token, int spill) {
   mizu_binding b;
   mizu_binding_bytes(&b);
   mizu_channel *peer = NULL;
@@ -200,8 +200,8 @@ static void gone_peer(const char *token, int spill) {
    until the squatter exits. _exit skips the atexit leak report (ASan's
    LSan would flag the intentionally leaked handle and mask the exit
    code). */
-static void held_lock_peer(const char *token, const char *lock_path,
-                          int signal_fd) {
+_Noreturn static void held_lock_peer(const char *token,
+                                     const char *lock_path, int signal_fd) {
   mizu_binding b;
   mizu_binding_bytes(&b);
   mizu_channel *peer = NULL;

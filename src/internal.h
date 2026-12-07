@@ -149,6 +149,9 @@ int mizu_posix_temp_dir(char *buf, size_t size);
    every created region is torn down. Registered as a library
    destructor; declared here for the unit tier. */
 void mizu_log_teardown(void);
+#ifdef MIZU_TEST_HOOKS
+long mizu_log_trunc_min(void);
+#endif
 
 /* Control-region create: pre-faulted on every platform, so slot walks
    never zero-fill-fault on the hot path. Payload regions use the plain
@@ -232,6 +235,7 @@ static inline MIZU_MAYBE_UNUSED uint64_t mizu_spin_learn(double gap_ns, uint64_t
 #define MIZU_CHAN_SWEEP_QUOTA 4
 #define MIZU_PROBE_STREAK 16
 #define MIZU_FAIRNESS_TICK 61
+#define MIZU_HELP_DEPTH_LIMIT 32
 #define MIZU_CLOSE_DRAIN_MS 1000.0
 #define MIZU_ARROW_RANGE_CHUNK 4096
 

@@ -124,7 +124,8 @@ static int zc_loan_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
   return 0;
 }
 
-static void run_worker(uint32_t slot, mizu_worker_exit expect, int linger) {
+_Noreturn static void run_worker(uint32_t slot, mizu_worker_exit expect,
+                                 int linger) {
   mizu_binding b;
   child_binding(&b, 1);
   mizu_pool *p;
@@ -144,7 +145,7 @@ static void run_worker(uint32_t slot, mizu_worker_exit expect, int linger) {
   _exit(0);
 }
 
-static void run_worker_hold(uint32_t slot) {
+_Noreturn static void run_worker_hold(uint32_t slot) {
   mizu_binding b;
   child_binding(&b, 1);
   b.exec = child_exec_hold;
@@ -159,7 +160,7 @@ static void run_worker_hold(uint32_t slot) {
 
 /* Nested-submit four tasks onto the own deque, wait the go-ahead, die
    with them queued. */
-static void run_nest(uint32_t slot) {
+_Noreturn static void run_nest(uint32_t slot) {
   mizu_binding b;
   child_binding(&b, 1);
   mizu_pool *p;
@@ -177,7 +178,7 @@ static void run_nest(uint32_t slot) {
 }
 
 /* Attach, submit, cancel, exit — dead with a cancelled task queued. */
-static void run_submitter_cancel(void) {
+_Noreturn static void run_submitter_cancel(void) {
   mizu_binding b;
   child_binding(&b, 0);
   mizu_pool *p;
@@ -190,7 +191,7 @@ static void run_submitter_cancel(void) {
 }
 
 /* Attach, submit, collect and check — the reclaimed slot serves. */
-static void run_submitter_echo(void) {
+_Noreturn static void run_submitter_echo(void) {
   mizu_binding b;
   child_binding(&b, 0);
   mizu_pool *p;
@@ -210,7 +211,7 @@ static void run_submitter_echo(void) {
 /* Attach (the owner watch arms), then fork: the grandchild abandons the
    inherited handle — the owner-watch arm of mizu_pool_abandon. The
    parent's own handle stays valid: an echo round trip proves it. */
-static void run_sub_watch_abandon(void) {
+_Noreturn static void run_sub_watch_abandon(void) {
   mizu_binding b;
   child_binding(&b, 0);
   mizu_pool *p;

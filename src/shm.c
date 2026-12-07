@@ -312,6 +312,12 @@ static _Atomic uint64_t mizu_log_state = MIZU_LOG_NO_FD;  /* pid << 32 | fd */
    otherwise pay it every cycle). */
 #define MIZU_LOG_TRUNC_MIN 256
 
+#ifdef MIZU_TEST_HOOKS
+long mizu_log_trunc_min(void) {
+  return MIZU_LOG_TRUNC_MIN;
+}
+#endif
+
 /* Created-minus-torn-down region count, driving the zero-crossing
    truncate, and the records written since the last truncate. Neither is
    reset after a fork: the inherited values are a conservative floor

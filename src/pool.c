@@ -2729,7 +2729,6 @@ static uint64_t pool_rng(mizu_pool *p) {   /* xorshift64 */
 }
 
 #define MIZU_STEAL_ROUNDS 4
-#define MIZU_HELP_DEPTH_LIMIT 32
 
 /* Random victim, one attempt per victim, bounded rounds; EMPTY and ABORT
    alike move to the next victim. Victims are LIVE and REAPING slots — or

@@ -2353,7 +2353,7 @@ int mizu_arrow_remote(mizu_arrow *a, int64_t col, const char *ident,
   r->ref_base = ref_base;
   r->ref_attrs = re.attrs_size;
   r->ref_claim = mizu_type_elt_size(rtag) != 0 &&
-    re.valid[0] == MIZU_VALID_ABSENT && re.valid[1] == MIZU_VALID_NA_FREE ?
+    mizu_valid_kind(re.valid) == MIZU_VALIDITY_NA_FREE ?
     MIZU_VALID_NA_FREE : MIZU_VALID_ABSENT;
   r->used = 1;
   a->sized = 0;   /* the override moves the span: re-run the size pass */

@@ -503,6 +503,9 @@ int main(void) {
 
   /* every slot occupied (four per class, eight classes): an insert of a
      fresh class destroys outright */
+  MIZU_STATIC_ASSERT(4 * 8 == MIZU_SPILL_FL_MAX &&
+                     4 <= MIZU_SPILL_FL_CLASS,
+                     "the occupied-class fixture fills the free list");
   handle_reset();
   for (int c = 0; c < 8; c++)
     for (int i = 0; i < 4; i++) {
