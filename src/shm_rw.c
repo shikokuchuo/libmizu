@@ -131,6 +131,23 @@ mizu_shm *mizu_shm_open_ro_heap(const char *name) {
 
 #endif /* _WIN32 */
 
+#ifdef MIZU_TEST_HOOKS
+int (*mizu_view_protect_test_hook)(void *, size_t) = NULL;
+#endif
+
+static int mizu_view_protect_tail(void *addr, size_t size) {
+#ifdef MIZU_TEST_HOOKS
+  if (mizu_view_protect_test_hook != NULL)
+    return mizu_view_protect_test_hook(addr, size);
+#endif
+#ifdef _WIN32
+  DWORD old;
+  return VirtualProtect(addr, size, PAGE_READONLY, &old) ? 0 : -1;
+#else
+  return mprotect(addr, size, PROT_READ);
+#endif
+}
+
 #ifndef __linux__
 mizu_shm *mizu_shm_open_ro_heap(const char *name) {
   return mizu_shm_open_heap(name);
@@ -219,6 +236,7 @@ mizu_status mizu_shm_open_view_flags(mizu_shm **out, const char *name,
       return MIZU_ERR;
     }
   }
+  int protect_rc = 0;
 #ifdef _WIN32
   /* MapViewOfFile offsets must be 64 KiB allocation-granularity aligned,
      so a second view starting at page 1 fails: one RW view, then protect
@@ -229,19 +247,22 @@ mizu_status mizu_shm_open_view_flags(mizu_shm **out, const char *name,
     GetSystemInfo(&si);
     pagesz = si.dwPageSize;
   }
-  if (size > (size_t) pagesz) {
-    DWORD old;
-    VirtualProtect((unsigned char *) shm->addr + pagesz, size - pagesz,
-                   PAGE_READONLY, &old);
-  }
+  if (size > (size_t) pagesz)
+    protect_rc = mizu_view_protect_tail(
+      (unsigned char *) shm->addr + pagesz, size - pagesz);
 #else
   static long pagesz = 0;
   if (pagesz == 0) pagesz = sysconf(_SC_PAGESIZE);
-  /* Best-effort: if mprotect fails the mapping stays fully RW — the
-     refcount still works, only the defense-in-depth degrades. */
   if (size > (size_t) pagesz)
-    (void) mprotect((unsigned char *) shm->addr + pagesz, size - pagesz,
-                    PROT_READ);
+    protect_rc = mizu_view_protect_tail(
+      (unsigned char *) shm->addr + pagesz, size - pagesz);
+#endif
+  if (protect_rc != 0) {
+    mizu_shm_close(shm, 0);
+    mizu_err_record_tls(MIZU_ERRCAT_OTHER,
+                        "cannot protect view region '%s'", name);
+    return MIZU_ERR;
+  }
 #if defined(__linux__)
   /* Prefault the read-only tail past the gate (MIZU_VIEW_PREFAULT_MIN):
      bulk readers skip the per-page fault loop. Any failure (EINVAL on a
@@ -250,7 +271,6 @@ mizu_status mizu_shm_open_view_flags(mizu_shm **out, const char *name,
   if (size >= MIZU_VIEW_PREFAULT_MIN && size > (size_t) pagesz)
     (void) madvise((unsigned char *) shm->addr + pagesz, size - pagesz,
                    MADV_POPULATE_READ);
-#endif
 #endif
   if (!(flags & MIZU_OPEN_VIEW_NOCOUNT))
     atomic_fetch_add_explicit(mizu_zc_rc(shm->addr), 1, memory_order_acq_rel);

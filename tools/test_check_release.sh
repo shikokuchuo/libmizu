@@ -36,8 +36,12 @@ cat > "$WORK/forbidden_log.c" <<'EOF'
 void mizu_arrow_write(void) {}
 long mizu_log_trunc_min(void) { return 256; }
 EOF
+cat > "$WORK/forbidden_view.c" <<'EOF'
+void mizu_arrow_write(void) {}
+int (*mizu_view_protect_test_hook)(void *, unsigned long);
+EOF
 
-for unit in valid undefined forbidden forbidden_stage forbidden_log; do
+for unit in valid undefined forbidden forbidden_stage forbidden_log forbidden_view; do
   "$CC" -c "$WORK/$unit.c" -o "$WORK/$unit.o"
   "$AR" rcs "$WORK/$unit.a" "$WORK/$unit.o"
 done
