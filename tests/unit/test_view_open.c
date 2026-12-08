@@ -15,6 +15,14 @@
 
 #include "internal.h"
 
+#ifdef MIZU_TEST_HOOKS
+static int fail_view_protect(void *addr, size_t size) {
+  (void) addr;
+  (void) size;
+  return -1;
+}
+#endif
+
 int main(void) {
   mizu_shm *shm = NULL;
   assert(mizu_shm_create(&shm, 65536) == MIZU_OK);   /* > any page size:
@@ -41,6 +49,22 @@ int main(void) {
   assert(mizu_zc_refcount(shm) == 1);
   assert(mizu_shm_open_view(&v2, mizu_shm_name(shm)) == MIZU_OK);
   assert(mizu_zc_refcount(shm) == 2);
+
+#ifdef MIZU_TEST_HOOKS
+  mizu_shm *rejected = NULL;
+  const uint32_t count_before = mizu_zc_refcount(shm);
+  mizu_view_protect_test_hook = fail_view_protect;
+  mizu_status protect_rc = mizu_shm_open_view(&rejected, mizu_shm_name(shm));
+  mizu_view_protect_test_hook = NULL;
+  if (protect_rc == MIZU_OK) {
+    mizu_zc_unref(rejected);
+    mizu_shm_close(rejected, 0);
+  }
+  assert(protect_rc == MIZU_ERR);
+  assert(rejected == NULL);
+  assert(mizu_zc_refcount(shm) == count_before);
+  assert(strstr(mizu_last_error_message(), "cannot protect view region") != NULL);
+#endif
 
   /* a vanished name fails the flags form with the thread-local slot set.
      PID-keyed: no stray region from another run ever matches. */

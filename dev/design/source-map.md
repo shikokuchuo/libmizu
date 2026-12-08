@@ -34,10 +34,11 @@ platform (a foreign platform's file is empty).
   geometry, parkers, liveness/reap state, notify and deferred verdicts only);
   the reap clears a dead worker's park announce; the result slot's state,
   claimant and incarnation are one tagged 64-bit word (`mizu_rs_hdr.state`)
-  and every transition — the claim's PENDING → RUNNING, the publish, cancel,
-  reap and collect — is one CAS carrying the sequence, so no stale claimant
-  can touch a recommitted slot and a reaper's false DIED on a live claim is
-  taken back by the claim CAS itself; the reap replays one wake
+  and every contended transition — the claim's PENDING → RUNNING, the publish,
+  cancel, reap and collect — is one CAS carrying the sequence (the
+  submitter-owned FREE → PENDING recommit is the one release store), so no
+  stale claimant can touch a recommitted slot and a reaper's false DIED on a
+  live claim is taken back by the claim CAS itself; the reap replays one wake
   unconditionally, the sink verbs re-read the sequence before staging,
   submitter-slot geometry is written ahead of LIVE, and `mizu_pool_leave` is
   idempotent with the claim verbs refusing a handle that has left —

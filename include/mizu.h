@@ -28,8 +28,9 @@
 
    Conventions:
    - Handles are opaque typedefs; struct definitions live in src/
-     (mizu_shm's in mizu_ext.h). Nothing public passes or returns a struct
-     by value; extensible structs carry a size field for ABI evolution.
+     (mizu_shm's in mizu_ext.h). Public structs are passed by pointer except
+     mizu_task_make's 8-byte task handle; extensible structs carry a size
+     field for ABI evolution.
    - Every public operation is a real exported function (MIZU_API), since
      an FFI cannot reach a macro or a `static inline`. The one exception is
      the three mizu_task_* bit helpers: pure bit math over the documented
@@ -625,8 +626,8 @@ MIZU_STATIC_ASSERT(sizeof(mizu_sub_slot) == 128, "mizu_sub_slot is the wire form
    identity: bits 0-3 the MIZU_RS_* state, bits 4-10 the claimant worker
    (0 = none, else slot + 1), bits 11-63 the incarnation sequence
    (incremented at each recommit; the task handle carries its low 40
-   bits). Every transition is one CAS on the full word with the expected
-   word carrying the sequence, so a claim, publish, cancel, reap or
+   bits). Every contended transition is one CAS on the full word with the
+   expected word carrying the sequence, so a claim, publish, cancel, reap or
    collect bound to one incarnation can never land on the next — the
    crash-atomicity argument needs no second word. The claimant bits ride
    every state from RUNNING on (a terminal, and the FREE it leaves, keep
@@ -777,7 +778,9 @@ MIZU_STATIC_ASSERT(MIZU_INJ_HEAD_OFF % 128 == 0 &&
    validates the layout itself), and the caller then owns the mizu_zc_ref
    timing and must complete it before its consumer-done signal (a binding
    whose wrap can fail between map and count opens first and counts at wrap).
-   Either form refuses a region smaller than the header band. close unmaps and
+   Failure to protect the tail closes the mapping and returns MIZU_ERR before
+   any counted add. Either form refuses a region smaller than the header band.
+   close unmaps and
    frees the handle; unlink != 0 also removes the name. On failure these return
    MIZU_ERR with the category in the thread-local error slot. addr/size/name are
    borrowed reads, valid until close. */

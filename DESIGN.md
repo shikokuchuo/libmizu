@@ -104,7 +104,7 @@ The core is codec-agnostic: it never parses payload bytes.
 But readers dispatch on the first byte of every serialize tier (INLINE, ARENA and SHM_RAW alike), so the magic bytes need one owner.
 This registry is that owner, because a header comment alone would drift.
 
-- `'B'` (0x42), `'X'` (0x58): R native serialize streams (binary / XDR).
+- `'B'` (0x42), `'X'` (0x58), `'A'` (0x41): R native serialize streams (binary / XDR / ASCII).
 - `'R'` (0x52, `MIZU_CODEC_MAGIC` in `mizu_ext.h`): the mizu compact codec.
 - `'P'` (0x50, `MIZU_PYMIZU_CODEC_MAGIC` in `mizu_ext.h`): the pymizu compact codec.
 - 0x80: a pickle stream, protocol >= 2 (the PROTO opcode; earlier protocols are text and never staged).
@@ -220,7 +220,7 @@ Byte 0: `'I'` (0x49). Byte 1: format version (0x01). Then exactly one value: a s
 | 0x0e i64v | u64 count + i64 elements (NA = INT64_MIN) | `integer64(n)` (bit64 layout), any n including 1 — the only tag R writes for integer64 | numpy `int64` (a sentinel-carrying read warns — the warn-only rule: a loss event warns, never errors) |
 | 0x0f attr | one complete value (its own tag, never 0x0f) + the attributes as one ordinary tagged 0x0d dict item — the 0x0d byte, u64 count, (key, value) pairs in stored order; there is no bare untagged form, so the cursor reads it through its container path | the value with the attributes applied, class last (`Rf_classgets` — the `mizu_view_set_attrs_from` discipline); on a foreign handle a whitelisted shape only: plain `factor` (intv codes, 1-based, `INT_MIN` = NA; attrs exactly `levels`, `class` — an ordered factor's `class` is the two-element strv `["ordered", "factor"]`, the `MIZU_CAP_ORDERED` tier) or plain `data.frame` (shape rules below), a plain dim array (attrs exactly `dim`), a `Date` (realv days, attrs exactly `class`), a `POSIXct` (realv epoch seconds, attrs `class` plus an optional `tzone`), or a `difftime` (realv in the declared units, attrs exactly `class`, `units`), plus the `MIZU_CAP_LABELED` tier: a named vector (attrs exactly `names`), a dim array with `dimnames` (and an optional `"table"` class), and the extended frame (a class vector ending `"data.frame"` plus extra attributes) — the whitelist bullets below | per shape: `data.frame` → `pymizu.Frame` (reader notes below; column lengths validated); `factor` → `list[str\|None]` on its own, an Arrow dictionary column inside a `Frame`; dim array → an ndarray of the value's dtype built `order="F"` (R column-major and numpy Fortran order name one byte layout), the labeled forms a `DimArray`; Date → `datetime64[D]`, POSIXct → naive `datetime64[us]` UTC (a named `tzone` riding only a `Frame` column's metadata), difftime → `timedelta64[us]`; any other attribute set → the informative no-home error naming the class and attribute names |
 | 0x10 cplx | f64 re bits + f64 im bits | `complex(1)` (`NA_complex_` bitwise — the 0x03 rule) | `complex` (NA arrives as `complex(nan, nan)`) |
-| 0x11 err | u16 flags (bit 0 = index present; other bits reserved zero, a set one is malformed) + [u64 index] + three bare strings (i32 length ≥ 0 + UTF-8, no tag byte): type, message, detail | a `mizu_error_remote` condition (fields `remote_type`, `message`, `detail`, and `index` when present) — a value, legal at a stream's top level only | `TaskError` / `MizuError` with `remote_type` / `remote_traceback`; top level only |
+| 0x11 err | u16 flags (bit 0 = index present; other bits reserved zero, a set one is malformed) + [u64 index] + three bare strings (i32 length ≥ 0 + UTF-8, no tag byte): type, message, detail | a `mizu_error_remote` condition (fields `remote_type`, `message`, `detail`, and `index` when present) — a value, legal at a stream's top level only | `TaskError` / `MizuError` with `remote_type` / `detail`; top level only |
 | 0x12 task | u8 target + u8 kind + u16 flags (reserved zero; a set bit is malformed — the field exists so a later header addition is a flag, never a moved identity) + u64 submitter identity, then the fields of its kind in registry order (the task kind registry below), each a tagged item, bare — no count and no wrapping container | not a value: the exec hook takes it at the top of an entry payload and the map descriptor reader as the descriptor's first element; every other builder reports "a task is not a value" | same |
 | 0x13 ref | u8 name_len (1–255 — 0 is malformed) + the identifier bytes: the view layer's identifier string (a region name, optionally name + path for a view into a tree), opaque to the cursor, which checks the length and bounds only | a view over the referenced region — the task-stream exec decode, the map descriptor reader and the collect-side result reader take it; every other builder declines informatively | same |
 
@@ -273,7 +273,7 @@ An R mixed call maps unnamed arguments to the list and named ones to the dict, m
 There is no name registry: a qualified name resolves through the worker's own namespace machinery (an R package's namespace, a Python module).
 Source kind evaluates the source in a fresh namespace with the named arguments bound as names, and the result is the trailing expression's value if the source ends with one, else NULL/None: one rule for both languages.
 
-A task frame that is not a task stream and whose first byte is another binding's magic (`'P'` or pickle's 0x80 at an R worker, `'R'` or an R_Serialize `'B'`/`'X'` at a Python worker; the same registry test the channel read hooks run) publishes a neutral error stream ("task in a foreign private codec") instead of a private ERR the submitter could not read.
+A task frame that is not a task stream and whose first byte is another binding's magic (`'P'` or pickle's 0x80 at an R worker, `'R'` or an R_Serialize `'B'`/`'X'`/`'A'` at a Python worker; the same registry test the channel read hooks run) publishes a neutral error stream ("task in a foreign private codec") instead of a private ERR the submitter could not read.
 
 **Task arguments by reference: the ref leaf.**
 A 0x13 ref leaf in a task stream's argument fields carries an argument by reference instead of by value: the identifier of an object already in shm.
@@ -407,14 +407,15 @@ A binding conforms to the 'I' format only when every shall here and in the forma
 | `mizu_ix_write_err`, with `MIZU_IX_ERR_OVERHEAD` / `MIZU_IX_ERR_TYPE_SHARE` | dual-form + macros | the bounded (type, message, detail, index) err framer, algorithm-identical in the two bindings |
 | `mizu_ixt_open`, `mizu_ixt_want_code`, `mizu_ixt_want_list`, `mizu_ixt_want_dict` | exported only | the task-stream decode shim, per-binding copies with byte-identical error text |
 | `mizu_ix_tag_of` | dual-form | the triplicated wire-type → vector-tag switch (`mizu_ix_put_vec`'s included) |
-| `MIZU_IX_ATTR_*` / `MIZU_IX_CLASS_*` / `MIZU_IX_UNIT_*` | macros | the shape whitelist's attr keys, class strings and difftime units, hard-coded in two languages |
+| `mizu_ix_attr_reserved` | dual-form | the reserved-key predicate for extended-frame extras |
+| `MIZU_IX_ATTR_*` / `MIZU_IX_CLASS_*` / `MIZU_IX_UNIT_*` | compile-time constants | the shape whitelist's attr keys, class strings and difftime units, hard-coded in two languages |
 
 The form column carries one discipline.
 *Dual-form* is the `mizu_ix_put_*` pattern (a `static inline` in `mizu_ext.h` plus a same-named exported symbol in `src/ext.c`, the body single-sourced in the header), and the classifier is self-containment: pure byte math over header-defined constants is dual-form (it exists for the hot paths, but a cold helper that is self-contained, such as the err framer, takes the same form).
 *Exported only* is for code that wraps the cursor or records TLS errors, the cursor's own form.
-*Macros* are compile-time constants and export no symbols.
+*Compile-time constants* export no symbols. Attribute keys are `static const char[]` values generated from `MIZU_IX_ATTR_LIST`; class and unit strings are macros.
 A helper that records TLS errors is never an inline (`mizu_err_record_tls` is internal, and the installed header references installed symbols only), and cold protocol code gains nothing from inlining, so the shim keeps the cursor's exported-only form.
-Every declaration and macro here lives in `mizu_ext.h`'s interchange stream ('I') section, beside the cursor and the emit helpers.
+Every declaration and constant here lives in `mizu_ext.h`'s interchange stream ('I') section, beside the cursor and the emit helpers.
 
 **The UTF-8 validator.**
 
@@ -500,20 +501,28 @@ Any other input returns 0 (`MIZU_IX_TAG_NIL`), which is never a vector tag, so t
 
 **The attribute vocabulary.**
 
-The shape whitelist's wire strings, as macros (compile-time constants need no exported twin, and lengths ride `sizeof - 1` at the call sites that pass one):
+The shape whitelist's wire strings are compile-time constants with no exported twins, and lengths ride `sizeof - 1` at the call sites that pass one. Attribute keys are `static const char[]` values generated from one X-macro list, so the reserved-key classifier, tests and ABI manifest share the same spellings; class and unit strings are macros:
 
 ```c
-#define MIZU_IX_ATTR_NAMES    "names"
-#define MIZU_IX_ATTR_LEVELS   "levels"
-#define MIZU_IX_ATTR_DIM      "dim"
-#define MIZU_IX_ATTR_DIMNAMES "dimnames"
-#define MIZU_IX_ATTR_CLASS    "class"
-#define MIZU_IX_ATTR_UNITS    "units"
-#define MIZU_IX_ATTR_ROWNAMES "row.names"
-#define MIZU_IX_ATTR_TZONE    "tzone"
-#define MIZU_IX_ATTR_TSCALE   "tscale"
-#define MIZU_IX_ATTR_U64      "u64"
-#define MIZU_IX_ATTR_TSP      "tsp"
+#define MIZU_IX_ATTR_LIST(X) \
+  X(MIZU_IX_ATTR_NAMES, "names") \
+  X(MIZU_IX_ATTR_LEVELS, "levels") \
+  X(MIZU_IX_ATTR_DIM, "dim") \
+  X(MIZU_IX_ATTR_DIMNAMES, "dimnames") \
+  X(MIZU_IX_ATTR_CLASS, "class") \
+  X(MIZU_IX_ATTR_UNITS, "units") \
+  X(MIZU_IX_ATTR_ROWNAMES, "row.names") \
+  X(MIZU_IX_ATTR_TZONE, "tzone") \
+  X(MIZU_IX_ATTR_TSCALE, "tscale") \
+  X(MIZU_IX_ATTR_U64, "u64") \
+  X(MIZU_IX_ATTR_TSP, "tsp")
+
+#define MIZU_EXT_IX_ATTR_DEFINE(key, literal) \
+  static const char key[] = literal;
+MIZU_IX_ATTR_LIST(MIZU_EXT_IX_ATTR_DEFINE)
+#undef MIZU_EXT_IX_ATTR_DEFINE
+
+#define MIZU_IX_ATTR_RESERVED_LIST(X) MIZU_IX_ATTR_LIST(X)
 
 #define MIZU_IX_CLASS_FACTOR    "factor"
 #define MIZU_IX_CLASS_ORDERED   "ordered"
@@ -532,15 +541,15 @@ The shape whitelist's wire strings, as macros (compile-time constants need no ex
 ```
 
 `mizu_ext.h` is the wire authority for these strings: they are the format-0x01 baseline's vocabulary, so the set is append-only under the language-value rule: a rename is a wire change and never happens, and a later whitelist shape adds rows (and takes a capability bit, per the format section).
-The vocabulary is exactly the whitelist's: `"ordered"` never crosses (the writer declines it) and `"integer64"` rides the 0x0e value tag, so neither takes a constant; timezone names are an open value space (any zoneinfo key, pymizu's naive-datetime fallback `"UTC"` included) and take none either.
+The vocabulary is exactly the whitelist's: `"ordered"` takes `MIZU_IX_CLASS_ORDERED` and crosses only to a peer advertising `MIZU_CAP_ORDERED`; `"integer64"` rides the 0x0e value tag and takes no constant; timezone names are an open value space (any zoneinfo key, pymizu's naive-datetime fallback `"UTC"` included) and take none either.
 `tscale` carries the one value `"ns"`, the verbatim temporal form's scale label, allocated with `MIZU_CAP_MIZL_TSN` (the Arrow frame writer subsection).
 Layout blobs in the whitelist shapes use these same constants; a same-language blob may also carry arbitrary attribute names, an open key space the vocabulary does not cover.
 
 **Verification and adoption.**
 
-- `tools/exports.txt` gains seven symbols with `--write` — `mizu_ix_utf8_valid`, `mizu_ix_write_err`, `mizu_ix_tag_of`, and the four `mizu_ixt_*` — no leaks, no missing; the release carrying the helpers records them in CHANGELOG.md.
+- `tools/exports.txt` covers eight symbols — `mizu_ix_utf8_valid`, `mizu_ix_write_err`, `mizu_ix_tag_of`, `mizu_ix_attr_reserved`, and the four `mizu_ixt_*` — no leaks, no missing; the release carrying the helpers records them in CHANGELOG.md.
 - The ext tier (`tests/ext_surface.c`) exercises every dual-form helper in both forms (`EXT_PROBE_EXPORTS` proves they agree), and the amalgamation smoke test covers them.
-- The unit tier (`tests/unit/test_interop.c`) pins: the validator's edge matrix (overlong forms, surrogates, the U+10FFFF boundary, truncated and stray continuations, the empty span), the framer's budget matrix (each span truncated at and past its share, the UTF-8-boundary step-back, the index flag on and off, `inline_max` at the 25-byte minimum, the NULL-dst size query), the shim's accept and reject rows with the exact TLS texts, and the full tag table plus the unknown-type zero.
+- The unit tier (`tests/unit/test_interop.c`) pins: the validator's edge matrix (overlong forms, surrogates, the U+10FFFF boundary, truncated and stray continuations, the empty span), the framer's budget matrix (each span truncated at and past its share, the UTF-8-boundary step-back, the index flag on and off, `inline_max` at the 25-byte minimum, the NULL-dst size query), the shim's accept and reject rows with the exact TLS texts, the full tag table plus the unknown-type zero, and the reserved-key vocabulary with exact-length and near-miss rejects.
 - The wire does not change, so the golden corpus passes unmodified — that is the acceptance gate — and `MIZU_ABI_VERSION` stays.
 - The framer is emit-only (no fuzz target); the shim's inputs are the cursor's outputs, the byte space `tests/fuzz/fuzz_interop.c` already covers.
 - No performance expectation: acceptance is byte-identity, the surface checks, and line-count removal in the bindings.
@@ -747,12 +756,12 @@ Direct `mizu_mizh_write` and `mizu_arrow_write` calls retain their own standalon
 `mizu_shm_open_view` adds 1 at the open, after checking that the mapped region carries a layout magic (MIZH, MIZS or MIZL — a control region named by a torn REF would otherwise take the add on its own word at that offset): open implies counted, so add-before-consumer-done is structural.
 The `MIZU_OPEN_VIEW_NOCOUNT` form splits the two for a binding whose wrap can fail between map and count (an R ALTREP wrap can longjmp): open first, then `mizu_zc_ref` at wrap, still before the consumer-done signal.
 The release of the view subtracts 1.
-The consumer maps page 0 read-write (the refcount word) and the rest read-only.
+The consumer maps page 0 read-write (the refcount word) and the rest read-only. Failure to apply tail protection closes the mapping and returns `MIZU_ERR` before any counted add.
 
 ## Crash atomicity
 
 Each cross-process claim is copy-then-CAS, so a death mid-operation cannot wedge a queue.
-A result slot's state, claimant and incarnation live in one 64-bit word (`mizu_rs_hdr.state`: the sequence in the high bits, the claimant worker in bits 4-10, the `MIZU_RS_*` state in the low four), and every transition is one CAS whose expected word carries the sequence — so a claim, publish, cancel, reap or collect bound to one incarnation can never land on the next, however the collector's consume and the submitter's recommit interleave with it.
+A result slot's state, claimant and incarnation live in one 64-bit word (`mizu_rs_hdr.state`: the sequence in the high bits, the claimant worker in bits 4-10, the `MIZU_RS_*` state in the low four). Every contended transition is one CAS whose expected word carries the sequence; the submitter-owned FREE → PENDING recommit is the sole exception, a release store because no other role writes a FREE word. A claim, publish, cancel, reap or collect bound to one incarnation can therefore never land on the next, however the collector's consume and the submitter's recommit interleave with it.
 The claim is the CAS from the incarnation's unclaimed PENDING to RUNNING stamped with the worker; once a worker holds RUNNING, only its own publish, a cancel it consumes, or a reap of that worker moves the slot on, so no second claimant and no recommit can reach the slot while a result is being staged into it.
 The claimant's pid rides the slot header beside the word (`claimant_pid`): the claimant stores its own behind its claim CAS, and a reaper stores the dead worker's ahead of its DIED stamp through a CAS that yields to a rival's claim, so a death record and the lent-ledger's occupant key name the exact dead process rather than whatever the worker slot's pid word says after a respawn.
 A worker announces its claim (`in_flight_rs`) before the entry CAS.
@@ -812,9 +821,9 @@ The API has three tiers (the CPython PEP 689 model):
 
 - `include/mizu.h`: the stable consumer API.
   Handles are opaque.
-  Nothing public passes or returns a struct by value.
+  Public structs are passed by pointer except `mizu_task_make`'s 8-byte task handle.
   Extensible structs carry a size field.
-  Each public operation is a real exported function (`MIZU_API`).
+  Each public operation is a real exported function (`MIZU_API`) except the three `static inline` `mizu_task_*` bit helpers, whose documented 40/24-bit layout FFI consumers reimplement.
   The shared library carries a soname that tracks `MIZU_VERSION_MAJOR`; the stable promise starts at 1.0.
 - `include/mizu_ext.h`: the binding-author API, installed but version-pinned per minor release.
   It may change on any minor bump, without deprecation, ever — including after 1.0.

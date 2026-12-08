@@ -467,6 +467,8 @@ const char *mizu_pool_hdr_validate(const void *region, size_t region_size,
 extern void (*mizu_pool_stop_test_hook)(mizu_pool *, uint32_t, uint32_t, int);
 /* Force the byte-stream reservation's post-arena spill failure. */
 extern int mizu_stage_bytes_test_fail;
+/* Replace the view tail's platform protection call; NULL uses the OS. */
+extern int (*mizu_view_protect_test_hook)(void *, size_t);
 #endif
 
 // Payload-policy helpers ------------------------------------------------------------

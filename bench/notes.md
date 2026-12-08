@@ -442,3 +442,25 @@ that control.
 Status: unit + ext + integration + tools + release + export + amalgamation
 gates and fixed-seed fuzz bursts green; clang-tidy has no findings at the
 changed lines. Windows was not run locally.
+
+## 2026-12-08 — Enforce view tail protection (308dca7 + working tree)
+
+A/B isolation, log only: `308dca7` against the view-protection working tree.
+Apple M4 Pro, Apple clang 21, `-O2` without LTO, freshly built identical release
+arms with no debug or test hooks. Thirty alternating AB/BA pairs per row, three
+warmups per arm, 20,000 direct view-open + unref + close cycles per measurement
+on a valid MIZH region. No best-known update.
+
+| row | baseline median | candidate median | paired difference median (IQR) | paired ratio median |
+|---|---:|---:|---:|---:|
+| `view_open_64KiB` (ns/open) | 2718.15 | 2712.90 | -7.23 (87.04) | 0.997 |
+| `view_open_2MiB` (ns/open) | 3955.00 | 3937.13 | -20.67 (129.70) | 0.995 |
+
+The candidate is faster in 16/30 and 19/30 pairs respectively; both rows are
+neutral within the paired spread. No measurable regression from checking the
+existing protection call's return value.
+
+Status: unit + ext + integration + tools + release + amalgamation gates green;
+clang-tidy has no findings at the changed lines. Mizu's full suite and
+allocation/symbol gates and pymizu's release + debug-hook/release gates are
+green. Windows was not run locally.

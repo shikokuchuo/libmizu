@@ -174,9 +174,10 @@ its file/line failure helper and the test hooks compile out of release objects.
 
 ## Conventions
 
-- Handles are opaque; nothing public passes or returns a struct by value;
-  extensible structs carry a size field; every public op is an exported
-  function (no macros or `static inline` in the public contract).
+- Handles are opaque; public structs are passed by pointer except the 8-byte
+  `mizu_task` returned by `mizu_task_make`. Extensible structs carry a size
+  field. Every public op is an exported function except the three
+  `static inline` `mizu_task_*` bit helpers, which FFI consumers reimplement.
 - Terminal transport states are `mizu_status` values (`MIZU_FULL`,
   `MIZU_TIMEOUT`, `MIZU_CLOSED`, `MIZU_PEER_GONE`), not errors. `MIZU_ERR` is a
   real error with a portable `mizu_errcat` category plus message on the handle.
