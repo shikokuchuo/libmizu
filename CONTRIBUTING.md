@@ -94,3 +94,6 @@ Conventions:
 - `bench/`: report-only microbenchmarks. Record results in `bench/notes.md`
   with the commit SHA.
 - `tools/`: the amalgamation, export-check, and Windows build scripts.
+- `dev/design/source-map.md`, `dev/design/tooling.md`: what each source file
+  owns, and the tools and CI legs. `AGENTS.md` says which to read before
+  changing what.

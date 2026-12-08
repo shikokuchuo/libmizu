@@ -9,7 +9,8 @@
 *.exe
 .DS_Store
 .posit/
-dev/
+dev/*
+!dev/design/
 /mizu.c
 /mizu.h
 /compile_commands.json
