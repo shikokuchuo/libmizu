@@ -226,6 +226,8 @@ test-tools: test-abi-policy
 	python3 tools/test_paired_ab.py
 	python3 tools/test_interop_corpus.py
 	python3 tools/test_abi_manifest.py
+	python3 tools/test_check_agents_md.py
+	python3 tools/check_agents_md.py
 	tools/check-rmw.sh
 	tools/test_check_rmw.sh
 	tools/test_check_release.sh

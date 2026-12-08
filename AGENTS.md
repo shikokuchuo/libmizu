@@ -1,4 +1,4 @@
-# libmizu — project memory
+# libmizu
 
 C library for lock-free shared-memory IPC: SPSC channels and work-stealing
 task pools behind a language-agnostic, FFI-safe C ABI. Pre-release (v0.2.0).
@@ -8,6 +8,31 @@ packages. The channel
 and pool transports plus the built-in bytes binding are complete and
 tested. License: MIT (`LICENSE.note` holds the third-party attribution for
 doxygen-awesome-css).
+
+Sibling repos, normally checked out alongside this one: `../mizu` (the R
+binding) and `../pymizu` (the Python binding). A change to the vendored
+surface reaches them by re-running their vendor scripts. Their `AGENTS.md`
+files do not load from here: read the sibling's `AGENTS.md` before working
+in it.
+
+## How these notes are organised
+
+This file holds what applies to every task: requirements, layout, commands
+and conventions. The detail is elsewhere: read the matching file before
+changing the code it covers, and update it in the same change.
+
+| Before changing | Read |
+|---|---|
+| A protocol mechanism: wire format, parker, notify endpoints, payload tiers, interchange codec, binding seam, retain table, zero-copy, crash atomicity, pool mechanics, ABI | the matching `DESIGN.md` section |
+| Anything in `src/` | `dev/design/source-map.md` |
+| `tools/`, the amalgamation, the ABI manifest, export and release checks, the doxygen build, CI | `dev/design/tooling.md` |
+
+When adding to these notes: a rule that applies to every task goes here, an
+invariant goes in `DESIGN.md`, what a file owns goes in
+`dev/design/source-map.md`, and history (commit ids, dates, what changed)
+goes in none of them. `python3 tools/check_agents_md.py` (part of `make test-tools`)
+checks that every path and identifier the notes name still exists and that
+this file stays within its size budget.
 
 ## Requirements
 
@@ -39,85 +64,7 @@ doxygen-awesome-css).
   ABI discipline). Code comments reference it.
 - `src/` — implementation. Every TU is platform-guarded internally, so all
   sources compile on every platform (a foreign platform's file is empty).
-  Main pieces: region layer (`shm.c`, `shm_rw.c`, `preamble.c`,
-  `err_tls.c` — the thread-local error slot for handle-free entry points
-  and the per-thread shadow of every handle record (the handle error
-  getters read the calling thread's own last record first);
-  `shm.c` + `err_tls.c` + `mizu_attr.h` vendor as a region-layer unit, kept link-self-contained by `tests/unit/test_region_layer.c`;
-  `mizu_attr.h` owns the shared cold annotation),
-  parker (`parker.c`), liveness lock (`liveness.c`), spill/ledger/zc
-  machinery (`spill.c`), channel transport (`channel.c` — separate TX/RX
-  ring types with a read-only consumer arena view), bytes binding
-  (`bytes.c`), pool transport (`pool.c` — full verb surface: vectored
-  collects, introspection, map support, armed death watches,
-  `mizu_pool_task_release`, `mizu_pool_submit_batch_fn`,
-  `mizu_pool_submit_batch_abandon_wake`; the deferred-release
-  masks — `rel_pending` per task-table slot and `force_pending` per worker
-  slot, set by any thread with one fetch-or and drained by the producing
-  thread at submit entry and the worker reap points — carry the collect
-  family's releases under `MIZU_BINDING_SPLIT_WAITER`, every
-  `mizu_pool_task_release`, and the controller's off-thread death-callback
-  forces; the callback graph is type-confined to `pool_reap_view` (mapped
-  geometry, parkers, liveness/reap state, notify and deferred verdicts only);
-  the reap clears a dead worker's park announce; the result slot's
-  state, claimant and incarnation are one tagged 64-bit word
-  (`mizu_rs_hdr.state`) and every transition — the claim's PENDING →
-  RUNNING, the publish, cancel, reap and collect — is one CAS carrying
-  the sequence, so no stale claimant can touch a recommitted slot and a
-  reaper's false DIED on a live claim is taken back by the claim CAS
-  itself; the reap replays one wake unconditionally, the sink verbs re-read the sequence
-  before staging, submitter-slot geometry is written ahead of LIVE, and
-  `mizu_pool_leave` is idempotent with the claim verbs refusing a handle
-  that has left — `live_self == 0`), the raw-tier
-  staging reservation (`stage_raw.c` — `mizu_stage_raw` /
-  `mizu_stage_raw_spill`), the map morsel-claim protocol (`morsel.c` —
-  `mizu_morsel_*`), the 'I' interchange cursor (`interop.c` — the
-  validating pull cursor `mizu_ix_open` / `_next` / `_end`, ext tier,
-  plus the exported-only task-stream decode shim `mizu_ixt_open` /
-  `_want_code` / `_want_list` / `_want_dict`; the emit half is the
-  `mizu_ix_put_*` dual-form helpers in `mizu_ext.h`, and the byte-shape
-  helpers `mizu_ix_utf8_valid` / `mizu_ix_tag_of` / `mizu_ix_write_err` /
-  `mizu_ix_skip` / `mizu_ix_attr_reserved` single-source the rules both
-  bindings share; the dual-form `mizu_ix_runner_gen_pack` / `_unpack` pair
-  preserves the full u32 ordinal and generation), the notify endpoints (`notify.c` —
-  `mizu_channel_notify_arm` / `_watch` / `_unwatch`,
-  `mizu_pool_notify_arm` / `_watch` / `_unwatch`,
-  `mizu_pool_task_notify`), and the Arrow frame writer (`arrow.c` — the
-  Arrow C Data Interface → MIZL writer, promoted from pymizu's shmframe.c:
-  `mizu_arrow_open` / `_open_lazy` + `_validate` + `_size_floor` (the
-  string walks deferred past the remote overrides) / `_remote` / `_root_blob` / `_tz` / `_size` /
-  `_stage` / `_close` / `_col_info` plus the `mizu_cvt_*` conversion
-  kernels, the inline small-table form `mizu_arrow_write_ix` /
-  `_write_ix_col` (one complete 'I' stream off the Arrow buffers), the
-  per-column ext writers `mizu_arrow_col_body` / `_col_blob`, the
-  binding-side concats `mizu_arrow_col_validity` / `_col_utf8`, and the
-  dual-form accessors `mizu_arrow_valid` / `mizu_arrow_str_at`; the ABI
-  structs live in `mizu_ext.h` under the spec's two include guards. The
-  writer borrows the caller's ArrowArray structs
-  AND the batches pointer array — both must outlive the handle until
-  `mizu_arrow_close`; region and inline sizes are lazy-memoized, with
-  overrides invalidating the sizes they affect). Also: `ext.c`
-  (exported half of `mizu_ext.h`; excluded from the amalgamation, which
-  already carries the inlines), `err.c` (handle-bound error recorders),
-  `tune.c` (`mizu_tune` — glibc malloc thresholds, called by the binding
-  at load; GLIBC_TUNABLES wins).
-  Platform waiters: `wait_linux.c` (futex), `wait_macos.c` (`__ulock`),
-  `wait_win32.c` (WaitOnAddress + named events).
-  Performance notes: the parker caches the self pid with an atfork reset;
-  channel/pool reads start from a per-handle read-ctx template; the error
-  recorders are marked cold; on Linux, >= 2 MiB region mappings are
-  extent-aligned (`mizu_mmap_aligned` — MADV_COLLAPSE's congruence gate)
-  and creates are born huge on kernel >= 6.1 (one fault per extent +
-  MADV_COLLAPSE, MADV_POPULATE_WRITE as the failure fallback and over a
-  non-extent tail); the free-list-insert collapse remains as the heal
-  path for fallback-created regions. The spill free list scales for
-  GC-batched recycling; on Linux, a spill pop miss with outstanding lent
-  bytes past `MIZU_ZC_LENT_BUDGET` (256 MB) latches the handle's `churn`
-  flag, degrading zc staging to the copy tiers until reclaims drop below
-  the budget (a submit-time quota sweep lifts it on churned pool
-  submitters); `mizu_channel_destroy` waits (bounded, verdict-gated) for
-  the peer to drain our tx ring before teardown unlinks any payload
-  region, so nothing in flight references a lent region at unlink.
+  What each TU owns: `dev/design/source-map.md`.
 - `src/internal.h` — internals, including the pure-C `MIZU_ASSERT`; unit tests
   may include it, integration tests must not.
 - `tests/unit/` — in-process, deterministic tier (one binary per `.c` file),
@@ -160,34 +107,10 @@ doxygen-awesome-css).
 - `.clang-tidy` / `.clang-format` / `.editorconfig` — diagnostics and style
   configs. clang-format matches the existing style but the tree isn't fully
   conformant; use it for new code, no whole-tree reformat, no CI gate.
-- `tools/amalgamate.sh` — generates the four-file distribution `mizu.c` +
-  `mizu.h` + `mizu_ext.h` + `mizu_ext.c` (the exported ext surface), folding
-  `mizu_attr.h` into `mizu.c`, retaining its Linux feature-macro prologue, and
-  stamping distinct per-file macros with one payload digest plus cross-file
-  compile-time equality guards. `tools/test_amalgamation_stale.sh` proves each
-  deliberate stale-file mixture fails and all three consumer forms still run.
-- `tests/abi_manifest.c` + `tools/abi_manifest.py` — the single wire-constant
-  table, C sizeof/offsetof probe and semantic checker. `abi/baseline.manifest`
-  is the reviewed release baseline; `abi/compatibility.json` holds only exact
-  additive/backward-compatible key records at unchanged ABI. `make test-abi`
-  proves debug+hook/release output identical with the C probe;
-  `make test-abi-policy` (part of `make test-tools`) checks policy, and
-  `tools/test_abi_manifest.py` covers policy with synthetic fixtures.
-- `tools/check-release.sh` — proves the release archive excludes debug/test
-  helpers and defines the production Arrow writer; run by `make check-release`.
-  `tools/test_check_release.sh` covers its synthetic-archive regressions.
-- `tools/check-exports.sh` — diffs the shared library's exported `mizu_*`
-  symbols against `tools/exports.txt` (no leaks, no missing = ABI break);
-  `--write` regenerates after an intended change. Run in CI.
-- `tools/build-win.bat` — Windows build (clang-cl).
-- `Doxyfile` + `tools/doxygen/` — the API reference. Generated from the
-  two installed headers' comments (keep them doxygen-formed: `/** ... */`
-  blocks on the documented entity, `/**< ... */` trailing on members),
-  plus README/DESIGN/CHANGELOG as pages; README.md is the mainpage, so
-  its links to files that are not doxygen pages (e.g. `bench/notes.md`)
-  stay absolute GitHub URLs.
-  `tools/doxygen/` vendors the doxygen-awesome-css theme.
-- `dev/` — scratch copies of headers.
+- `tools/` — the amalgamation, ABI manifest, export and release checks, the
+  Windows build and the doxygen theme: `dev/design/tooling.md`.
+- `dev/` — untracked scratch copies of headers; `dev/design/` holds the
+  tracked notes this file routes to.
 - Vendoring anchors for mori (R): its `tools/vendor.sh` carves
   `include/mizu.h`, `include/mizu_ext.h`, `src/internal.h` and `src/api.c` on
   the section banner comments plus paired `/* mori-vendor: carve|strip
@@ -270,31 +193,9 @@ its file/line failure helper and the test hooks compile out of release objects.
   register callbacks (`stage`, `read`, `exec`, `check`, `park`, `sweep`,
   `drop`) at create/attach/join. Staging is transactional — a binding may
   abandon mid-stage (R longjmp) and leave the handle consistent.
-- Cross-language wire contract: each handle publishes an identity word
-  (`MIZU_IDENT()` — language in bits 0-7 from the `MIZU_LANG_*` registry,
-  reader capabilities in bits 32-63 from the `MIZU_CAP_*` bits, a zero
-  language byte rejected at create/attach/join; getters
-  `mizu_channel_peer_ident()` / `mizu_pool_worker_ident()`). A capability
-  bit names a byte layout: bits are append-only, never reassigned, and
-  adding one is explicitly no ABI bump — writers gate every gated
-  emission on the peer's bit (decline, never strip) and pre-cap readers
-  fail loud. The 'I' interchange stream (`MIZU_INTEROP_MAGIC` 0x49) joins
-  the first-byte codec registry readers dispatch on; the err tag 0x11,
-  task tag 0x12, ref leaf 0x13, and MIZL remote leaf (directory tag 33)
-  formats are normative in DESIGN.md's interchange codec section, as are
-  the MIZH/MIZS/MIZL layout headers (also documented in `mizu.h`) and the
-  validity-as-data section semantics.
-- Notify endpoints (`notify.c`, DESIGN.md's section) are edge-triggered
-  named wakes (a filesystem datagram socket under the liveness dir on
-  POSIX, an auto-reset event on Windows) signaled at the same already-fenced
-  checkpoint where a publish tests the parked announce: the notify bit
-  rides a word the publish already loads (the channel `parked` word, now
-  a `MIZU_WAIT_*` bitmask; the pool `waiter_slot` with `MIZU_WS_NOTIFY`,
-  coalesced per submitter through `mizu_sub_slot.notify`), so the unarmed
-  path is instruction-identical. Watches are persistent pure-C callback
-  registrations on the death-listener machinery (no new thread); close
-  and peer death also signal the endpoint, so an armed consumer's drain
-  surfaces CLOSED / PEER_GONE.
+- The cross-language wire contract (identity word, capability bits, the 'I'
+  interchange stream) and the notify endpoints are normative in `DESIGN.md`;
+  `dev/design/source-map.md` carries short summaries.
 - `mizu_channel_abandon` / `mizu_pool_abandon` are the forked-child
   teardown for an inherited handle: each releases only the process-local
   half (the child's mappings, fds and heap) and writes no cross-process
@@ -316,25 +217,9 @@ its file/line failure helper and the test hooks compile out of release objects.
 - Changelog entries are simple and user-facing: the observable symptom or
   behavior and its trigger, never the internal mechanism (name the verb
   that hung, not the lock that raced).
-
-## CI
-
-- `.github/workflows/ci.yml` — legs: `build-test` (matrix: ubuntu-latest,
-  ubuntu-24.04-arm, macos-latest, macos-15-intel) runs `make`, `make test`,
-  `make test-tools`, `make test-integration`, the interop-corpus `--check` (regenerating must
-  be a clean diff), and the amalgamation test (compiles unit tests against
-  `mizu.c`, runs public and both ext-form consumers with no defines, and proves
-  deliberate stale-file mixtures fail on the digest guards);
-  `exports` runs `tools/check-exports.sh`; `coverage` runs
-  `make coverage-export` and uploads the lcov to Codecov; `fuzz` runs the
-  fixed-seed bursts on ubuntu; `sanitizers` covers ASan/UBSan on the unit and
-  integration tiers and TSan on the unit tier; `windows` (windows-latest)
-  runs `tools\build-win.bat test` —
-  the unit tier plus the ext-surface proof linked against the DLL
-  (the Windows-side ABI check); `windows-mingw` (windows-latest, MSYS2
-  UCRT64 gcc) runs `make test`, guarding the R package's Rtools toolchain.
-- `.github/workflows/release.yml` — on `v*` tags: checks tag matches
-  `MIZU_VERSION`, generates the amalgamation for the release.
-- `.github/workflows/docs.yml` — on pushes to main: builds the doxygen
-  reference and publishes `docs/html` to the `gh-pages` branch (Pages must
-  be enabled on the repo).
+- Changelog entries carry no performance numbers: write "Faster X on Y" and
+  put the figures in `bench/notes.md`.
+- Docs prose (README, the doxygen comments in the two installed headers):
+  plain wording in running prose, but keep the "term — gloss" em-dashes in
+  bullets, definition lists and tables. `DESIGN.md` is a normative spec:
+  change wording mechanics only.

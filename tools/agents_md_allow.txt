@@ -1,0 +1,11 @@
+# Names the agent notes mention that live outside the tracked tree.
+# generated or untracked paths
+.c
+build/test/libmizu_test.a
+docs/html
+mizu.c
+mizu_ext.c
+# mori (R)
+tools/vendor.sh
+# platform
+__ulock
