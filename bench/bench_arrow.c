@@ -1,8 +1,9 @@
 /* Bench: Arrow open/classification, per-column body conversion kernels, and
    a two-batch whole-frame write. Hand-built one-column struct frames, one warmup and the best of seven
-   runs. Report-only (no timing asserts — runner timing is too variable);
-   records are appended to bench/notes.md by hand with the commit SHA.
-   `make bench`. */
+   runs. Report-only (no timing asserts — runner timing is too variable):
+   an aggregate over internal.h functions, outside the managed registry,
+   so its figures support no regression verdict and no durable
+   before/after claim. `make bench`. */
 
 #include <stdint.h>
 #include <stdio.h>

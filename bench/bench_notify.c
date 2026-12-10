@@ -1,6 +1,8 @@
 /* Bench: pool task-notify announce cost for one task and an eight-task
    batch. Pending tasks isolate validation, announcement and the batch fence
-   from worker and watcher timing. Report-only; `make bench`. */
+   from worker and watcher timing. Report-only: it stays outside the managed
+   registry (internal.h), so its figures support no regression verdict and
+   no durable before/after claim. `make bench`. */
 
 #include <stdint.h>
 #include <stdio.h>
@@ -30,14 +32,7 @@ static double announce_cost(mizu_pool *pool, mizu_task *tasks, size_t n) {
   return samples[SAMPLES / 2];
 }
 
-int main(int argc, char **argv) {
-  int json = argc == 3 && strcmp(argv[1], "--json") == 0;
-  size_t selected = json ? (size_t) strtoul(argv[2], NULL, 10) : 0;
-  if ((argc != 1 && !json) || (json && selected != 1 && selected != TASKS)) {
-    fprintf(stderr, "usage: %s [--json 1|8]\n", argv[0]);
-    return 2;
-  }
-
+int main(void) {
   mizu_pool_opts opts;
   mizu_pool_opts_init(&opts);
   opts.max_workers = 1;
@@ -56,19 +51,10 @@ int main(int argc, char **argv) {
   for (size_t i = 0; i < TASKS; i++)
     if (mizu_pool_submit(pool, &bytes, &tasks[i], 1000) != MIZU_OK) return 1;
 
-  size_t first = json ? selected : 1;
-  size_t last = json ? selected : TASKS;
-  for (size_t n = first;; n = TASKS) {
-    double cost = announce_cost(pool, tasks, n);
-    if (json) {
-      printf("{\"value\":%.9f,\"row\":\"pool_notify_announce_%zu\","
-             "\"unit\":\"ns\",\"metadata\":{\"samples\":%d,\"inner\":%d}}\n",
-             cost, n, SAMPLES, INNER);
-    } else {
-      printf("pool_notify_announce_%zu  %8.2f ns  (median, n=%d x %d)\n",
-             n, cost, SAMPLES, INNER);
-    }
-    if (n == last) break;
+  for (size_t n = 1;; n = TASKS) {
+    printf("pool_notify_announce_%zu  %8.2f ns  (median, n=%d x %d)\n",
+           n, announce_cost(pool, tasks, n), SAMPLES, INNER);
+    if (n == TASKS) break;
   }
 
   if (mizu_pool_task_notify(pool, tasks, TASKS, 0) != MIZU_OK) return 1;

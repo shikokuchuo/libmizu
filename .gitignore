@@ -28,7 +28,11 @@ tests/fuzz/*
 !tests/fuzz/*.c
 bench/*
 !bench/*.c
+!bench/bench.h
 !bench/notes.md
+!bench/records/
+bench/records/*
+!bench/records/*.json
 /mizu_ext.h
 /mizu_ext.c
 /coverage.lcov

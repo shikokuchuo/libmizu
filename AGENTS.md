@@ -25,7 +25,7 @@ changing the code it covers, and update it in the same change.
 |---|---|
 | A protocol mechanism: wire format, parker, notify endpoints, payload tiers, interchange codec, binding seam, retain table, zero-copy, crash atomicity, pool mechanics, ABI | the matching `DESIGN.md` section |
 | Anything in `src/` | `dev/design/source-map.md` |
-| `tools/`, the amalgamation, the ABI manifest, export and release checks, the doxygen build, CI | `dev/design/tooling.md` |
+| `tools/`, `bench/`, the amalgamation, the ABI manifest, export and release checks, the doxygen build, CI | `dev/design/tooling.md` |
 
 When adding to these notes: a rule that applies to every task goes here, an
 invariant goes in `DESIGN.md`, what a file owns goes in
@@ -91,17 +91,12 @@ this file stays within its size budget.
   tools/interop_corpus.py`, CI runs `--check` and asserts a clean diff).
   `tests/unit/test_interop.c` drives the corpus through the cursor and
   re-emits it byte-for-byte.
-- `bench/` — report-only microbenchmarks (no timing asserts); records are
-  appended to `bench/notes.md` with the commit SHA.
-- `tools/paired_ab.py` — alternating AB/BA benchmark pairs. Each command
-  prints one raw measurement as its final line (seconds, or JSON with
-  `value` / `row` / `unit` / `metadata`); the driver writes every sample plus
-  median, IQR, MAD and paired difference/ratio summaries. Use it for gated
-  comparisons from all three repos, with release-only, identically compiled
-  arms. `tools/test_paired_ab.py` validates it on known-neutral and
-  known-costly local experiments; synthetic validation is not a benchmark
-  record. Never add raw JSON paths or other raw-sample references to
-  `bench/notes.md`.
+- `bench/` — microbenchmarks. `make bench` is report-only (no timing
+  asserts). `tools/bench.py` is the managed driver shared with mizu and
+  pymizu: `ab` is the only regression check, and `record` writes the
+  record files and the generated tables in `bench/notes.md`. Quote the `ab`
+  table in the pull request, never rerun it until it passes, and never
+  hand-edit a record or a generated table (`dev/design/tooling.md`).
 - `libmizu.pc.in` — pkg-config template; `make install` sed-substitutes it
   into `$(PREFIX)/lib/pkgconfig/libmizu.pc`.
 - `.clang-tidy` / `.clang-format` / `.editorconfig` — diagnostics and style
@@ -126,7 +121,7 @@ The Makefile is the only build system (on Unix):
 make                  # libmizu.a + shared library
 make test             # unit + ext + ABI manifest tiers (per-PR)
 make test-unit        # unit tier only
-make test-tools       # paired A/B, interop corpus, ABI, RMW and release-check tools
+make test-tools       # bench driver, interop corpus, ABI, RMW and release-check tools
 make test-ext         # ext surface tier (EXT_PROBE_EXPORTS mode)
 make test-abi         # debug/release manifest equivalence (C only)
 make test-abi-policy  # baseline compatibility policy (Python)
@@ -218,8 +213,8 @@ its file/line failure helper and the test hooks compile out of release objects.
 - Changelog entries are simple and user-facing: the observable symptom or
   behavior and its trigger, never the internal mechanism (name the verb
   that hung, not the lock that raced).
-- Changelog entries carry no performance numbers: write "Faster X on Y" and
-  put the figures in `bench/notes.md`.
+- Changelog entries carry no performance numbers: write "Faster X on Y"; the
+  evidence is the `ab` table in the pull request.
 - Docs prose (README, the doxygen comments in the two installed headers):
   plain wording in running prose, but keep the "term — gloss" em-dashes in
   bullets, definition lists and tables. `DESIGN.md` is a normative spec:
