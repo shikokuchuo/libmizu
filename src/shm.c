@@ -31,6 +31,7 @@ static int mizu_region_suffix_valid(const char *s) {
   return q != s && *q == '_' && mizu_hex_valid(q + 1);
 }
 
+/* mori-vendor: strip begin wire-name-validation */
 /* A wire-carried region name must be exactly the prefix plus
    "<hex>_<hex>": it is length-bounded only before concatenation into
    "/dev/shm%s" or handoff to the OS open, so a "/../" name would open
@@ -42,6 +43,7 @@ int mizu_name_valid(const char *name) {
     if (name[i] != MIZU_PREFIX_LITERAL[i]) return 0;
   return mizu_region_suffix_valid(name + prefix_len);
 }
+/* mori-vendor: strip end wire-name-validation */
 
 // Platform-specific SHM implementations --------------------------------------
 
