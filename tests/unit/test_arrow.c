@@ -3077,6 +3077,127 @@ static void test_stage(void) {
   mizu_channel_destroy(peer);
 }
 
+/* The caller-area writer against the staged region: equal bytes outside
+   the zc band under root and tz overrides, equal warning counts from a
+   poisoned struct, and a rolled-back stage leaves the handle rewritable. */
+static void test_write_caller_area(void) {
+  ArrowSchema cx, ct, cs, root;
+  ArrowSchema *kids[3] = { &cx, &ct, &cs };
+  mk_schema(&cx, "i", "x", NULL, 0, NULL, 0);
+  mk_schema(&ct, "tsu:", "t", NULL, 0, NULL, 0);
+  mk_schema(&cs, "u", "s", NULL, 0, NULL, 0);
+  mk_schema(&root, "+s", NULL, kids, 3, NULL, 0);
+  const int32_t x[3] = { 1, INT32_MIN, 3 };
+  const int64_t ts[3] = { 1700000000, 0, -1 };
+  const int32_t soffs[4] = { 0, 1, 1, 3 };
+  const char sbytes[3] = { 'a', 'b', 'c' };
+  const void *xb[2] = { NULL, x };
+  const void *tb[2] = { NULL, ts };
+  const void *sb[3] = { NULL, soffs, sbytes };
+  ArrowArray ax, at, as, batch;
+  ArrowArray *bk[3] = { &ax, &at, &as };
+  mk_array(&ax, 3, 0, 0, 2, xb, NULL, NULL);
+  mk_array(&at, 3, 0, 0, 2, tb, NULL, NULL);
+  mk_array(&as, 3, 0, 0, 3, sb, NULL, NULL);
+  mk_array(&batch, 3, 0, 0, 1, NULL, bk, NULL);
+  batch.n_children = 3;
+  const ArrowArray *batches[1] = { &batch };
+
+  uint8_t blob[128];
+  size_t nblob = 0;
+  nblob += mizu_ix_put_header(blob + nblob);
+  nblob += mizu_ix_put_dict_begin(blob + nblob, 1);
+  nblob += mizu_ix_put_key(blob + nblob, "class", 5);
+  nblob += mizu_ix_put_str(blob + nblob, "tbl", 3);
+
+  mizu_binding b;
+  mizu_binding_init(&b);
+  mizu_binding_bytes(&bytesb);
+  b = bytesb;
+  b.stage = arrow_stage_fn;
+  b.ident = MIZU_IDENT(MIZU_LANG_BYTES, 0);
+  mizu_channel_opts opts;
+  mizu_channel_opts_init(&opts);
+  opts.capacity = 8;
+  opts.slot_size = 256;
+  opts.arena_size = 64 << 10;
+  mizu_channel *host = NULL, *peer = NULL;
+  assert(mizu_channel_create(&host, &opts, &b) == MIZU_OK);
+  char token[64];
+  assert(mizu_channel_token(host, token, sizeof(token)) == MIZU_OK);
+  assert(mizu_channel_attach(&peer, token, &bytesb) == MIZU_OK);
+  assert(mizu_channel_ready_set(peer) == MIZU_OK);
+  assert(mizu_channel_ready_wait(host, 5000) == MIZU_OK);
+
+  const uint32_t caps = MIZU_CAP_MIZL | MIZU_CAP_ATTRS | MIZU_CAP_MIZS;
+  assert(mizu_arrow_open(&stage_arrow, &root, batches, 1, caps) == MIZU_OK);
+  mizu_arrow_root_blob(stage_arrow, blob, nblob);
+  mizu_arrow_tz(stage_arrow, 1, "");
+  const size_t total = mizu_arrow_size(stage_arrow);
+
+  /* a rolled-back stage first: the handle is not consumed by it */
+  stage_fail = 1;
+  assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_ERR);
+  assert(stage_rc == MIZU_OK);
+  assert(mizu_handle_keep_out(mizu_handle_of(host)) == 0);
+  stage_fail = 0;
+
+  /* zeroed like a fresh region (the writer skips alignment gaps), with
+     the reserved band poisoned like a recycled one */
+  uint8_t *direct = calloc(1, total);
+  uint8_t *again = calloc(1, total);
+  assert(direct != NULL && again != NULL);
+  memset(direct + MIZU_ZC_REFCOUNT_OFF, 0xA5,
+         MIZU_HEADER_SIZE - MIZU_ZC_REFCOUNT_OFF);
+  memset(again + MIZU_ZC_REFCOUNT_OFF, 0x5A,
+         MIZU_HEADER_SIZE - MIZU_ZC_REFCOUNT_OFF);
+  mizu_arrow_warn warn;
+  memset(&warn, 0xA5, sizeof warn);
+  mizu_arrow_write(stage_arrow, direct, &warn);
+  assert(warn.n_range == 0 && warn.n_intmin == 1 && warn.n_int64 == 0);
+  for (size_t i = MIZU_ZC_REFCOUNT_OFF; i < MIZU_HDR_VALID_OFF; i++)
+    assert(direct[i] == 0);
+  for (size_t i = MIZU_HDR_VALID_COUNT + 8; i < MIZU_HEADER_SIZE; i++)
+    assert(direct[i] == 0);
+
+  /* the overrides reached the caller-area bytes */
+  int64_t aoff, asz, valid[2];
+  assert(frame_check(direct, total, &aoff, &asz, valid) == 3);
+  assert(asz == (int64_t) nblob && memcmp(direct + aoff, blob, nblob) == 0);
+  mizu_mizl_entry e;
+  assert(mizu_mizl_elem(direct, total, 1, &e) == 0);
+  assert(find_span(direct + e.data_offset + e.data_size - e.attrs_size,
+                   (size_t) e.attrs_size, "UTC", 3) == NULL);
+
+  /* a repeat write is deterministic and its counts are not cumulative */
+  mizu_arrow_write(stage_arrow, again, &warn);
+  assert(warn.n_range == 0 && warn.n_intmin == 1 && warn.n_int64 == 0);
+  assert(memcmp(direct, again, total) == 0);
+
+  /* the staged region carries the same bytes and the same counts */
+  assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_OK);
+  assert(stage_rc == MIZU_OK && stage_hdr.kind == MIZU_KIND_SHM_VEC);
+  assert(mizu_aux_hi(stage_hdr.aux) == total);
+  assert(memcmp(&stage_warn, &warn, sizeof warn) == 0);
+  char rname[MIZU_NAME_MAX + 1];
+  memset(rname, 0, sizeof rname);
+  memcpy(rname, stage_name, stage_hdr.len);
+  mizu_shm *got = NULL;
+  assert(mizu_shm_open_view(&got, rname) == MIZU_OK);
+  const uint8_t *staged = mizu_shm_addr(got);
+  assert(memcmp(staged, direct, MIZU_ZC_REFCOUNT_OFF) == 0);
+  assert(memcmp(staged + MIZU_HDR_FLAGS_OFF, direct + MIZU_HDR_FLAGS_OFF,
+                total - MIZU_HDR_FLAGS_OFF) == 0);
+  mizu_zc_unref(got);
+  mizu_shm_close(got, 0);
+
+  free(direct);
+  free(again);
+  mizu_arrow_close(stage_arrow);
+  mizu_channel_destroy(host);
+  mizu_channel_destroy(peer);
+}
+
 static void test_col_info(void) {
   ArrowSchema lv, cd, ct, root;
   ArrowSchema *kids[2] = { &cd, &ct };
@@ -3882,6 +4003,7 @@ int main(void) {
   test_tz_override();
   test_override_after_size();
   test_stage();
+  test_write_caller_area();
   test_col_info();
   test_col_writers();
   test_col_concat();

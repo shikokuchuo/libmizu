@@ -19,6 +19,9 @@ Versions carry an ABI contract: any wire-format change bumps
 - `mizu_arrow_open_lazy`, `mizu_arrow_validate` and `mizu_arrow_size_floor`
   (binding-author tier): open an Arrow frame without walking its string
   columns, so a column registered as a remote leaf is never walked.
+- `mizu_arrow_write` (binding-author tier): write an Arrow frame's region
+  layout into caller memory, for a region the binding creates outside a stage
+  callback.
 - Core test builds now enable file/line debug assertions through `MIZU_DEBUG`.
 - A new human-readable ABI manifest checks wire layouts and constants against
   the v0.1.0 baseline. CI rejects changed or removed entries. Compatible

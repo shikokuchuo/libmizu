@@ -1863,12 +1863,15 @@ static void arrow_write_staged(mizu_arrow *a, void *base_,
   }
 }
 
+/* The caller-area write. mizu_arrow_stage instead runs the no-clear
+   arrow_write_staged after spill_get_zc's one band clear. */
 void mizu_arrow_write(mizu_arrow *a, void *base, mizu_arrow_warn *warn) {
   MIZU_ASSERT(a->validated);
   if (!a->sized) arrow_size_pass(a);
   /* Direct writes keep the standalone recycled-region contract. */
   memset((uint8_t *) base + MIZU_ZC_REFCOUNT_OFF, 0,
          MIZU_HEADER_SIZE - MIZU_ZC_REFCOUNT_OFF);
+  memset(warn, 0, sizeof(*warn));
   arrow_write_staged(a, base, warn);
 }
 

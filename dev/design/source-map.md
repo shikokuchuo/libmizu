@@ -61,7 +61,8 @@ platform (a foreign platform's file is empty).
 - The Arrow frame writer (`arrow.c` — the Arrow C Data Interface → MIZL
   writer: `mizu_arrow_open` / `_open_lazy` + `_validate` + `_size_floor` (the
   string walks deferred past the remote overrides) / `_remote` / `_root_blob`
-  / `_tz` / `_size` / `_stage` / `_close` / `_col_info` plus the `mizu_cvt_*`
+  / `_tz` / `_size` / `_stage` / `_write` (the same layout into caller
+  memory, no handle) / `_close` / `_col_info` plus the `mizu_cvt_*`
   conversion kernels, the inline small-table form `mizu_arrow_write_ix` /
   `_write_ix_col` (one complete 'I' stream off the Arrow buffers), the
   per-column ext writers `mizu_arrow_col_body` / `_col_blob`, the binding-side
