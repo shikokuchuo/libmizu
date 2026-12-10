@@ -3745,10 +3745,16 @@ int mizu_pool_exec_recovery_active(const mizu_pool *p) {
 
 // The worker loop --------------------------------------------------------------------
 
-/* The loop's terminal codes, mapped by the two entries onto
+/* The loop's result codes, mapped by the two entries onto
    mizu_step_result / mizu_worker_exit. */
-enum { POOL_RUN_TASK = 1, POOL_RUN_IDLE = 0, POOL_RUN_SHUTDOWN = -1,
-       POOL_RUN_RETIRED = -2, POOL_RUN_OWNER_GONE = -3, POOL_RUN_ERROR = -4 };
+typedef enum pool_run_result_e {
+  POOL_RUN_TASK = 1,
+  POOL_RUN_IDLE = 0,
+  POOL_RUN_SHUTDOWN = -1,
+  POOL_RUN_RETIRED = -2,
+  POOL_RUN_OWNER_GONE = -3,
+  POOL_RUN_ERROR = -4
+} pool_run_result;
 
 /* The worker loop, shared by its two entry points. mizu_pool_step
    (single = 1) runs one iteration — claim + execute one task or park —
@@ -3759,7 +3765,8 @@ enum { POOL_RUN_TASK = 1, POOL_RUN_IDLE = 0, POOL_RUN_SHUTDOWN = -1,
    The evaluator comes from the handle, checked up front so a claim can
    never outrun a missing evaluator. The interrupt check after each
    execute is a binding run loop's back-edge check. */
-static int pool_step_impl(mizu_pool *p, double timeout_ms, int single) {
+static pool_run_result pool_step_impl(mizu_pool *p, double timeout_ms,
+                                      int single) {
   MIZU_ASSERT(single || timeout_ms < 0);
   if (p->h.binding.exec == NULL) {
     mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
@@ -3934,8 +3941,12 @@ int mizu_pool_step(mizu_pool *p, double timeout_ms) {
   case POOL_RUN_TASK: return MIZU_STEP_TASK;
   case POOL_RUN_IDLE: return MIZU_STEP_IDLE;
   case POOL_RUN_RETIRED: return MIZU_STEP_RETIRED;
-  default: return MIZU_STEP_SHUTDOWN;   /* shutdown, owner death, error */
+  case POOL_RUN_SHUTDOWN:
+  case POOL_RUN_OWNER_GONE:
+  case POOL_RUN_ERROR:
+    return MIZU_STEP_SHUTDOWN;
   }
+  return MIZU_STEP_SHUTDOWN;
 }
 
 mizu_worker_exit mizu_pool_worker_run(mizu_pool *p) {
@@ -3945,8 +3956,12 @@ mizu_worker_exit mizu_pool_worker_run(mizu_pool *p) {
   case POOL_RUN_SHUTDOWN: return MIZU_EXIT_SHUTDOWN;
   case POOL_RUN_RETIRED: return MIZU_EXIT_RETIRED;
   case POOL_RUN_OWNER_GONE: return MIZU_EXIT_OWNER_GONE;
-  default: return MIZU_EXIT_ERROR;
+  case POOL_RUN_TASK:
+  case POOL_RUN_IDLE:
+  case POOL_RUN_ERROR:
+    return MIZU_EXIT_ERROR;
   }
+  return MIZU_EXIT_ERROR;
 }
 
 // Collect and cancel ----------------------------------------------------------------------
