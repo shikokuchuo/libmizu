@@ -79,8 +79,12 @@ python3 tools/bench.py lint
 - `tools/bench-arm.sh` — the arm adapter (`list`, `build <source-dir>
   <arm-dir>`, `run <arm-dir> <runner-arguments>`); the driver calls a runner
   only through it. An arm is the source's static library, built by its own
-  Makefile at the release profile with ambient compiler, linker, make and
-  search-path variables removed, plus one executable per registered source. The
+  Makefile at the release profile with `-flto` added and ambient compiler,
+  linker, make and search-path variables removed, plus one executable per
+  registered source, compiled and linked the same way. Every arm of mizu,
+  pymizu and libmizu is a link-time-optimised build, so the three sets of
+  records describe one build profile; the adapter fails an arm with a compile
+  line that lacks the flag. The `Makefile` default stays `-O2` without LTO. The
   bench sources always come from the working tree: a release archive has no
   `bench/`. A source that does not compile against an arm is a harness error in
   `ab` and `na` for its rows in a record, with the first compiler error as the
