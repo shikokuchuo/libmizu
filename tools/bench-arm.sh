@@ -8,7 +8,9 @@
 #   tools/bench-arm.sh run <arm-dir> <runner-arguments...>
 #
 # An arm is <source-dir>'s static library, built by its own Makefile at
-# the release profile, plus one executable per registered bench source.
+# the release profile with link-time optimisation added, plus one
+# executable per registered bench source, compiled and linked the same way.
+# Every arm of mizu, pymizu and libmizu is an LTO build.
 # The bench sources always come from this working tree, never from the
 # arm: a release archive has no bench/. A registered source is one that
 # includes bench.h, and bench_<name>.c holds the groups <name> and
@@ -19,6 +21,9 @@ set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 jobs=4
+# The Makefile reads its CFLAGS default from the environment and appends the
+# dialect, warning and visibility flags it ships with.
+profile="-O2 -flto"
 
 usage() {
   echo "usage: bench-arm.sh list | build <source-dir> <arm-dir> |" \
@@ -44,13 +49,15 @@ json_string() {
 build_arm() {
   src=$1
   arm=$2
-  make -C "$src" -j"$jobs" libmizu.a > "$arm/build.log" 2>&1 || {
+  CFLAGS=$profile make -C "$src" -j"$jobs" libmizu.a \
+    > "$arm/build.log" 2>&1 || {
     cat "$arm/build.log" >&2
     exit 1
   }
-  if grep -q -e '-flto' -e 'MIZU_DEBUG' -e 'MIZU_TEST_HOOKS' \
-    "$arm/build.log"; then
-    echo "bench-arm.sh: the arm did not build at the release profile" >&2
+  if grep -q -e 'MIZU_DEBUG' -e 'MIZU_TEST_HOOKS' "$arm/build.log" ||
+    grep -e ' -c ' "$arm/build.log" | grep -q -v -e ' -flto '; then
+    echo "bench-arm.sh: the arm did not build at the release profile" \
+      "with -flto" >&2
     exit 1
   fi
   cp "$src/libmizu.a" "$arm/libmizu.a"
@@ -62,9 +69,9 @@ build_arm() {
   fi
   for source in $(registered); do
     name=$(basename "$source" .c)
-    # $feature and $libs are word lists
+    # $profile, $feature and $libs are word lists
     # shellcheck disable=SC2086
-    if ! cc -std=c11 -O2 -Wall -Wextra $feature -I"$src/include" \
+    if ! cc -std=c11 $profile -Wall -Wextra $feature -I"$src/include" \
       -I"$root/bench" -DBENCH_ARM="\"$arm\"" -o "$arm/$name" "$source" \
       "$arm/libmizu.a" $libs -lm > "$arm/$name.log" 2>&1; then
       rm -f "$arm/$name"
@@ -115,7 +122,7 @@ build)
   # "Apple clang version 21.0.0 (clang-2100)", "cc (Ubuntu 13.3.0) 13.3.0"
   compiler=$(cc --version | sed -e 's/ version//' -e 's/ *([^)]*)//g' -e 1q)
   printf '{"language":"C11","compiler":"%s","flags":"%s","dependencies":{}}\n' \
-    "$(json_string "$compiler")" "-O2 (no LTO)" > "$2/toolchain.json"
+    "$(json_string "$compiler")" "$profile" > "$2/toolchain.json"
   ;;
 
 run)
