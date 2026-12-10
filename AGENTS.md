@@ -200,9 +200,11 @@ its file/line failure helper and the test hooks compile out of release objects.
   inherited handle was and remains.
 - Soname tracks `MIZU_VERSION_MAJOR`; release tags (`v*`) must match the
   `MIZU_VERSION_*` macros in `include/mizu.h` (enforced by release CI).
-- Comments are concise and to the point: state the invariant or the
-  why (protocol guarantees, platform quirks), skip narrative filler and
-  restatement of the code. Keep license/attribution headers intact.
+- Comments keep only succinct, non-obvious rationale or contracts that code
+  cannot express; skip narrative filler and restatement of the code. For any
+  invariant code can enforce, make the code authoritative with a static
+  assertion, assertion, type, or test; do not restate the condition in a
+  comment. Keep license/attribution headers intact.
 - For every new wire-format, ordering, lifetime, or memory-safety invariant,
   add a test, assertion, or other executable check.
 - README structure is shared with the bindings; contributor notes live in
