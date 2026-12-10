@@ -135,7 +135,7 @@ Performance</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone">Pool task throughput (tiny echo tasks)  </td><td class="markdownTableBodyNone">~18 M tasks/s  </td></tr>
 </table>
-<p>See <a href="https://github.com/shikokuchuo/libmizu/blob/main/bench/notes.md"><span class="tt">bench/notes.md</span></a> for the full dated records, including parker wake latency and spill-region costs.</p>
+<p>See <a href="https://github.com/shikokuchuo/libmizu/blob/main/bench/notes.md"><span class="tt">bench/notes.md</span></a> for the channel and pool rows measured at each release. <span class="tt">make bench</span> also prints parker wake latency and spill-region costs.</p>
 <h1 class="doxsection"><a class="anchor" id="autotoc_md2"></a>
 Quickstart</h1>
 <p>This example makes a channel between two processes with the built-in bytes binding. The bytes binding needs no callbacks, so the example compiles as written. The host:</p>
