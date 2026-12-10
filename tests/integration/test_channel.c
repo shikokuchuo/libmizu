@@ -204,7 +204,7 @@ static void run_slow_peer(void) {
   void *obj = NULL;
   if (mizu_channel_recv(p, &obj, 5000) != MIZU_OK) _exit(17);
   mizu_bytes_free(obj);
-  ts.tv_sec = 1;                  /* 200 ms + 1 s > the 1000 ms bound */
+  ts.tv_sec = 1;                  /* 200 ms + 1.8 s > the 1000 ms bound */
   ts.tv_nsec = 800 * 1000000L;
   nanosleep(&ts, NULL);
   mizu_channel_destroy(p);
