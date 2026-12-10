@@ -196,6 +196,7 @@ var mizu__ext_8h =
     [ "mizu_arrow_root_blob", "mizu__ext_8h.html#adc6731ac7fa73eeead7a5a5fe62d30a2", null ],
     [ "mizu_arrow_tz", "mizu__ext_8h.html#ab0de70a598099a8d98dbf275765d920d", null ],
     [ "mizu_arrow_size", "mizu__ext_8h.html#ab9a4494d860b8ae62627f809fe59a18c", null ],
+    [ "mizu_arrow_write", "mizu__ext_8h.html#a6e90ee362e051fe7512a423d5764cc99", null ],
     [ "mizu_arrow_stage", "mizu__ext_8h.html#a30ee155dc6d86f159269b9d24efa2364", null ],
     [ "mizu_now", "mizu__ext_8h.html#a92dadd61d4b9bdc6e739de7d4008837d", null ],
     [ "mizu_err_describe", "mizu__ext_8h.html#aa517ba2ce513d7bd0be2dcf18a7435f4", null ],

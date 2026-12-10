@@ -984,6 +984,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_arrow_tz</b> (<a
 <tr class="memitem:ab9a4494d860b8ae62627f809fe59a18c" id="r_ab9a4494d860b8ae62627f809fe59a18c"><td class="memItemLeft" align="right" valign="top"><a id="ab9a4494d860b8ae62627f809fe59a18c" name="ab9a4494d860b8ae62627f809fe59a18c"></a>
 size_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_arrow_size</b> (<a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *)</td></tr>
 <tr class="memdesc:ab9a4494d860b8ae62627f809fe59a18c"><td class="mdescLeft">&#160;</td><td class="mdescRight">The region span in bytes: runs the size pass on first call (the result memoizes; an override registered after it re-runs the pass on the next call). <br /></td></tr>
+<tr class="memitem:a6e90ee362e051fe7512a423d5764cc99" id="r_a6e90ee362e051fe7512a423d5764cc99"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6e90ee362e051fe7512a423d5764cc99">mizu_arrow_write</a> (<a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *, void *base, <a class="el" href="#ac702c55dbf774692ccc596d1da4b7626">mizu_arrow_warn</a> *warn)</td></tr>
+<tr class="memdesc:a6e90ee362e051fe7512a423d5764cc99"><td class="mdescLeft">&#160;</td><td class="mdescRight">The region layout written into caller memory, for a binding's own standalone region outside a stage_fn call.  <br /></td></tr>
 <tr class="memitem:a30ee155dc6d86f159269b9d24efa2364" id="r_a30ee155dc6d86f159269b9d24efa2364"><td class="memItemLeft" align="right" valign="top"><a class="el" href="mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a30ee155dc6d86f159269b9d24efa2364">mizu_arrow_stage</a> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *, <a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *, mizu_slot_hdr *hdr, unsigned char *payload, <a class="el" href="#ac702c55dbf774692ccc596d1da4b7626">mizu_arrow_warn</a> *warn)</td></tr>
 <tr class="memdesc:a30ee155dc6d86f159269b9d24efa2364"><td class="mdescLeft">&#160;</td><td class="mdescRight">The one-call stage over the handle seam, valid only during a stage_fn call.  <br /></td></tr>
 <tr class="memitem:a23244fde0b28800ccea609adcfc5d5be" id="r_a23244fde0b28800ccea609adcfc5d5be"><td class="memItemLeft" align="right" valign="top"><a id="a23244fde0b28800ccea609adcfc5d5be" name="a23244fde0b28800ccea609adcfc5d5be"></a>
@@ -4632,6 +4634,35 @@ newer format", never a bare corrupt-stream error). </p>
 
 <p>The root-blob override for both the region and inline frame writers: a borrowed complete 'I' stream for caller-built frame attributes, such as custom row names. </p>
 <p>Absent, the writer emits names + class data.frame + the automatic c(NA, -n) row.names. blob NULL clears the override. A non-NULL blob shorter than the two-byte stream header is rejected and leaves the current override unchanged; the caller validates the rest of the stream. Installing or clearing after sizing invalidates both memoized frame sizes. </p>
+
+</div>
+</div>
+<a id="a6e90ee362e051fe7512a423d5764cc99" name="a6e90ee362e051fe7512a423d5764cc99"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6e90ee362e051fe7512a423d5764cc99">&#9670;&#160;</a></span>mizu_arrow_write()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void mizu_arrow_write </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="#a6062d72c93653f952fc9d52fe0788658">mizu_arrow</a> *</td>          <td class="paramname"><span class="paramname"><em></em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void *</td>          <td class="paramname"><span class="paramname"><em>base</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="#ac702c55dbf774692ccc596d1da4b7626">mizu_arrow_warn</a> *</td>          <td class="paramname"><span class="paramname"><em>warn</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>The region layout written into caller memory, for a binding's own standalone region outside a stage_fn call. </p>
+<p>base holds at least mizu_arrow_size bytes. Valid wherever mizu_arrow_size is: past mizu_arrow_open, or a lazy open's successful mizu_arrow_validate. The write clears the reserved header band (MIZU_ZC_REFCOUNT_OFF up to MIZU_HEADER_SIZE) first, so the caller stores its producer loan after the call; outside that band the bytes equal mizu_arrow_stage's. No capability or churn gate runs: the caller owns the region and its peers. A registered remote leaf takes its REFHELD OR here as it does at stage. warn (zeroed here) returns the conversion counts. </p>
 
 </div>
 </div>
