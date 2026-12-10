@@ -32,6 +32,23 @@ byte with its record, and `render` regenerates them.
 
 <!-- bench:records -->
 
+<!-- bench:begin m4pro-macos -->
+### m4pro-macos — C11, Apple clang 21.0.0, -O2 -flto
+
+| row | unit | minor v0.2.0 | latest v0.2.0 |
+|---|---|---:|---:|
+| channel.rt.NIL | us/rt | 0.270 | 0.270 |
+| channel.rt.64B | us/rt | 0.384 | 0.384 |
+| channel.rt.64KiB | us/rt | 4.55 | 4.55 |
+| channel.rt.1MiB | us/rt | 51.6 | 51.6 |
+| channel.batch.64B | Mmsg/s | 56.4 | 56.4 |
+| pool.rt.NIL | us/task | 0.193 | 0.193 |
+| pool.rt.4KiB | us/task | 0.748 | 0.748 |
+| pool.steal.w1 | ktask/s | 21,400 | 21,400 |
+| pool.steal.w2 | ktask/s | 12,500 | 12,500 |
+| pool.steal.w4 | ktask/s | 9,770 | 9,770 |
+<!-- bench:end m4pro-macos -->
+
 ## Calibration
 
 Facts needed to measure correctly or to read a row correctly. Each stays true
