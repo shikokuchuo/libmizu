@@ -1,15 +1,17 @@
-/* Bench: channel round-trip latency across payload tiers, batch
-   throughput, parker wake latency, and the spill free-list recycle vs
-   fresh-create cost. Report-only (no timing asserts — runner timing is
-   too variable); records are appended to bench/notes.md by hand with
-   the commit SHA. POSIX (pthread); a stub elsewhere. `make bench`. */
+/* Bench: channel round-trip cost across the payload tiers, and batch
+   throughput. In-process peers over the built-in bytes binding. A
+   registered group source (see bench.h): the public headers only. With
+   no arguments it prints its report (`make bench`), which asserts
+   nothing — runner timing is too variable. A regression verdict comes
+   only from `tools/bench.py ab`. POSIX (pthread); a stub elsewhere. */
 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "internal.h"
+#include "mizu.h"
+#include "mizu_ext.h"
 
 #ifdef _WIN32
 
@@ -21,11 +23,18 @@ int main(void) {
 #else
 
 #include <pthread.h>
-#include <time.h>
+#include <stdatomic.h>
+
+#include "bench.h"
+
+enum { BATCH = 32 };
 
 static mizu_channel *host, *peer;
+static pthread_t peer_thread;
 static _Atomic int stop_flag;
 static _Atomic uint64_t drained;
+static uint8_t *payload;
+static size_t payload_len;
 
 static void *echo_main(void *arg) {
   (void) arg;
@@ -55,17 +64,8 @@ static void *drain_main(void *arg) {
   return NULL;
 }
 
-static int cmp_double(const void *a, const void *b) {
-  double d = *(const double *) a - *(const double *) b;
-  return (d > 0) - (d < 0);
-}
-
-static double median(double *s, size_t n) {
-  qsort(s, n, sizeof(double), cmp_double);
-  return s[n / 2];
-}
-
-static void channel_pair(void) {
+/* A channel pair, a payload of `len` bytes and one peer thread. */
+static int pair_open(size_t len, void *(*peer_main)(void *)) {
   mizu_binding b;
   mizu_binding_bytes(&b);
   mizu_channel_opts opts;
@@ -73,177 +73,93 @@ static void channel_pair(void) {
   opts.capacity = 4096;
   opts.slot_size = 256;
   opts.arena_size = 8u << 20;
-  if (mizu_channel_create(&host, &opts, &b) != MIZU_OK) exit(1);
+  if (mizu_channel_create(&host, &opts, &b) != MIZU_OK) return 1;
   char token[64];
-  if (mizu_channel_token(host, token, sizeof(token)) != MIZU_OK) exit(1);
-  if (mizu_channel_attach(&peer, token, &b) != MIZU_OK) exit(1);
-  if (mizu_channel_ready_set(peer) != MIZU_OK) exit(1);
-  if (mizu_channel_ready_wait(host, 30000) != MIZU_OK) exit(1);
+  if (mizu_channel_token(host, token, sizeof(token)) != MIZU_OK) return 1;
+  if (mizu_channel_attach(&peer, token, &b) != MIZU_OK) return 1;
+  if (mizu_channel_ready_set(peer) != MIZU_OK) return 1;
+  if (mizu_channel_ready_wait(host, 30000) != MIZU_OK) return 1;
+  payload_len = len;
+  payload = malloc(len != 0 ? len : 1);
+  if (payload == NULL) return 1;
+  memset(payload, 0x5A, len);
+  stop_flag = 0;
+  return pthread_create(&peer_thread, NULL, peer_main, NULL) != 0;
 }
 
-static void channel_end(void) {
+static void pair_close(void) {
+  stop_flag = 1;
+  pthread_join(peer_thread, NULL);
   mizu_channel_destroy(host);
   mizu_channel_destroy(peer);
+  free(payload);
+  payload = NULL;
 }
 
-static void bench_roundtrip(const char *name, size_t len, size_t n) {
-  uint8_t *buf = malloc(len != 0 ? len : 1);
-  memset(buf, 0x5A, len);
-  double *samples = malloc(n * sizeof(double));
-  mizu_bytes b = { buf, len };
+static int open_nil(void) { return pair_open(0, echo_main); }
+static int open_64b(void) { return pair_open(64, echo_main); }
+static int open_64k(void) { return pair_open(64u << 10, echo_main); }
+static int open_1m(void) { return pair_open(1u << 20, echo_main); }
+static int open_batch(void) { return pair_open(64, drain_main); }
 
-  size_t warm = n / 10 + 10;
-  for (size_t i = 0; i < warm; i++) {
-    if (mizu_channel_send(host, &b) != MIZU_OK) exit(1);
+static int roundtrip(size_t ops) {
+  mizu_bytes b = { payload, payload_len };
+  for (size_t i = 0; i < ops; i++) {
+    if (mizu_channel_send(host, &b) != MIZU_OK) return 1;
     void *obj = NULL;
-    if (mizu_channel_recv(host, &obj, 30000) != MIZU_OK) exit(1);
+    if (mizu_channel_recv(host, &obj, 30000) != MIZU_OK) return 1;
     mizu_bytes_free(obj);
   }
-  for (size_t i = 0; i < n; i++) {
-    double t0 = mizu_now();
-    if (mizu_channel_send(host, &b) != MIZU_OK) exit(1);
-    void *obj = NULL;
-    if (mizu_channel_recv(host, &obj, 30000) != MIZU_OK) exit(1);
-    double t1 = mizu_now();
-    mizu_bytes_free(obj);
-    samples[i] = (t1 - t0) * 1e6;
-  }
-  printf("channel_roundtrip_%-6s %8.2f us  (median, n=%zu)\n", name,
-         median(samples, n), n);
-  free(samples);
-  free(buf);
+  return 0;
 }
 
-static void bench_batch(void) {
-  enum { TOTAL = 1000000, BATCH = 32 };
-  uint8_t buf[64];
-  memset(buf, 0x5A, sizeof(buf));
+/* One-way: send in batches of BATCH, done when the peer has drained
+   them all. */
+static int batch(size_t ops) {
   mizu_bytes parts[BATCH];
   void *objs[BATCH];
   for (int i = 0; i < BATCH; i++) {
-    parts[i].data = buf;
-    parts[i].len = sizeof(buf);
+    parts[i].data = payload;
+    parts[i].len = payload_len;
     objs[i] = &parts[i];
   }
   drained = 0;
-  double t0 = mizu_now();
-  int sent = 0;
-  while (sent < TOTAL) {
+  double t0 = bench_now();
+  size_t sent = 0;
+  while (sent < ops) {
+    size_t want = ops - sent < BATCH ? ops - sent : BATCH;
     size_t acc = 0;
-    if (mizu_channel_send_batch(host, objs, BATCH, &acc) != MIZU_OK) exit(1);
-    sent += (int) acc;
+    if (mizu_channel_send_batch(host, objs, want, &acc) != MIZU_OK) return 1;
+    sent += acc;
   }
-  while (drained < (uint64_t) TOTAL) {
-    if (mizu_now() - t0 > 60) exit(1);
-  }
-  double dt = mizu_now() - t0;
-  printf("channel_batch_64B     %8.2f Mmsg/s  (%d msgs in %.2f s)\n",
-         TOTAL / dt / 1e6, TOTAL, dt);
+  while (drained < (uint64_t) ops)
+    if (bench_now() - t0 > 60) return 1;
+  return 0;
 }
 
-/* Parker wake latency: a parked thread, a directed unpark, the
-   wake turnaround measured unpark -> park-return. */
-struct parker_arg {
-  mizu_parker *pk;
-  _Atomic uint64_t *wake_at;
+/* A row is tagged "core", the default `ab` set, only once an A/A run on
+   the primary host has passed it at 20 pairs and the previous release has
+   the API it measures (dev/design/tooling.md). */
+#define ROUNDTRIP(suffix, name, tier, count, open, ...)                   \
+  { "channel.rt." suffix, "channel", "channel_roundtrip_" suffix, "us/rt", \
+    0, 1e6, count, { __VA_ARGS__, NULL },                                 \
+    "send " name " to an echo thread and receive it back (" tier ")",     \
+    open, roundtrip, pair_close }
+
+static const bench_row rows[] = {
+  ROUNDTRIP("NIL", "an empty payload", "NIL", 100000, open_nil, "channel"),
+  ROUNDTRIP("64B", "64 bytes", "INLINE", 100000, open_64b, "channel"),
+  ROUNDTRIP("64KiB", "64 KiB", "ARENA", 8000, open_64k, "core", "channel"),
+  ROUNDTRIP("1MiB", "1 MiB", "SHM_RAW spill", 600, open_1m, "core",
+            "channel"),
+  { "channel.batch.64B", "channel", "channel_batch_64B", "Mmsg/s", 1, 1e-6,
+    2000000, { "core", "channel", NULL },
+    "one-way send_batch of 64-byte messages in batches of 32",
+    open_batch, batch, pair_close },
 };
 
-static void *park_main(void *arg) {
-  struct parker_arg *a = arg;
-  while (!stop_flag) {
-    uint32_t snap = mizu_parker_snapshot(a->pk);
-    mizu_park(a->pk, snap, 2000);
-    atomic_store_explicit(a->wake_at, (uint64_t) 1, memory_order_release);
-  }
-  return NULL;
-}
-
-static void bench_parker(void) {
-  _Atomic uint32_t epoch = 0;
-  _Atomic uint64_t wake_at = 0;
-  mizu_parker pk;
-  if (mizu_parker_attach(&pk, &epoch, NULL, 0, 1) != 0) exit(1);
-
-  pthread_t th;
-  struct parker_arg arg = { &pk, &wake_at };
-  stop_flag = 0;
-  if (pthread_create(&th, NULL, park_main, &arg) != 0) exit(1);
-
-  enum { N = 2000 };
-  double *samples = malloc(N * sizeof(double));
-  struct timespec ts = { 0, 1000000 };   /* 1 ms: let the thread park */
-  for (int i = 0; i < N; i++) {
-    nanosleep(&ts, NULL);
-    atomic_store_explicit(&wake_at, 0, memory_order_release);
-    double t0 = mizu_now();
-    mizu_unpark(&pk);
-    while (atomic_load_explicit(&wake_at, memory_order_acquire) == 0)
-      MIZU_PAUSE();
-    samples[i] = (mizu_now() - t0) * 1e6;
-  }
-  stop_flag = 1;
-  mizu_unpark(&pk);
-  pthread_join(th, NULL);
-  mizu_parker_detach(&pk);
-  printf("parker_wake           %8.2f us  (median, n=%d)\n",
-         median(samples, N), N);
-  free(samples);
-}
-
-static void bench_spill(void) {
-  enum { FRESH_N = 300, RECYCLE_N = 100000 };
-  double t0 = mizu_now();
-  for (int i = 0; i < FRESH_N; i++) {
-    mizu_shm *shm = NULL;
-    if (mizu_shm_create(&shm, 1u << 20) != MIZU_OK) exit(1);
-    mizu_shm_close(shm, 1);
-  }
-  double fresh = (mizu_now() - t0) / FRESH_N * 1e6;
-
-  mizu_spill_fl fl;
-  memset(&fl, 0, sizeof(fl));
-  mizu_shm *shm = NULL;
-  if (mizu_shm_create(&shm, 1u << 20) != MIZU_OK) exit(1);
-  mizu_spill_fl_insert(&fl, shm);
-  t0 = mizu_now();
-  for (int i = 0; i < RECYCLE_N; i++) {
-    mizu_shm *s = mizu_spill_region_get(&fl, 1u << 20);
-    fl.staging = NULL;   /* no retain machinery in play here */
-    mizu_spill_fl_insert(&fl, s);
-  }
-  double recycle = (mizu_now() - t0) / RECYCLE_N * 1e6;
-  mizu_handle h;
-  memset(&h, 0, sizeof(h));    /* drop hook NULL: no pins in play here */
-  mizu_spill_fl_teardown(&h, &fl);
-  printf("spill_fresh_1MiB      %8.2f us  per create+close (n=%d)\n",
-         fresh, FRESH_N);
-  printf("spill_recycle_1MiB    %8.2f us  per pop+insert (n=%d)\n",
-         recycle, RECYCLE_N);
-}
-
-int main(void) {
-  channel_pair();
-  stop_flag = 0;
-  pthread_t echo;
-  if (pthread_create(&echo, NULL, echo_main, NULL) != 0) exit(1);
-  bench_roundtrip("NIL", 0, 50000);
-  bench_roundtrip("64B", 64, 50000);
-  bench_roundtrip("64KiB", 64u << 10, 10000);
-  bench_roundtrip("1MiB", 1u << 20, 3000);
-  stop_flag = 1;
-  pthread_join(echo, NULL);
-
-  stop_flag = 0;
-  pthread_t drain;
-  if (pthread_create(&drain, NULL, drain_main, NULL) != 0) exit(1);
-  bench_batch();
-  stop_flag = 1;
-  pthread_join(drain, NULL);
-  channel_end();
-
-  bench_parker();
-  bench_spill();
-  return 0;
+int main(int argc, char **argv) {
+  return bench_main(argc, argv, rows, sizeof(rows) / sizeof(rows[0]));
 }
 
 #endif

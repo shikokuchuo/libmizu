@@ -117,7 +117,8 @@ FUZZ_CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Werror \
 
 .PHONY: all static shared test test-unit test-tools test-ext test-abi \
         test-abi-policy check-abi-release abi-manifest test-integration test-soak \
-        test-fuzz test-amalgamation check-release bench coverage coverage-run \
+        test-fuzz test-amalgamation check-release bench check-bench-sources \
+        coverage coverage-run \
         coverage-export install uninstall clean amalgamation tidy docs
 
 all: static shared
@@ -222,8 +223,9 @@ check-abi-release: test-abi
 
 test: test-unit test-ext test-abi
 
-test-tools: test-abi-policy
-	python3 tools/test_paired_ab.py
+test-tools: test-abi-policy check-bench-sources
+	python3 tools/test_bench.py
+	python3 tools/bench.py lint
 	python3 tools/test_interop_corpus.py
 	python3 tools/test_abi_manifest.py
 	python3 tools/test_check_agents_md.py
@@ -271,12 +273,25 @@ test-fuzz: $(FUZZ_BIN)
 	done
 
 # Bench: report-only microbenchmarks (no timing asserts — runner
-# variance). Records are appended to bench/notes.md with the commit SHA.
+# variance). A regression verdict comes only from `tools/bench.py ab`,
+# and the per-release measurements in bench/notes.md are written by
+# `tools/bench.py record` (dev/design/tooling.md).
 bench/%: bench/%.c $(STATIC)
-	$(LINK_TEST) -o $@ $< $(STATIC) $(LDLIBS)
+	$(LINK_TEST) -Ibench -o $@ $< $(STATIC) $(LDLIBS)
+
+BENCH_REGISTERED := $(shell grep -l '^\#include "bench\.h"' $(BENCH_SRC) /dev/null)
+$(BENCH_REGISTERED:.c=): bench/bench.h
 
 bench: $(BENCH_BIN)
 	@for b in $(BENCH_BIN); do echo "== $$b"; ./$$b || exit 1; done
+
+# A registered bench source (one that includes bench.h) is compiled
+# against each release the driver measures: the public headers only.
+check-bench-sources:
+	@bad=$$(grep -l '^#include "internal\.h"' $(BENCH_REGISTERED) /dev/null); \
+	if [ -n "$$bad" ]; then \
+	  echo "registered bench source includes internal.h: $$bad" >&2; exit 1; \
+	fi
 
 # Coverage: llvm-cov over the unit tier, report-only (line-coverage
 # targets mislead on lock-free paths). Needs clang + the LLVM tools

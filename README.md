@@ -42,7 +42,7 @@ Representative figures from the C bench suite (`make bench`), measured on an App
 | Pool submit + collect (4 KiB payload) | 0.8 µs |
 | Pool task throughput (tiny echo tasks) | ~18 M tasks/s |
 
-See [`bench/notes.md`](https://github.com/shikokuchuo/libmizu/blob/main/bench/notes.md) for the full dated records, including parker wake latency and spill-region costs.
+See [`bench/notes.md`](https://github.com/shikokuchuo/libmizu/blob/main/bench/notes.md) for the channel and pool rows measured at each release. `make bench` also prints parker wake latency and spill-region costs.
 
 ## Quickstart
 

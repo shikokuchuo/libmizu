@@ -91,8 +91,9 @@ Conventions:
   integration tests must not.
 - `tests/unit/`, `tests/ext_surface.c`, `tests/integration/`, `tests/soak/`,
   `tests/fuzz/`: the test tiers.
-- `bench/`: report-only microbenchmarks. Record results in `bench/notes.md`
-  with the commit SHA.
+- `bench/`: report-only microbenchmarks. Their output is never recorded:
+  `tools/bench.py ab` is the regression check, and `tools/bench.py record`
+  writes the per-release tables in `bench/notes.md`.
 - `tools/`: the amalgamation, export-check, and Windows build scripts.
 - `dev/design/source-map.md`, `dev/design/tooling.md`: what each source file
   owns, and the tools and CI legs. `AGENTS.md` says which to read before
