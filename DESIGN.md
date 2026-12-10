@@ -589,6 +589,10 @@ Then the reap, the spill checkout, the layout write, the SHM_VEC stamp and the z
 A non-OK return claims nothing, so the binding's copy tiers take the gate's decline and the spill status alike.
 The two bindings' previously separate conjunction and churn rules have their one home here.
 
+`mizu_arrow_write` is the same layout write into caller memory, for a binding's own standalone region outside a `stage` hook.
+It runs no gate and touches no handle: the caller sizes the destination with `mizu_arrow_size`, owns the region and its peers, and stores its producer loan after the call, because the write clears the reserved band first.
+Outside that band its bytes equal the staged region's.
+
 The overrides re-run the memoized size pass on the next `mizu_arrow_size` / `mizu_arrow_stage` call: `mizu_arrow_remote` marks a column as a directory-tag-33 remote leaf (pymizu's provenance match; one REFHELD OR per distinct referenced region at write, a torn referenced tree leaving the column local); `mizu_arrow_root_blob` replaces the frame attribute dict on both the region and complete inline-stream writers (caller-built metadata such as custom row names; absent the override the writer emits names + class data.frame + the automatic `c(NA, -n)` row.names). The borrowed blob is the complete `'I'` attribute stream, `NULL` clears the override, and a non-NULL blob shorter than its two-byte header is rejected without changing the current override; installing or clearing also invalidates the memoized inline size. The whole-frame `INT32_MAX` row limit at open applies with or without the override, while `mizu_arrow_open_vector` remains exempt; `mizu_arrow_tz` pins a POSIXct leaf's zone name (a same-language sender's naivety-preserving form; the classified default writes `"UTC"` for a naive timestamp).
 
 Wire invariants: a frame is one self-contained MIZL region (the 64-byte header, one 32-byte directory entry per column, the column bodies at 64-byte-aligned offsets, the leaf blobs, the root frame blob, then the validity tail), framed SHM_VEC with the exact used byte count; remote leaves are the only outgoing references, and their REFHELD pins the writer's own.

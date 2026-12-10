@@ -220,6 +220,7 @@ int main(void) {
   refs += sink((mizu_any_fn) &mizu_arrow_tz);
   refs += sink((mizu_any_fn) &mizu_arrow_size);
   refs += sink((mizu_any_fn) &mizu_arrow_stage);
+  refs += sink((mizu_any_fn) &mizu_arrow_write);
   refs += sink((mizu_any_fn) &mizu_arrow_write_ix);
   refs += sink((mizu_any_fn) &mizu_arrow_write_ix_col);
   refs += sink((mizu_any_fn) &mizu_arrow_close);
@@ -227,7 +228,7 @@ int main(void) {
   /* A taste of the stable tier: the proof links both headers' surface. */
   refs += sink((mizu_any_fn) &mizu_shm_open_view_flags);
 
-  assert(refs == 146);
+  assert(refs == 147);
 
   /* Every ext-tier type is complete here (internal.h is absent). */
   size_t sizes = sizeof(mizu_binding) + sizeof(mizu_read_ctx) +
@@ -445,6 +446,43 @@ int main(void) {
     arr.length = 1;
     assert(mizu_arrow_str_at(&arr, 0, MIZU_ARROW_STR_VIEW, &ptr, &len) == 1);
     assert(len == 4 && memcmp(ptr, "test", 4) == 0);
+  }
+
+  /* The caller-area frame writer: the reserved band and the warning counts
+     are the write's to clear, and the tree it leaves passes the reader. */
+  {
+    ArrowSchema col = { .format = "i", .name = "x" };
+    ArrowSchema *kids[1] = { &col };
+    ArrowSchema root = { .format = "+s", .n_children = 1, .children = kids };
+    const int32_t x[2] = { 7, INT32_MIN };
+    const void *xb[2] = { NULL, x };
+    ArrowArray ax = { .length = 2, .n_buffers = 2, .buffers = xb,
+                      .n_children = -1 };
+    ArrowArray *bk[1] = { &ax };
+    const void *rb[1] = { NULL };
+    ArrowArray batch = { .length = 2, .n_buffers = 1, .buffers = rb,
+                         .n_children = 1, .children = bk };
+    const ArrowArray *batches[1] = { &batch };
+    mizu_arrow *a = NULL;
+    assert(mizu_arrow_open(&a, &root, batches, 1, 0) == MIZU_OK);
+    const size_t total = mizu_arrow_size(a);
+    _Alignas(64) unsigned char region[1024];
+    assert(total >= MIZU_HEADER_SIZE && total <= sizeof region);
+    memset(region, 0xA5, sizeof region);
+    mizu_arrow_warn warn;
+    memset(&warn, 0xA5, sizeof warn);
+    mizu_arrow_write(a, region, &warn);
+    assert(warn.n_range == 0 && warn.n_intmin == 1 && warn.n_int64 == 0);
+    assert(atomic_load(mizu_zc_rc(region)) == 0);
+    assert(atomic_load(mizu_zc_flags_(region)) == 0);
+    int64_t n = 0, aoff = 0, asz = 0, valid[2] = { 0, 0 };
+    assert(mizu_mizl_check(region, total, &n, &aoff, &asz, valid) == 0);
+    assert(n == 1);
+    mizu_mizl_entry e;
+    assert(mizu_mizl_elem(region, total, 0, &e) == 0);
+    assert(e.sexptype == MIZU_TYPE_INT && e.length == 2);
+    assert(memcmp(region + e.data_offset, x, sizeof x) == 0);
+    mizu_arrow_close(a);
   }
 
   /* The interchange emit helpers, in either mode: the counting form and

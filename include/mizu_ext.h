@@ -3055,6 +3055,19 @@ MIZU_API void mizu_arrow_tz(mizu_arrow *, int64_t col, const char *tz);
    call). */
 MIZU_API size_t mizu_arrow_size(mizu_arrow *);
 
+/** The region layout written into caller memory, for a binding's own
+   standalone region outside a stage_fn call. base holds at least
+   mizu_arrow_size bytes. Valid wherever mizu_arrow_size is: past
+   mizu_arrow_open, or a lazy open's successful mizu_arrow_validate. The
+   write clears the reserved header band (MIZU_ZC_REFCOUNT_OFF up to
+   MIZU_HEADER_SIZE) first, so the caller stores its producer loan after
+   the call; outside that band the bytes equal mizu_arrow_stage's. No
+   capability or churn gate runs: the caller owns the region and its
+   peers. A registered remote leaf takes its REFHELD OR here as it does
+   at stage. warn (zeroed here) returns the conversion counts. */
+MIZU_API void mizu_arrow_write(mizu_arrow *, void *base,
+                               mizu_arrow_warn *warn);
+
 /** The one-call stage over the handle seam, valid only during a stage_fn
    call. First the gate, touching no shared state: the capability
    conjunction (MIZU_CAP_MIZL | MIZU_CAP_ATTRS, plus MIZU_CAP_MIZS when any

@@ -798,12 +798,8 @@ static inline MIZU_MAYBE_UNUSED int mizu_binding_check(const mizu_binding *b,
 
 // Arrow frame writer internals (arrow.c) ------------------------------------------
 
-/* The raw layout write into caller memory (base sized mizu_arrow_size) is
-   the direct-writer and unit/bench byte-compare surface; it clears the
-   reserved band itself. mizu_arrow_stage instead uses its private no-clear
-   writer after spill_get_zc. The write runs the memoized size pass first when
-   mizu_arrow_size didn't; the row count is test-only. */
-void mizu_arrow_write(mizu_arrow *, void *base, mizu_arrow_warn *);
+/* The row count is test-only. The caller-area writer mizu_arrow_write is
+   ext surface (mizu_ext.h). */
 #ifdef MIZU_TEST_HOOKS
 int64_t mizu_arrow_rows(const mizu_arrow *);
 #endif
