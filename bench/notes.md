@@ -49,6 +49,23 @@ byte with its record, and `render` regenerates them.
 | pool.steal.w4 | ktask/s | 9,770 | 9,770 |
 <!-- bench:end m4pro-macos -->
 
+<!-- bench:begin i7-1165g7-linux -->
+### i7-1165g7-linux — C11, cc 15.2.0, -O2 -flto
+
+| row | unit | minor v0.2.0 | latest v0.2.0 |
+|---|---|---:|---:|
+| channel.rt.NIL | us/rt | 0.319 | 0.319 |
+| channel.rt.64B | us/rt | 0.323 | 0.323 |
+| channel.rt.64KiB | us/rt | 12.8 | 12.8 |
+| channel.rt.1MiB | us/rt | 204 | 204 |
+| channel.batch.64B | Mmsg/s | 28.8 | 28.8 |
+| pool.rt.NIL | us/task | 0.326 | 0.326 |
+| pool.rt.4KiB | us/task | 1.57 | 1.57 |
+| pool.steal.w1 | ktask/s | 7,900 | 7,900 |
+| pool.steal.w2 | ktask/s | 7,000 | 7,000 |
+| pool.steal.w4 | ktask/s | 6,620 | 6,620 |
+<!-- bench:end i7-1165g7-linux -->
+
 ## Calibration
 
 Facts needed to measure correctly or to read a row correctly. Each stays true

@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "protocol": 1,
+  "driver": {"commit": "2eec9d9fd7bbd0aee5b0e98140f08f7c7be0a7a2", "source_sha256": "dfa75b7e3e756d87387eed0946bd6b32a17bc22b703d922907f8ed4bd1f94aa1"},
+  "platform": {"id": "i7-1165g7-linux", "cpu": "11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz", "os_family": "linux"},
+  "toolchain": {"language": "C11", "compiler": "cc 15.2.0", "flags": "-O2 -flto", "dependencies": {}},
+  "runner": "2eec9d9fd7bbd0aee5b0e98140f08f7c7be0a7a2",
+  "date": "2026-12-11",
+  "os": "Ubuntu 26.04.1 LTS, kernel 7.0.0-48-generic",
+  "rows": [
+    {"id": "channel.rt.NIL", "unit": "us/rt", "better": "lower", "tags": ["channel"]},
+    {"id": "channel.rt.64B", "unit": "us/rt", "better": "lower", "tags": ["channel"]},
+    {"id": "channel.rt.64KiB", "unit": "us/rt", "better": "lower", "tags": ["core", "channel"]},
+    {"id": "channel.rt.1MiB", "unit": "us/rt", "better": "lower", "tags": ["core", "channel"]},
+    {"id": "channel.batch.64B", "unit": "Mmsg/s", "better": "higher", "tags": ["core", "channel"]},
+    {"id": "pool.rt.NIL", "unit": "us/task", "better": "lower", "tags": ["core", "pool"]},
+    {"id": "pool.rt.4KiB", "unit": "us/task", "better": "lower", "tags": ["core", "pool"]},
+    {"id": "pool.steal.w1", "unit": "ktask/s", "better": "higher", "tags": ["core", "pool"]},
+    {"id": "pool.steal.w2", "unit": "ktask/s", "better": "higher", "tags": ["pool"]},
+    {"id": "pool.steal.w4", "unit": "ktask/s", "better": "higher", "tags": ["pool"]}
+  ],
+  "slots": {
+    "minor": {
+      "ref": "v0.2.0",
+      "commit": "6e5571185385936ff33aa9416657a7280fead105",
+      "values": {
+        "channel.rt.NIL": {"median": 0.319442, "mad": 0.00479034, "min": 0.30641},
+        "channel.rt.64B": {"median": 0.322749, "mad": 0.0106097, "min": 0.306399},
+        "channel.rt.64KiB": {"median": 12.8278, "mad": 0.0477399, "min": 12.6756},
+        "channel.rt.1MiB": {"median": 204.263, "mad": 1.53367, "min": 199.169},
+        "channel.batch.64B": {"median": 28.8381, "mad": 0.323994, "min": 28.2359},
+        "pool.rt.NIL": {"median": 0.325978, "mad": 0.00219902, "min": 0.318428},
+        "pool.rt.4KiB": {"median": 1.56922, "mad": 0.0104722, "min": 1.55329},
+        "pool.steal.w1": {"median": 7899.16, "mad": 108.128, "min": 7642.66},
+        "pool.steal.w2": {"median": 7003.79, "mad": 96.3617, "min": 6709.45},
+        "pool.steal.w4": {"median": 6615.87, "mad": 91.4346, "min": 5423.94}
+      }
+    },
+    "latest": {
+      "ref": "v0.2.0",
+      "commit": "6e5571185385936ff33aa9416657a7280fead105",
+      "values": {
+        "channel.rt.NIL": {"median": 0.319442, "mad": 0.00479034, "min": 0.30641},
+        "channel.rt.64B": {"median": 0.322749, "mad": 0.0106097, "min": 0.306399},
+        "channel.rt.64KiB": {"median": 12.8278, "mad": 0.0477399, "min": 12.6756},
+        "channel.rt.1MiB": {"median": 204.263, "mad": 1.53367, "min": 199.169},
+        "channel.batch.64B": {"median": 28.8381, "mad": 0.323994, "min": 28.2359},
+        "pool.rt.NIL": {"median": 0.325978, "mad": 0.00219902, "min": 0.318428},
+        "pool.rt.4KiB": {"median": 1.56922, "mad": 0.0104722, "min": 1.55329},
+        "pool.steal.w1": {"median": 7899.16, "mad": 108.128, "min": 7642.66},
+        "pool.steal.w2": {"median": 7003.79, "mad": 96.3617, "min": 6709.45},
+        "pool.steal.w4": {"median": 6615.87, "mad": 91.4346, "min": 5423.94}
+      }
+    }
+  }
+}
