@@ -465,6 +465,8 @@ const char *mizu_pool_hdr_validate(const void *region, size_t region_size,
    a non-clean scan, stage 1 immediately before park with its snapshot and
    the current epoch. NULL outside the deterministic regression test. */
 extern void (*mizu_pool_stop_test_hook)(mizu_pool *, uint32_t, uint32_t, int);
+/* Unit seam immediately before a terminal-to-FREE consume. */
+extern void (*mizu_pool_release_test_hook)(mizu_pool *);
 /* Force the byte-stream reservation's post-arena spill failure. */
 extern int mizu_stage_bytes_test_fail;
 /* Replace the view tail's platform protection call; NULL uses the OS. */

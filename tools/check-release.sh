@@ -12,7 +12,7 @@ SYMBOLS=$(nm "$ARCHIVE" | awk 'NF >= 2 {
   print type, sym
 }')
 
-forbidden=$(printf '%s\n' "$SYMBOLS" | awk '$2 ~ /^(mizu_assert_fail|mizu_pool_stop_test_hook|mizu_stage_bytes_test_fail|mizu_arrow_rows|mizu_log_trunc_min|mizu_view_protect_test_hook)$/ { print $2 }')
+forbidden=$(printf '%s\n' "$SYMBOLS" | awk '$2 ~ /^(mizu_assert_fail|mizu_pool_stop_test_hook|mizu_pool_release_test_hook|mizu_stage_bytes_test_fail|mizu_arrow_rows|mizu_log_trunc_min|mizu_view_protect_test_hook)$/ { print $2 }')
 if [ -n "$forbidden" ]; then
   echo "check-release: debug/test-only symbol in $ARCHIVE" >&2
   printf '%s\n' "$forbidden" >&2

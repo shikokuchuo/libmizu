@@ -108,6 +108,8 @@ Versions carry an ABI contract: any wire-format change bumps
 - A task cancelled with `mizu_pool_cancel()` or `mizu_pool_task_release()` now
   releases its payload at the next submit. Repeated cancels no longer
   accumulate payload regions.
+- Completed tasks no longer retain payload memory when collection or
+  task-handle destruction coincides with a submit.
 
 ## [0.2.0] - 2026-11-12
 
