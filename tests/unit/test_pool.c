@@ -25,6 +25,7 @@ static mizu_binding bytesb;
 enum exec_mode {
   EXEC_ECHO,
   EXEC_STRAND,
+  EXEC_LOST,
   EXEC_INFRA_FAIL,
   EXEC_ABANDON,
   EXEC_ERR_INLINE,
@@ -114,6 +115,9 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
   switch (exec_mode) {
   case EXEC_STRAND:
     return 0;   /* claim, never publish: strands the in-flight task */
+  case EXEC_LOST:
+    mizu_result_publish_lost(sink);
+    return 0;
   case EXEC_INFRA_FAIL:
     return 1;   /* infrastructure failure: takes the worker down */
   case EXEC_ABANDON:
@@ -4829,6 +4833,73 @@ static void keep_pool_pair(uint32_t flags, int wk_pins,
   keep_on = !wk_pins;
 }
 
+static mizu_task release_race_task;
+
+static void release_window_submit(mizu_pool *p) {
+  mizu_pool_release_test_hook = NULL;
+  release_race_task = submit_bytes(p, "r", 1);
+}
+
+static void release_window_case(int32_t st, uint32_t flags, int use_release) {
+  keep_pool_pair(flags, 0, (mizu_pool_opts) {
+    .max_submitters = 1, .result_slots = 3
+  });
+  if (st == MIZU_RS_DIED) exec_mode = EXEC_STRAND;
+  if (st == MIZU_RS_LOST) exec_mode = EXEC_LOST;
+  mizu_task t = submit_bytes(ctrl, "x", 1);
+  assert(mizu_task_rs_index(&t) == 0);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  exec_mode = EXEC_ECHO;
+  if (st == MIZU_RS_DIED) {
+    mizu_pool_destroy(wk);
+    wk = NULL;
+  } else {
+    assert(mizu_pool_task_state(ctrl, &t) == st);
+  }
+
+  mizu_pool_release_test_hook = release_window_submit;
+  if (use_release) {
+    assert(st == MIZU_RS_OK);
+    assert(mizu_pool_task_release(ctrl, &t) == 0);
+  } else {
+    void *obj = NULL;
+    mizu_status rc = mizu_pool_collect(ctrl, &t, &obj, 1000);
+    if (st == MIZU_RS_OK) {
+      assert(rc == MIZU_OK);
+      mizu_bytes *b = obj;
+      assert(b->len == 1 && memcmp(b->data, "x", 1) == 0);
+      mizu_bytes_free(b);
+    } else {
+      const char *expected = st == MIZU_RS_DIED ?
+        "worker died while executing this task" :
+        "task lost: payload region vanished";
+      assert(rc == MIZU_ERR && obj == NULL);
+      assert(strcmp(mizu_pool_error(ctrl), expected) == 0);
+    }
+  }
+  assert(mizu_pool_task_state(ctrl, &t) == MIZU_RS_FREE);
+  assert(mizu_pool_release_test_hook == NULL);
+  assert(mizu_task_rs_index(&release_race_task) == 1);
+  assert(mizu_pool_task_state(ctrl, &release_race_task) == MIZU_RS_PENDING);
+  assert(keep_drops == 0);
+
+  mizu_task post = submit_bytes(ctrl, "p", 1);
+  assert(mizu_task_rs_index(&post) == 2);
+  assert(mizu_pool_task_state(ctrl, &release_race_task) == MIZU_RS_PENDING);
+  assert(mizu_pool_task_state(ctrl, &post) == MIZU_RS_PENDING);
+  assert(keep_drops == 1);
+  pool_end();
+}
+
+static void test_release_window(void) {
+  release_window_case(MIZU_RS_OK, MIZU_BINDING_SPLIT_WAITER, 0);
+  release_window_case(MIZU_RS_DIED, MIZU_BINDING_SPLIT_WAITER, 0);
+  release_window_case(MIZU_RS_LOST, MIZU_BINDING_SPLIT_WAITER, 0);
+  release_window_case(MIZU_RS_OK, 0, 1);
+  release_window_case(MIZU_RS_OK, MIZU_BINDING_SPLIT_WAITER, 1);
+  puts("ok release_window");
+}
+
 #if !defined(_WIN32)
 static void *cancel_main(void *arg) {
   *(int *) arg = mizu_pool_cancel(ctrl, &cur_task);
@@ -5473,6 +5544,7 @@ int main(void) {
   test_split_waiter();
   test_split_waiter_zc();
   test_cancel_keeper();
+  test_release_window();
   test_dead_claimant_release();
   test_closed_getters();
 #if !defined(_WIN32)

@@ -40,8 +40,12 @@ cat > "$WORK/forbidden_view.c" <<'EOF'
 void mizu_arrow_write(void) {}
 int (*mizu_view_protect_test_hook)(void *, unsigned long);
 EOF
+cat > "$WORK/forbidden_release.c" <<'EOF'
+void mizu_arrow_write(void) {}
+void (*mizu_pool_release_test_hook)(void *);
+EOF
 
-for unit in valid undefined forbidden forbidden_stage forbidden_log forbidden_view; do
+for unit in valid undefined forbidden forbidden_stage forbidden_log forbidden_view forbidden_release; do
   "$CC" -c "$WORK/$unit.c" -o "$WORK/$unit.o"
   "$AR" rcs "$WORK/$unit.a" "$WORK/$unit.o"
 done
@@ -63,5 +67,6 @@ expect_failure "$WORK/undefined.a" "production mizu_arrow_write missing"
 expect_failure "$WORK/forbidden.a" "debug/test-only symbol"
 expect_failure "$WORK/forbidden_stage.a" "mizu_stage_bytes_test_fail"
 expect_failure "$WORK/forbidden_log.a" "mizu_log_trunc_min"
+expect_failure "$WORK/forbidden_release.a" "mizu_pool_release_test_hook"
 
 echo "check-release regression tests: ok"

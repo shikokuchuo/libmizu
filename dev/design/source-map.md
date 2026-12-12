@@ -31,7 +31,9 @@ platform (a foreign platform's file is empty).
   carry the collect family's releases under `MIZU_BINDING_SPLIT_WAITER`, every
   `mizu_pool_task_release`, every cancelled task's keeper (released once the
   slot is FREE or CANCEL with no claimant), and the controller's off-thread
-  death-callback forces; the callback graph is type-confined to
+  death-callback forces; terminal consumes set their release bit only after
+  winning the terminal-to-FREE CAS, leaving either the drain or slot reuse to
+  release the old keeper; the callback graph is type-confined to
   `pool_reap_view` (mapped
   geometry, parkers, liveness/reap state, notify and deferred verdicts only);
   the reap clears a dead worker's park announce; the result slot's state,

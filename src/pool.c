@@ -1955,6 +1955,10 @@ static mizu_status pool_alloc_rs(mizu_pool *p, mizu_keeper *keepers,
 
 // Deferred releases --------------------------------------------------------------
 
+#ifdef MIZU_TEST_HOOKS
+void (*mizu_pool_release_test_hook)(mizu_pool *) = NULL;
+#endif
+
 /* Whether this handle's collect family may run on a thread other than
    its submit family's (the binding's declaration): the collect side then
    never touches the free list and hands every release to the masks. A
@@ -1973,8 +1977,8 @@ static int pool_rel_alloc(mizu_pool *p, uint32_t n) {
 
 /* Flag a task-table slot (its global result-slot index) for release on
    the producing thread. Any thread may set. A bit that outlives its slot
-   (a lost CAS race, a stale handle, a recommit) is harmless: the drain
-   gates on the slot's state, and the release is idempotent. */
+   (a delayed post-CAS handoff, a stale handle, a recommit) is harmless:
+   the drain gates on the slot's state, and the release is idempotent. */
 static void pool_rel_defer(mizu_pool *p, uint32_t idx) {
   if (p->sub_slot < 0 || p->rel_pending == NULL) return;
   mizu_sub_slot *me = &p->sub[p->sub_slot];
@@ -4051,7 +4055,7 @@ static void *pool_read_outcome(mizu_pool *p, mizu_rs_hdr *rs, int32_t st,
 /* The terminal claim shared by the three collect forms. OK/ERR
    materialize BEFORE the FREE transition — publication of FREE is what
    lets the worker's keeper reap unlink everything the payload references
-   — then drop the task keeper, FREE the slot, and wake the producer's
+   — then FREE the slot, drop the task keeper, and wake the producer's
    keeper sweep (skipped for the keeperless kinds, whose FREE is invisible
    to the reap). DIED is status-word only: the claimant is confirmed dead
    (DIED implies the reap ran under the liveness lock — a live thief
@@ -4098,10 +4102,10 @@ static void *pool_rs_claim(mizu_pool *p, mizu_rs_hdr *rs, uint32_t idx,
     const mizu_slot_hdr hdr = rs->ph;
     void *v = pool_read_outcome(p, rs, st, -1, 0, &rflags, &hdr);
     if (v == NULL && !(rflags & MIZU_READ_CONSUME)) return NULL;
-    /* the framing words ahead of the FREE transition: past it the slot
-       can be recommitted and republished (a split waiter's producing
-       thread), and the gate below must read this incarnation's claim */
-    pool_task_keeper_drop(p, idx, w, cpid);
+#ifdef MIZU_TEST_HOOKS
+    if (mizu_pool_release_test_hook != NULL)
+      mizu_pool_release_test_hook(p);
+#endif
     if (!rs_cas(rs, &cur, mizu_rs_with(cur, MIZU_RS_FREE))) {
       /* a double collect is a binding bug; the product stays with the
          binding (the core has no free hook to hand it back through) */
@@ -4109,16 +4113,17 @@ static void *pool_rs_claim(mizu_pool *p, mizu_rs_hdr *rs, uint32_t idx,
                      "task handle already collected");
       return NULL;
     }
+    pool_task_keeper_drop(p, idx, w, cpid);
     if (!mizu_keeperless(hdr.kind, hdr.aux))
       pool_unpark_keeper_drop(p, w);
     return v;
   }
   case MIZU_RS_DIED: {
     uint32_t rflags = 0;
-    /* a split waiter flags the slot ahead of the CAS as task_release
-       does: the drain never releases a live slot, so a bit on a
-       taken-back one releases nothing */
-    if (pool_split_waiter(p)) pool_rel_defer(p, idx);
+#ifdef MIZU_TEST_HOOKS
+    if (mizu_pool_release_test_hook != NULL)
+      mizu_pool_release_test_hook(p);
+#endif
     if (!rs_cas(rs, &cur, mizu_rs_with(cur, MIZU_RS_FREE))) {
       if (pool_word_match(cur, seq) && mizu_rs_live(mizu_rs_st(cur))) {
         *taken_back = 1;   /* the rival's take-back won: the task runs */
@@ -4128,7 +4133,7 @@ static void *pool_rs_claim(mizu_pool *p, mizu_rs_hdr *rs, uint32_t idx,
                      "task handle already collected");
       return NULL;
     }
-    if (!pool_split_waiter(p)) pool_task_keeper_drop(p, idx, w, cpid);
+    pool_task_keeper_drop(p, idx, w, cpid);
     if (w >= 0 && (uint32_t) w < p->hdr.max_workers) {
       if (pool_split_waiter(p)) pool_force_defer(p, (uint32_t) w, cpid);
       else mizu_ledger_force(&p->h.fl, MIZU_LED_WK, w, cpid);
@@ -4140,12 +4145,16 @@ static void *pool_rs_claim(mizu_pool *p, mizu_rs_hdr *rs, uint32_t idx,
        the payload failed), so its lent regions stay GC-gated — the
        ledger force above belongs to the lock-verified reap only */
     uint32_t rflags = 0;
-    pool_task_keeper_drop(p, idx, w, cpid);
+#ifdef MIZU_TEST_HOOKS
+    if (mizu_pool_release_test_hook != NULL)
+      mizu_pool_release_test_hook(p);
+#endif
     if (!rs_cas(rs, &cur, mizu_rs_with(cur, MIZU_RS_FREE))) {
       mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
                      "task handle already collected");
       return NULL;
     }
+    pool_task_keeper_drop(p, idx, w, cpid);
     return pool_read_outcome(p, rs, st, -1, 0, &rflags, NULL);
   }
   case MIZU_RS_CANCEL: {
@@ -4857,10 +4866,12 @@ int mizu_pool_task_release(mizu_pool *p, const mizu_task *t) {
       int32_t w = mizu_rs_wk(cur);
       int64_t cpid = atomic_load_explicit(&rs->claimant_pid,
                                           memory_order_relaxed);
-      /* the task keeper's release is the producing thread's (any
-         thread runs this verb): flag the slot ahead of the FREE CAS */
-      pool_rel_defer(p, mizu_task_rs_index(t));
+#ifdef MIZU_TEST_HOOKS
+      if (mizu_pool_release_test_hook != NULL)
+        mizu_pool_release_test_hook(p);
+#endif
       if (rs_cas(rs, &cur, mizu_rs_with(cur, MIZU_RS_FREE))) {
+        pool_rel_defer(p, mizu_task_rs_index(t));
         if (st == MIZU_RS_DIED && w >= 0 &&
             (uint32_t) w < p->hdr.max_workers)
           pool_force_defer(p, (uint32_t) w, cpid);

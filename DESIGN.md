@@ -720,6 +720,8 @@ Each handle owns a retain table of `{ region, pin, key, kind }` entries.
 The transport commits an entry at publish.
 It releases the entry at a consumer-done point: collect, slot reuse, the worker keeper sweep, or the channel head-advance reap.
 A collect on a second thread (the split-waiter seam of the threading contract) flags the slot instead, and the producing thread releases it at its next submit or reap point.
+A terminal consume sets that flag only after winning the terminal-to-FREE CAS, so a producing drain cannot discard the handoff while the slot still carries its terminal state.
+After the CAS, either the drain finds the bit with the slot FREE and releases, or slot reuse releases the old keeper before recommit; the existing state gate safely handles a bit set after reuse.
 A cancel flags the slot too, since the worker's consume of a cancelled slot is no signal to the submitter: the producing thread releases the entry at its first drain that finds the slot FREE, or CANCEL with no claimant.
 A cancel that landed on a claim stays flagged until its claimant frees the slot.
 A cancel the handle cannot flag (another handle's, a reaper's, the stop broadcast) leaves the entry to slot reuse or teardown.
@@ -773,7 +775,8 @@ The claim is the CAS from the incarnation's unclaimed PENDING to RUNNING stamped
 The claimant's pid rides the slot header beside the word (`claimant_pid`): the claimant stores its own behind its claim CAS, and a reaper stores the dead worker's ahead of its DIED stamp through a CAS that yields to a rival's claim, so a death record and the lent-ledger's occupant key name the exact dead process rather than whatever the worker slot's pid word says after a respawn.
 A worker announces its claim (`in_flight_rs`) before the entry CAS.
 The announce carries the entry's own incarnation, so a reaper, serialized by the liveness lock, acts only while that incarnation is current: a RUNNING slot it fails only when the word names the dead worker as claimant (a rival's claim is the rival's), and a PENDING one it fails outright — either the dead worker won the entry and died before its RUNNING CAS, or the announce is a dead loser's and a live rival is about to claim; the rival's claim CAS then reads DIED and takes the slot back itself (DIED to RUNNING), while a take-back that fails means a collector consumed the verdict first, so the claim drops as dead work.
-The collector runs the same race from its side: its DIED-to-FREE CAS precedes the task keeper's release, so a take-back that wins finds the argument region still retained and the collector re-waits on RUNNING.
+The collector runs the same race from its side: its DIED-to-FREE CAS precedes both the task keeper's release and any split-waiter deferred-release handoff, so a take-back that wins finds the argument region still retained and the collector re-waits on RUNNING.
+Every other terminal consume follows the same rule: keeper action follows a won terminal-to-FREE CAS, never precedes it.
 The publish CAS expects RUNNING, this worker, this incarnation, so a result lands only in the slot it was claimed from; a cancel that landed on the claim is consumed at the publish tail, and a payload byte is never staged into a slot the claim no longer owns.
 A worker's park announce dies with the worker: the reap clears its bit in the parked mask, resets its park state, and replays one wake unconditionally, since a corpse found PARKED absorbed every directed wake until then (a pusher CASes it WAKING and reports the wake delivered).
 An entry a dead claimant left queued is a zombie: bound to a terminated incarnation, it drops at execute without running, consuming, or stamping the claimant bits.
@@ -795,10 +798,11 @@ The single-writer words the confinement protects: the producer-side ring tails a
 
 The split-waiter seam is what makes the two-thread form sound without a lock.
 The spill free list and the lent-region ledger have one owner, the producing thread, and the collect family never touches them: under the flag a collect's task-keeper release and a DIED verdict's ledger force are handed over through two per-handle masks — one bit per task-table slot for releases, one bit per worker slot for forces — set with a single fetch-or, and the producing thread drains both at submit entry (an exchange per word, then the ordinary release or force).
+A terminal consume sets both handoffs only after winning the terminal-to-FREE CAS, so a racing drain cannot discard the release bit while the slot still carries its old terminal state.
 No thread waits on another anywhere in the hand-off; the cost when nothing is pending is one load per submit.
 The drain releases a flagged slot only in a state no worker can read from: FREE, which means freed and not recommitted (a recommit is PENDING again), or CANCEL with no claimant (crash atomicity).
 A CANCEL that carries its claimant is flagged again until that worker frees the slot, so each drain rescans the mask while one is outstanding.
-The state alone gates the release, with no incarnation check: the table entry is the slot's latest commit, and only the producing thread commits, so a stale bit — a lost CAS race, a stale handle, a recommit under a cancel — can never release the keeper of a live, claimed or uncollected slot.
+The state alone gates the release, with no incarnation check: the table entry is the slot's latest commit, and only the producing thread commits, so a stale bit — a delayed post-CAS handoff, a stale handle, a recommit under a cancel — can never release the keeper of a live, claimed or uncollected slot.
 The same masks serve every off-thread verdict regardless of the flag: `mizu_pool_task_release` (any thread, a GC finalizer's verb) flags the slot instead of releasing, `mizu_pool_cancel` (any thread) flags the slot it cancelled, and the controller's death-callback reap flags the dead worker's force for the handle thread, which no path reached before.
 A nested submit drains as a submit does.
 When the halves share a thread (the flag clear, every worker handle), the collect family drains the masks itself and releases at the collect as before.
