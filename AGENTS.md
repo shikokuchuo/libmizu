@@ -1,19 +1,16 @@
 # libmizu
 
 C library for lock-free shared-memory IPC: SPSC channels and work-stealing
-task pools behind a language-agnostic, FFI-safe C ABI. Pre-release (v0.2.0).
-First-class bindings live in sibling repos: `mizu` (R)
-and `pymizu` (Python); they vendor/compile these sources into their own
-packages. The channel
-and pool transports plus the built-in bytes binding are complete and
-tested. License: MIT (`LICENSE.note` holds the third-party attribution for
+task pools behind a language-agnostic, FFI-safe C ABI, plus a built-in bytes
+binding. Lifecycle: experimental (pre-1.0; the API can still change).
+License: MIT (`LICENSE.note` holds the third-party attribution for
 doxygen-awesome-css).
 
 Sibling repos, normally checked out alongside this one: `../mizu` (the R
-binding) and `../pymizu` (the Python binding). A change to the vendored
-surface reaches them by re-running their vendor scripts. Their `AGENTS.md`
-files do not load from here: read the sibling's `AGENTS.md` before working
-in it.
+binding) and `../pymizu` (the Python binding). Both compile a vendored copy
+of these sources, so a change here reaches them only when their vendor
+scripts are re-run. Their `AGENTS.md` files do not load from here: read the
+sibling's `AGENTS.md` before working in it.
 
 ## How these notes are organised
 
@@ -30,9 +27,10 @@ changing the code it covers, and update it in the same change.
 When adding to these notes: a rule that applies to every task goes here, an
 invariant goes in `DESIGN.md`, what a file owns goes in
 `dev/design/source-map.md`, and history (commit ids, dates, what changed)
-goes in none of them. `python3 tools/check_agents_md.py` (part of `make test-tools`)
-checks that every path and identifier the notes name still exists and that
-this file stays within its size budget.
+goes in none of them. `python3 tools/check_agents_md.py` (part of
+`make test-tools`) checks that every path and identifier the notes name
+still exists and that this file stays within its size budget; run it after
+editing them.
 
 ## Requirements
 
@@ -45,14 +43,14 @@ this file stays within its size budget.
 - `include/mizu.h` — the public API contract. Documents ownership, threading,
   and `mizu_status` returns per verb. Wire struct sizes, field offsets,
   enumerators and state-word geometry have compile-time pins.
-- `include/mizu_ext.h` — dual-form accessors over the wire structs: C
-  consumers get `static inline`s, FFI consumers bind the exported symbols
-  from `src/ext.c` (`MIZU_EXT_NO_INLINES` keeps the inlines out of that TU).
-  Its named layout offsets, geometry, aux, task-peek and morsel-word macros are
-  additive binding-author source contract carried by the next minor release,
-  not wire-format additions. The dual-form runner-generation pack pair adds two
-  exported ext symbols under that next-minor contract, not a stable-ABI or
-  soname change.
+- `include/mizu_ext.h` — the binding-author tier: version-pinned per minor
+  release, and free to change on any minor bump without deprecation. Its
+  accessors over the wire structs are dual-form: C consumers get
+  `static inline`s, FFI consumers bind the exported symbols from `src/ext.c`
+  (`MIZU_EXT_NO_INLINES` keeps the inlines out of that TU). An addition here
+  (a layout-offset, geometry, aux, task-peek or morsel-word macro, or a new
+  exported ext symbol) is a source-contract change for the next minor
+  release, never a wire-format, stable-ABI or soname change.
 - `CHANGELOG.md` — Keep a Changelog; versions carry the ABI contract.
 - `CONTRIBUTING.md` — contributor notes: bug reports, the per-PR checks,
   conventions, and the repo layout.
@@ -69,8 +67,9 @@ this file stays within its size budget.
   may include it, integration tests must not.
 - `tests/unit/` — in-process, deterministic tier (one binary per `.c` file),
   linked against `build/test/libmizu_test.a`, whose dedicated objects carry
-  `MIZU_DEBUG` and `MIZU_TEST_HOOKS`. `test_consume.c` mutates the live channel and
-  pool headers to prove the core passes a stable snapshot to binding reads.
+  `MIZU_DEBUG` and `MIZU_TEST_HOOKS`. `test_consume.c` mutates the live
+  channel and pool headers to prove the core passes a stable snapshot to
+  binding reads.
 - `tests/ext_surface.c` — ext tier: includes only `mizu.h` + `mizu_ext.h`,
   references every ext symbol and runs functional checks. Default mode
   exercises the header inlines (also compiled against the amalgamation in
@@ -95,27 +94,29 @@ this file stays within its size budget.
   asserts). `tools/bench.py` is the managed driver shared with mizu and
   pymizu: `ab` is the only regression check, and `record` writes the
   record files and the generated tables in `bench/notes.md`. Quote the `ab`
-  table in the pull request, never rerun it until it passes, and never
-  hand-edit a record or a generated table (`dev/design/tooling.md`).
+  table in the pull request, never rerun `ab` to turn an inconclusive or
+  regressed result into a pass, and never hand-edit a record or a generated
+  table (`dev/design/tooling.md`).
 - `libmizu.pc.in` — pkg-config template; `make install` sed-substitutes it
   into `$(PREFIX)/lib/pkgconfig/libmizu.pc`.
 - `.clang-tidy` / `.clang-format` / `.editorconfig` — diagnostics and style
-  configs. clang-format matches the existing style but the tree isn't fully
-  conformant; use it for new code, no whole-tree reformat, no CI gate.
+  configs. The tree is not fully clang-format-conformant: format new code
+  only, never the whole tree; CI does not gate on it.
 - `tools/` — the amalgamation, ABI manifest, export and release checks, the
   Windows build and the doxygen theme: `dev/design/tooling.md`.
-- `dev/` — untracked scratch copies of headers; `dev/design/` holds the
-  tracked notes this file routes to.
+- `dev/` — only `dev/design/` (the notes this file routes to) is tracked;
+  anything else there is local scratch.
 - Vendoring anchors for mori (R): its `tools/vendor.sh` carves
   `include/mizu.h`, `include/mizu_ext.h`, `src/internal.h` and `src/api.c` on
   the section banner comments plus paired `/* mori-vendor: carve|strip
   begin|end <key> */` markers, and strips `src/shm.c`'s public heap API at
-  its marker pair — all load-bearing: don't reword banners; keep the markers
-  paired and attached to their code.
+  its marker pair. All are load-bearing: never reword a banner, and keep the
+  markers paired and attached to their code.
 
 ## Build and test
 
-The Makefile is the only build system (on Unix):
+On Unix the Makefile is the only build system (Windows:
+`tools/build-win.bat`):
 
 ```sh
 make                  # libmizu.a + shared library
@@ -134,8 +135,7 @@ make check-release    # release wire/assert tests + internal symbol proof
 make bench            # benchmark suite (report-only)
 make coverage         # llvm-cov report over the unit tier (report-only)
 make tidy             # clang-tidy over src/ (report-only; TIDY overrides the
-                      # binary, e.g. TIDY=/opt/homebrew/opt/llvm/bin/clang-tidy).
-                      # Run this after changing src/.
+                      # binary, e.g. TIDY=/opt/homebrew/opt/llvm/bin/clang-tidy)
 make compile_commands.json  # clangd compilation database (gitignored;
                             # regenerates when the Makefile changes)
 make install          # honors PREFIX (/usr/local) and DESTDIR
@@ -143,29 +143,31 @@ tools/amalgamate.sh   # writes mizu.c + mizu.h + mizu_ext.h + mizu_ext.c
 make docs             # doxygen API reference into docs/html (gitignored)
 ```
 
-Compile flags: `-std=c11 -Wall -Wextra -Wpedantic -Werror -fvisibility=hidden`.
-Controlled Linux core, test and fuzz compiles uniformly add `-D_GNU_SOURCE`;
-the generated amalgamation instead supplies it in its own top-of-source
-prologue, so downstream consumers need no feature define.
+After changing `src/`, run `make tidy`.
 
-Local caveats on this Mac: the fuzz tier needs Homebrew LLVM —
+Compile flags: `-std=c11 -Wall -Wextra -Wpedantic -Werror -fvisibility=hidden`.
+On Linux the Makefile adds `-D_GNU_SOURCE` to every core, test and fuzz
+compile; the generated amalgamation defines it in its own source prologue
+instead, so downstream consumers need no feature define.
+
+On macOS the fuzz tier needs Homebrew LLVM:
 `FUZZ_CC=/opt/homebrew/opt/llvm/bin/clang` (Xcode clang lacks the
 libFuzzer runtime) and `FUZZ_SAN="-fsanitize=fuzzer,undefined"` (Homebrew
-LLVM's ASan hangs at process startup here; CI runs the full trio).
-Sanitizer overrides via CFLAGS/LDFLAGS cover unit, integration, soak and
-bench. Integration still compiles only against the public headers by design
-(the consumer contract check); CI runs it under ASan/UBSan, while TSan stays
-on the unit tier because its runtime refuses the integration tier's forked
-threaded children.
+LLVM's ASan hangs at process startup on the development Mac; CI runs the
+full trio). Sanitizer overrides via CFLAGS/LDFLAGS cover unit, integration,
+soak and bench. Integration compiles only against the public headers by
+design (the consumer contract check); CI runs it under ASan/UBSan, while
+TSan stays on the unit tier because its runtime refuses the integration
+tier's forked threaded children.
 
 Defines: none for release static/vendored/amalgamated builds (`MIZU_API`
-empty); `MIZU_SHARED` when building/using the shared library; also
-`MIZU_BUILDING` when compiling the library itself on Windows. The Makefile and
-build-win.bat set these. Unit, integration, soak, fuzz and amalgamated test
-builds use `MIZU_DEBUG` + `MIZU_TEST_HOOKS`; the Makefile and clang-cl driver
-compile separate test objects for them. Release libraries and benchmarks never
-use those defines. `MIZU_ASSERT` evaluates its condition only in debug builds;
-its file/line failure helper and the test hooks compile out of release objects.
+empty); `MIZU_SHARED` when building or using the shared library; also
+`MIZU_BUILDING` when compiling the library itself on Windows. The Makefile
+and `tools/build-win.bat` set these. Unit, integration, soak, fuzz and
+amalgamated test builds add `MIZU_DEBUG` + `MIZU_TEST_HOOKS`, compiled into
+separate test objects; release libraries and benchmarks never use those
+defines. `MIZU_ASSERT` evaluates its condition only in debug builds; its
+file/line failure helper and the test hooks compile out of release objects.
 
 ## Conventions
 
@@ -195,29 +197,34 @@ its file/line failure helper and the test hooks compile out of release objects.
 - `mizu_channel_abandon` / `mizu_pool_abandon` are the forked-child
   teardown for an inherited handle: each releases only the process-local
   half (the child's mappings, fds and heap) and writes no cross-process
-  word, so the creator's handle and the wire state are untouched. Calling
-  abandon in the owning process is a contract violation, as destroy on an
-  inherited handle was and remains.
+  word, so the creator's handle and the wire state are untouched. Abandon in
+  the owning process is a contract violation, and so is destroy on an
+  inherited handle.
 - Soname tracks `MIZU_VERSION_MAJOR`; release tags (`v*`) must match the
   `MIZU_VERSION_*` macros in `include/mizu.h` (enforced by release CI).
-- Comments keep only succinct, non-obvious rationale or contracts that code
-  cannot express; skip narrative filler and restatement of the code. For any
-  invariant code can enforce, make the code authoritative with a static
-  assertion, assertion, type, or test; do not restate the condition in a
-  comment. Keep license/attribution headers intact.
 - For every new wire-format, ordering, lifetime, or memory-safety invariant,
   add a test, assertion, or other executable check.
+- Comments: keep only succinct, non-obvious rationale or contracts that code
+  cannot express; drop restatement, duplicates, history and plan ids, and test
+  narration. For any invariant code can enforce, make the code authoritative
+  with a static assertion, assertion, type, or test; do not restate the
+  condition in a comment. Keep license/attribution headers intact.
+- `CHANGELOG.md` entries are user-facing: the observable symptom or behavior
+  and its trigger, never the internal mechanism (name the verb that hung,
+  not the lock that raced). Before committing, re-read every new entry
+  without the diff: if it explains how the fix works or requires
+  implementation knowledge, rewrite it around the affected public operation,
+  its trigger and the observable result. Public API/contract names are
+  allowed; implementation-only vocabulary is not. Entries carry no
+  performance numbers (write "Faster X on Y"; the evidence is the `ab` table
+  in the pull request).
+- Docs prose (README, the doxygen comments in the two installed headers):
+  plain wording in running prose, but keep the "term — gloss" em-dashes in
+  bullets, definition lists and tables. `DESIGN.md` is a normative spec:
+  change wording mechanics only.
 - README structure is shared with the bindings; contributor notes live in
   `CONTRIBUTING.md`, not the README.
 - Commit messages: a short single-line summary, no body — describe the
   change, don't enumerate every file or edit.
 - PR descriptions: brief, tidyverse-style plain English.
-- Changelog entries are simple and user-facing: the observable symptom or
-  behavior and its trigger, never the internal mechanism (name the verb
-  that hung, not the lock that raced).
-- Changelog entries carry no performance numbers: write "Faster X on Y"; the
-  evidence is the `ab` table in the pull request.
-- Docs prose (README, the doxygen comments in the two installed headers):
-  plain wording in running prose, but keep the "term — gloss" em-dashes in
-  bullets, definition lists and tables. `DESIGN.md` is a normative spec:
-  change wording mechanics only.
+- Only push when the user explicitly requests it.
