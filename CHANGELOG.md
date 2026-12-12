@@ -10,6 +10,9 @@ Versions carry an ABI contract: any wire-format change bumps
 
 ### Added
 
+- The binding-author API adds `MIZU_PYMIZU_BUNDLE_MAGIC` (`'Q'`) and
+  `MIZU_PYMIZU_PICKLE_MAGIC` (`0x80`) for pymizu's protocol-5 bundles
+  (form 0 only) and standard pickle payloads.
 - `mizu_stage_bytes` (binding-author tier): reserve a writable INLINE,
   ARENA or SHM_RAW destination for a nonempty byte stream.
 - `mizu_stage_spill_get_zc` (binding-author tier): get an SHM_VEC region and

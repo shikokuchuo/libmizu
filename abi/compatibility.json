@@ -1,4 +1,21 @@
 {
   "baseline_abi": 1,
-  "records": []
+  "records": [
+    {
+      "owner": "libmizu ABI maintainer",
+      "rationale": "Allocate 'Q' for pymizu's self-contained protocol-5 pickle bundle stream (form 0 only).",
+      "classification": "additive/backward-compatible",
+      "keys": [
+        "constant:MIZU_PYMIZU_BUNDLE_MAGIC"
+      ]
+    },
+    {
+      "owner": "libmizu ABI maintainer",
+      "rationale": "Name pickle's PROTO opcode in the shared codec registry.",
+      "classification": "additive/backward-compatible",
+      "keys": [
+        "constant:MIZU_PYMIZU_PICKLE_MAGIC"
+      ]
+    }
+  ]
 }

@@ -389,12 +389,15 @@ int main(void) {
 
   assert(MIZU_RSER_MAGIC_B == 'B' && MIZU_RSER_MAGIC_X == 'X' &&
          MIZU_RSER_MAGIC_A == 'A');
+  assert(MIZU_PYMIZU_BUNDLE_MAGIC == 'Q' &&
+         MIZU_PYMIZU_PICKLE_MAGIC == 0x80);
   assert(mizu_stream_is_r_private('B') && mizu_stream_is_r_private('X') &&
          mizu_stream_is_r_private('A'));
   assert(!mizu_stream_is_r_private(MIZU_CODEC_MAGIC) &&
          !mizu_stream_is_r_private(MIZU_PYMIZU_CODEC_MAGIC) &&
-         !mizu_stream_is_r_private(MIZU_INTEROP_MAGIC) &&
-         !mizu_stream_is_r_private(0x80));
+         !mizu_stream_is_r_private(MIZU_PYMIZU_BUNDLE_MAGIC) &&
+         !mizu_stream_is_r_private(MIZU_PYMIZU_PICKLE_MAGIC) &&
+         !mizu_stream_is_r_private(MIZU_INTEROP_MAGIC));
 
   {
     static const struct { char format; int width, is_signed; } indices[] = {

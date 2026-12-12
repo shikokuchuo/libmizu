@@ -112,11 +112,15 @@ MIZU_STATIC_ASSERT(MIZU_OPEN_CACHE_MAX == 16,
 
 /** The self-describing stream dispatch byte: payload byte 0 of an INLINE
    frame, where an R native stream carries 'B'/'X'/'A'. The core is
-   codec-agnostic; DESIGN.md's codec registry allocates the magic bytes
-   ('R' = mizu, 'P' = pymizu). 'R' here and MIZU_DROP_R share the letter:
-   both denote an R-binding payload, in disjoint contexts. */
+   codec-agnostic; DESIGN.md's codec registry owns every allocation.
+   'R' here and MIZU_DROP_R share the letter: both denote an R-binding
+   payload, in disjoint contexts. */
 #define MIZU_CODEC_MAGIC 0x52u   /**< 'R' */
 #define MIZU_PYMIZU_CODEC_MAGIC 0x50u   /**< 'P' */
+#define MIZU_PYMIZU_BUNDLE_MAGIC 0x51u  /**< 'Q': pymizu self-contained
+   protocol-5 pickle bundle (form 0 only) */
+#define MIZU_PYMIZU_PICKLE_MAGIC 0x80u  /**< pickle PROTO opcode;
+   the next byte is the protocol version (>= 2) */
 #define MIZU_INTEROP_MAGIC 0x49u   /**< 'I': the interchange stream (DESIGN.md's
    Interchange codec section) */
 #define MIZU_RSER_MAGIC_B 0x42u  /**< R native binary serialization: 'B' */
@@ -125,6 +129,8 @@ MIZU_STATIC_ASSERT(MIZU_OPEN_CACHE_MAX == 16,
 
 MIZU_STATIC_ASSERT(MIZU_CODEC_MAGIC == 0x52u &&
                    MIZU_PYMIZU_CODEC_MAGIC == 0x50u &&
+                   MIZU_PYMIZU_BUNDLE_MAGIC == 0x51u &&
+                   MIZU_PYMIZU_PICKLE_MAGIC == 0x80u &&
                    MIZU_INTEROP_MAGIC == 0x49u &&
                    MIZU_RSER_MAGIC_B == 0x42u && MIZU_RSER_MAGIC_X == 0x58u &&
                    MIZU_RSER_MAGIC_A == 0x41u,
