@@ -147,6 +147,7 @@ Fixed</h2>
 <li><span class="tt"><a class="el" href="mizu__ext_8h.html#a9ff09cfb0678b2391f06c0ef7e921b6f" title="The per-column classification, for a binding&#39;s own emitters over the same batches (pymizu&#39;s inline fr...">mizu_arrow_col_info</a></span> now clears its output when rejecting an invalid column.</li>
 <li><span class="tt">read_fn</span> now receives a stable header snapshot even if the peer changes the live slot while the payload is being read.</li>
 <li><span class="tt">mizu_pool_task_notify()</span> rejects an already-collected task before announcing any task in the batch.</li>
+<li>A task cancelled with <span class="tt"><a class="el" href="mizu_8h.html#ad0796b8bbbcfd4c09148041c518512e5" title="Advisory and discard-only, never preemptive: a still-queued (PENDING) task is skipped; an executing (...">mizu_pool_cancel()</a></span> or <span class="tt"><a class="el" href="mizu_8h.html#a70fbaf4b71af5f3b7f9c09b9d97722d6" title="The finalizer release for a task handle that was never collected: a still-pending task is cancelled (...">mizu_pool_task_release()</a></span> now releases its payload at the next submit. Repeated cancels no longer accumulate payload regions.</li>
 </ul>
 <h1 class="doxsection"><a class="anchor" id="autotoc_md38"></a>
 [0.2.0] - 2026-11-12</h1>
