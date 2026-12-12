@@ -107,7 +107,8 @@ This registry is that owner, because a header comment alone would drift.
 - `'B'` (0x42), `'X'` (0x58), `'A'` (0x41): R native serialize streams (binary / XDR / ASCII).
 - `'R'` (0x52, `MIZU_CODEC_MAGIC` in `mizu_ext.h`): the mizu compact codec.
 - `'P'` (0x50, `MIZU_PYMIZU_CODEC_MAGIC` in `mizu_ext.h`): the pymizu compact codec.
-- 0x80: a pickle stream, protocol >= 2 (the PROTO opcode; earlier protocols are text and never staged).
+- `'Q'` (0x51, `MIZU_PYMIZU_BUNDLE_MAGIC` in `mizu_ext.h`): a pymizu self-contained protocol-5 pickle bundle (form 0 only).
+- 0x80 (`MIZU_PYMIZU_PICKLE_MAGIC` in `mizu_ext.h`): a pickle stream, protocol >= 2 (the PROTO opcode; earlier protocols are text and never staged).
 - `'I'` (0x49, `MIZU_INTEROP_MAGIC` in `mizu_ext.h`): an interchange stream — the cross-language wire format of the Interchange codec section.
 
 A binding introducing a self-describing stream claims its byte here first.
@@ -273,7 +274,7 @@ An R mixed call maps unnamed arguments to the list and named ones to the dict, m
 There is no name registry: a qualified name resolves through the worker's own namespace machinery (an R package's namespace, a Python module).
 Source kind evaluates the source in a fresh namespace with the named arguments bound as names, and the result is the trailing expression's value if the source ends with one, else NULL/None: one rule for both languages.
 
-A task frame that is not a task stream and whose first byte is another binding's magic (`'P'` or pickle's 0x80 at an R worker, `'R'` or an R_Serialize `'B'`/`'X'`/`'A'` at a Python worker; the same registry test the channel read hooks run) publishes a neutral error stream ("task in a foreign private codec") instead of a private ERR the submitter could not read.
+A task frame that is not a task stream and whose first byte is another binding's magic (`'P'`/`'Q'` or pickle's 0x80 at an R worker, `'R'` or an R_Serialize `'B'`/`'X'`/`'A'` at a Python worker; the same registry test the channel read hooks run) publishes a neutral error stream ("task in a foreign private codec") instead of a private ERR the submitter could not read.
 
 **Task arguments by reference: the ref leaf.**
 A 0x13 ref leaf in a task stream's argument fields carries an argument by reference instead of by value: the identifier of an object already in shm.
