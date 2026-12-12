@@ -122,8 +122,9 @@ struct mizu_pool_s {
   mizu_keeper *sub_keepers;
   uint32_t sub_keepers_n;
   /* rel_pending: one bit per task-table slot, set by any thread that moves
-     a slot terminal -> FREE without touching the free list; rel_dirty
-     counts sets since the last drain. The producing thread drains both. */
+     a slot terminal -> FREE or live -> CANCEL without touching the free
+     list; rel_dirty counts sets since the last drain. The producing thread
+     drains both. */
   _Atomic uint64_t *rel_pending;
   uint32_t rel_words;
   _Atomic uint32_t rel_dirty;
@@ -1971,10 +1972,9 @@ static int pool_rel_alloc(mizu_pool *p, uint32_t n) {
 }
 
 /* Flag a task-table slot (its global result-slot index) for release on
-   the producing thread. Any thread may set; the setter stores the bit
-   before its FREE CAS. A bit that outlives its slot (a lost CAS race, a
-   stale handle) is harmless: the drain releases FREE slots only, and the
-   release is idempotent. */
+   the producing thread. Any thread may set. A bit that outlives its slot
+   (a lost CAS race, a stale handle, a recommit) is harmless: the drain
+   gates on the slot's state, and the release is idempotent. */
 static void pool_rel_defer(mizu_pool *p, uint32_t idx) {
   if (p->sub_slot < 0 || p->rel_pending == NULL) return;
   mizu_sub_slot *me = &p->sub[p->sub_slot];
@@ -1987,13 +1987,13 @@ static void pool_rel_defer(mizu_pool *p, uint32_t idx) {
   atomic_fetch_add_explicit(&p->rel_dirty, 1, memory_order_release);
 }
 
-/* The producing thread's drain: release every flagged slot that reads
-   FREE. FREE alone decides — it means freed and not recommitted (a
-   recommit is PENDING again), so the entry is the previous incarnation's
-   or already released; a recommitted slot keeps its new keeper and the
-   stale bit drops. The dirty exchange precedes the word scan: a set
-   landing after a word was taken leaves dirty nonzero for the next
-   drain. */
+/* The producing thread's drain: release every flagged slot no worker can
+   still read — FREE, or CANCEL with no claimant (no claim can follow, so
+   its entry drops unread). A claimed CANCEL re-arms until its worker frees
+   the slot; any other state drops the bit. The state alone decides: only
+   this thread commits table entries. The dirty exchange precedes the word
+   scan: a set landing after a word was taken leaves dirty nonzero for the
+   next drain. */
 static void pool_rel_drain(mizu_pool *p) {
   if (p->rel_pending == NULL || p->sub_slot < 0 ||
       atomic_load_explicit(&p->rel_dirty, memory_order_acquire) == 0)
@@ -2017,10 +2017,14 @@ static void pool_rel_drain(mizu_pool *p) {
       if (local >= count) continue;
       mizu_rs_hdr *rs = pool_rs(p, base + local);
       uint64_t cur = rs_load(rs);
-      if (mizu_rs_st(cur) != MIZU_RS_FREE)
+      int32_t st = mizu_rs_st(cur), wk = mizu_rs_wk(cur);
+      if (st == MIZU_RS_CANCEL && wk >= 0) {
+        pool_rel_defer(p, base + local);
+        continue;
+      }
+      if (st != MIZU_RS_FREE && st != MIZU_RS_CANCEL)
         continue;
       if (keepers[local].kind == MIZU_KEEP_ZC) {
-        int32_t wk = mizu_rs_wk(cur);
         keepers[local].key = wk >= 0 ? MIZU_LED_KEY(MIZU_LED_WK, wk) : MIZU_LED_CHANNEL;
         keepers[local].pid = atomic_load_explicit(&rs->claimant_pid,
                                                   memory_order_relaxed);
@@ -2142,6 +2146,7 @@ static mizu_status pool_submit_nested(mizu_pool *p, void *task_obj,
   if (pool_sub_keepers_claim(p) != 0) return MIZU_ERR;
   mizu_keeper *keepers = p->sub_keepers;
   mizu_stage_rollback(&p->h);
+  pool_deferred_drain(p);
   uint32_t local;
   if (pool_alloc_rs(p, keepers, &local) != 0) return MIZU_ERR;
   uint32_t rs_index = p->sub[p->sub_slot].rs_start + local;
@@ -4058,8 +4063,9 @@ static void *pool_read_outcome(mizu_pool *p, mizu_rs_hdr *rs, int32_t st,
    re-waits. Past the CAS its lent task-arg regions force-reclaim and the
    claimant record rides the read. LOST frees the slot the same way minus
    the force and the record. CANCEL reads without consuming — the task
-   keeper releases at slot reuse, not here (the worker may not have
-   materialized yet). Returns the read_fn product, NULL with the handle's
+   keeper releases at the producing drain or slot reuse, not here (a
+   claimant may not have materialized yet). Returns the read_fn product,
+   NULL with the handle's
    error slot filled (an OK/ERR read failure consumes nothing — retryable
    — unless the read set MIZU_READ_CONSUME: the FREE transition and
    keeper drop then run exactly as on success and the verb still returns
@@ -4110,8 +4116,8 @@ static void *pool_rs_claim(mizu_pool *p, mizu_rs_hdr *rs, uint32_t idx,
   case MIZU_RS_DIED: {
     uint32_t rflags = 0;
     /* a split waiter flags the slot ahead of the CAS as task_release
-       does: the drain is FREE-gated, so a bit on a taken-back slot
-       releases nothing */
+       does: the drain never releases a live slot, so a bit on a
+       taken-back one releases nothing */
     if (pool_split_waiter(p)) pool_rel_defer(p, idx);
     if (!rs_cas(rs, &cur, mizu_rs_with(cur, MIZU_RS_FREE))) {
       if (pool_word_match(cur, seq) && mizu_rs_live(mizu_rs_st(cur))) {
@@ -4821,6 +4827,7 @@ int mizu_pool_cancel(mizu_pool *p, const mizu_task *t) {
   while (pool_word_match(cur, mizu_task_seq(t)) &&
          mizu_rs_live(mizu_rs_st(cur))) {
     if (rs_cas(rs, &cur, mizu_rs_with(cur, MIZU_RS_CANCEL))) {
+      pool_rel_defer(p, mizu_task_rs_index(t));   /* any thread cancels */
       pool_unpark_result_waiter(p, rs);
       return 1;
     }
@@ -4842,6 +4849,7 @@ int mizu_pool_task_release(mizu_pool *p, const mizu_task *t) {
     int32_t st = mizu_rs_st(cur);
     if (mizu_rs_live(st)) {
       if (rs_cas(rs, &cur, mizu_rs_with(cur, MIZU_RS_CANCEL))) {
+        pool_rel_defer(p, mizu_task_rs_index(t));
         pool_unpark_result_waiter(p, rs);
         return 1;
       }
