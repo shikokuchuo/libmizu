@@ -36,7 +36,8 @@ enum exec_mode {
   EXEC_ERR_EMPTY,
   EXEC_NESTED_HELP_ABANDON,
   EXEC_PUBLISH_RETURN,
-  EXEC_ERR_PUBLISH_RETURN
+  EXEC_ERR_PUBLISH_RETURN,
+  EXEC_CANCEL_SELF_SUBMIT
 };
 static enum exec_mode exec_mode = EXEC_ECHO;
 static int err_read = 0;   /* read_fn returns the ERR envelope's bytes */
@@ -50,6 +51,8 @@ static _Atomic int exec_calls = 0;   /* threaded storms count from two threads *
 static jmp_buf abandon_jmp;
 static mizu_pool *ctrl, *wk, *wk2, *sub;
 static mizu_task cur_task;                 /* EXEC_CANCEL_SELF's target */
+static mizu_task mid_task;                 /* EXEC_CANCEL_SELF_SUBMIT's submit */
+static int keep_drops, mid_drops;          /* the pin binding's drop count */
 
 /* Resolve a task frame's bytes: INLINE/NIL directly, SHM_RAW through the
    read-side region service (the worker handle's open cache) on the exec
@@ -141,6 +144,16 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
     size_t n = 0;
     task_bytes(ctx, hdr, payload, limit, &bytes, &n);
     mizu_bytes b = { (void *) bytes, n };
+    assert(mizu_result_publish(sink, &b) == 0);
+    return 0;
+  }
+  case EXEC_CANCEL_SELF_SUBMIT: {
+    /* a producer drain while this worker still holds the cancelled claim */
+    assert(mizu_pool_cancel(ctrl, &cur_task) == 1);
+    mizu_bytes f = { (void *) "f", 1 };
+    assert(mizu_pool_submit(ctrl, &f, &mid_task, 1000) == MIZU_OK);
+    mid_drops = keep_drops;
+    mizu_bytes b = { (void *) "e", 1 };
     assert(mizu_result_publish(sink, &b) == 0);
     return 0;
   }
@@ -1509,6 +1522,7 @@ static void test_map_support(void) {
 static mizu_shm *zc_last;      /* the region the last zc stage retained */
 enum zc_mode { ZC_ECHO, ZC_STRAND, ZC_LOST, ZC_CANCEL_LOST };
 static enum zc_mode zc_mode = ZC_ECHO;
+static int zc_expect = -1;     /* the fill byte a zc task arg must carry */
 
 static int zc_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
                     uint32_t inline_max, mizu_handle *h, void *ctx) {
@@ -1575,6 +1589,10 @@ static int zc_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
   if (hdr->kind == MIZU_KIND_SHM_RAW) {    /* a big zc task arg: ack it */
     mizu_shm *shm = mizu_read_region(ctx, payload, hdr->len);
     assert(shm != NULL);
+    if (zc_expect >= 0) {
+      const unsigned char *d = (const unsigned char *) shm->addr + 64;
+      assert(d[0] == zc_expect && d[hdr->aux - 1] == zc_expect);
+    }
     mizu_bytes b = { (void *) "ack", 3 };
     assert(mizu_result_publish(sink, &b) == 1);
     return 0;
@@ -4773,6 +4791,248 @@ static void test_split_waiter_zc(void) {
   puts("ok split_waiter_zc");
 }
 
+// The pin binding: bytes plus a drop-counted pin on each task stage ------------------
+
+static int keep_pin;
+static int keep_on;   /* off while the pinning handle stages a result */
+
+static void keep_drop(void *ctx, void *pin) {
+  (void) ctx;
+  assert(pin == &keep_pin);
+  keep_drops++;
+}
+
+static int keep_stage(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
+                      uint32_t inline_max, mizu_handle *h, void *ctx) {
+  int rc = bytesb.stage(obj, hdr, payload, inline_max, h, ctx);
+  if (rc == 0 && keep_on) mizu_stage_pin(h, &keep_pin);
+  return rc;
+}
+
+/* wk_pins: the worker pins its nested tasks, not the controller its own. */
+static void keep_pool_pair(uint32_t flags, int wk_pins,
+                           mizu_pool_opts overrides) {
+  mizu_pool_opts opts = pool_opts(overrides);
+  mizu_binding b, wb;
+  make_binding(&b, 0);
+  make_binding(&wb, 1);
+  mizu_binding *pinned = wk_pins ? &wb : &b;
+  pinned->stage = keep_stage;
+  pinned->drop = keep_drop;
+  b.flags = flags;
+  assert(mizu_pool_create(&ctrl, &opts, &b) == MIZU_OK);
+  assert(mizu_pool_token(ctrl, token, sizeof(token)) == MIZU_OK);
+  assert(mizu_pool_worker_join(&wk, token, 0, &wb) == MIZU_OK);
+  wk2 = NULL;
+  sub = NULL;
+  keep_drops = 0;
+  keep_on = !wk_pins;
+}
+
+#if !defined(_WIN32)
+static void *cancel_main(void *arg) {
+  *(int *) arg = mizu_pool_cancel(ctrl, &cur_task);
+  return NULL;
+}
+#endif
+
+/* A cancel that beat the claim releases at the next submit, the entry
+   still queued; task_release's cancelling arm likewise. */
+static void cancel_keeper_unclaimed(uint32_t flags, int threaded) {
+  keep_pool_pair(flags, 0, (mizu_pool_opts) {0});
+  cur_task = submit_bytes(ctrl, "a", 1);
+  int won = 0;
+  if (threaded) {
+#if !defined(_WIN32)
+    pthread_t th;
+    assert(pthread_create(&th, NULL, cancel_main, &won) == 0);
+    assert(pthread_join(th, NULL) == 0);
+#endif
+  } else {
+    won = mizu_pool_cancel(ctrl, &cur_task);
+  }
+  assert(won == 1);
+  assert(keep_drops == 0);
+  mizu_task t2 = submit_bytes(ctrl, "b", 1);
+  assert(mizu_pool_task_state(ctrl, &cur_task) == MIZU_RS_CANCEL);
+  assert(keep_drops == 1);
+  exec_calls = 0;
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* consumes the cancel */
+  assert(exec_calls == 0);
+  assert(mizu_pool_task_state(ctrl, &cur_task) == MIZU_RS_FREE);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  collect_bytes(ctrl, &t2, "b", 1);
+
+  /* t2's keeper is out by this submit under either waiter form */
+  mizu_task t3 = submit_bytes(ctrl, "c", 1);
+  assert(keep_drops == 2);
+  assert(mizu_pool_task_release(ctrl, &t3) == 1);
+  assert(keep_drops == 2);
+  mizu_task t4 = submit_bytes(ctrl, "d", 1);
+  assert(mizu_pool_task_state(ctrl, &t3) == MIZU_RS_CANCEL);
+  assert(keep_drops == 3);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  collect_bytes(ctrl, &t4, "d", 1);
+  pool_end();
+}
+
+/* A cancel that landed on the claim releases only after the worker frees
+   the slot. */
+static void cancel_keeper_claimed(uint32_t flags) {
+  keep_pool_pair(flags, 0, (mizu_pool_opts) {0});
+  exec_mode = EXEC_CANCEL_SELF_SUBMIT;
+  mid_drops = -1;
+  cur_task = submit_bytes(ctrl, "e", 1);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  exec_mode = EXEC_ECHO;
+  assert(mid_drops == 0);
+  assert(mizu_pool_task_state(ctrl, &cur_task) == MIZU_RS_FREE);
+  assert(keep_drops == 0);
+  mizu_task t3 = submit_bytes(ctrl, "g", 1);
+  assert(keep_drops == 1);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  collect_bytes(ctrl, &mid_task, "f", 1);
+  collect_bytes(ctrl, &t3, "g", 1);
+  pool_end();
+}
+
+/* The drain gates on the slot's state alone: each flagged slot is staged
+   as its next incarnation, one state each, through ctrl_words' mapping. */
+static void cancel_keeper_stale(void) {
+  keep_pool_pair(0, 0, (mizu_pool_opts) { .result_slots = 128 });
+  _Atomic uint64_t *parked;
+  mizu_wk_slot *w0;
+  unsigned char *results;
+  uint32_t slot_bytes;
+  mizu_shm *shm = ctrl_words(&parked, &w0, &results, &slot_bytes);
+  static const struct { int32_t wk, st; int released; } next[] = {
+    { -1, MIZU_RS_PENDING, 0 }, { 0, MIZU_RS_RUNNING, 0 },
+    { 0, MIZU_RS_OK, 0 },       { 0, MIZU_RS_ERR, 0 },
+    { 0, MIZU_RS_DIED, 0 },     { 0, MIZU_RS_LOST, 0 },
+    { 0, MIZU_RS_CANCEL, 0 },   { -1, MIZU_RS_CANCEL, 1 },
+    { -1, MIZU_RS_FREE, 1 }
+  };
+  enum { N = sizeof(next) / sizeof(next[0]), CLAIMED = 6 };
+  mizu_task t[N];
+  mizu_rs_hdr *rs[N];
+  uint64_t seq[N];
+  int released = 0;
+  for (int i = 0; i < N; i++) t[i] = submit_bytes(ctrl, "s", 1);
+  for (int i = 0; i < N; i++) {   /* no submit, so no drain, between */
+    assert(mizu_pool_cancel(ctrl, &t[i]) == 1);
+    rs[i] = (mizu_rs_hdr *)
+      (results + (size_t) mizu_task_rs_index(&t[i]) * slot_bytes);
+    seq[i] = mizu_rs_seq(atomic_load(&rs[i]->state)) + 1;
+    atomic_store(&rs[i]->state, mizu_rs_pack(seq[i], next[i].wk, next[i].st));
+    released += next[i].released;
+  }
+  assert(next[CLAIMED].st == MIZU_RS_CANCEL && next[CLAIMED].wk >= 0);
+  assert(keep_drops == 0);
+  mizu_task d1 = submit_bytes(ctrl, "x", 1);
+  assert(keep_drops == released);
+  atomic_store(&rs[CLAIMED]->state, mizu_rs_pack(seq[CLAIMED], 0, MIZU_RS_FREE));
+  mizu_task d2 = submit_bytes(ctrl, "y", 1);
+  assert(keep_drops == released + 1);        /* the re-armed bit */
+  mizu_task d3 = submit_bytes(ctrl, "z", 1);
+  assert(keep_drops == released + 1);
+
+  for (int i = 0; i < N; i++)
+    atomic_store(&rs[i]->state, mizu_rs_pack(seq[i], -1, MIZU_RS_FREE));
+  exec_calls = 0;
+  for (int i = 0; i < N + 3; i++)            /* N zombie entries, then 3 */
+    assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  assert(exec_calls == 3);
+  collect_bytes(ctrl, &d1, "x", 1);
+  collect_bytes(ctrl, &d2, "y", 1);
+  collect_bytes(ctrl, &d3, "z", 1);
+  mizu_shm_close(shm, 0);
+  pool_end();
+}
+
+/* A nested submit drains too. */
+static void cancel_keeper_nested(void) {
+  keep_pool_pair(0, 1, (mizu_pool_opts) {0});
+  mizu_bytes b = { (void *) "n", 1 };
+  mizu_task n1, n2;
+  keep_on = 1;
+  assert(mizu_pool_submit(wk, &b, &n1, 0) == MIZU_OK);
+  assert(mizu_pool_cancel(wk, &n1) == 1);
+  assert(keep_drops == 0);
+  assert(mizu_pool_submit(wk, &b, &n2, 0) == MIZU_OK);
+  keep_on = 0;
+  assert(mizu_pool_task_state(wk, &n1) == MIZU_RS_CANCEL);
+  assert(keep_drops == 1);
+  exec_calls = 0;
+  collect_bytes(wk, &n2, "n", 1);                    /* help runs n2 */
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* n1's entry: skipped */
+  assert(exec_calls == 1);
+  assert(mizu_pool_task_state(wk, &n1) == MIZU_RS_FREE);
+  pool_end();
+}
+
+/* A zc region recycled under the cancelled entry that still names it: the
+   entry is skipped unread, and the new task reads its own contents. */
+static void cancel_keeper_zc(uint32_t flags) {
+  mizu_pool_opts opts = pool_opts((mizu_pool_opts) {0});
+  mizu_binding b, wb;
+  make_zc_binding(&b, 0);
+  b.flags = flags;
+  make_zc_binding(&wb, 1);
+  assert(mizu_pool_create(&ctrl, &opts, &b) == MIZU_OK);
+  assert(mizu_pool_token(ctrl, token, sizeof(token)) == MIZU_OK);
+  assert(mizu_pool_worker_join(&wk, token, 0, &wb) == MIZU_OK);
+  wk2 = NULL;
+  sub = NULL;
+
+  static unsigned char old[1000], fresh[1000];
+  memset(old, 0xA5, sizeof old);
+  memset(fresh, 0x5A, sizeof fresh);
+  mizu_bytes arg = { old, sizeof old };
+  mizu_task t1, t2;
+  assert(mizu_pool_submit(ctrl, &arg, &t1, 1000) == MIZU_OK);
+  mizu_shm *region = zc_last;
+  assert(mizu_pool_cancel(ctrl, &t1) == 1);
+  uint32_t fl, led;
+  spill_info(ctrl, &fl, &led);
+  assert(fl == 0 && led == 0);
+  arg.data = fresh;
+  assert(mizu_pool_submit(ctrl, &arg, &t2, 1000) == MIZU_OK);
+  assert(zc_last == region);
+  assert(mizu_zc_refcount(region) == 1);
+
+  zc_expect = 0x5A;
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);   /* t1's entry: skipped */
+  assert(mizu_pool_task_state(ctrl, &t1) == MIZU_RS_FREE);
+  assert(mizu_pool_task_state(ctrl, &t2) == MIZU_RS_PENDING);
+  assert(mizu_zc_refcount(region) == 1);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  zc_expect = -1;
+  void *obj = NULL;
+  assert(mizu_pool_collect(ctrl, &t2, &obj, 1000) == MIZU_OK);
+  assert(((mizu_bytes *) obj)->len == 3 &&
+         memcmp(((mizu_bytes *) obj)->data, "ack", 3) == 0);
+  free(((mizu_bytes *) obj)->data);
+  free(obj);
+  pool_end();
+}
+
+static void test_cancel_keeper(void) {
+  static const uint32_t forms[] = { 0, MIZU_BINDING_SPLIT_WAITER };
+  for (int i = 0; i < 2; i++) {
+    cancel_keeper_unclaimed(forms[i], 0);
+#if !defined(_WIN32)
+    cancel_keeper_unclaimed(forms[i], 1);
+#endif
+    cancel_keeper_claimed(forms[i]);
+    cancel_keeper_zc(forms[i]);
+  }
+  cancel_keeper_stale();
+  cancel_keeper_nested();
+  puts("ok cancel_keeper");
+}
+
 /* collect_all's wait probes a claimant that died mid-task and forces the
    drain: the stranded task fails DIED, and a second stranded slot keeps
    its sequence for the explicit task_release, which frees it and defers
@@ -5212,6 +5472,7 @@ int main(void) {
   test_false_died_guard();
   test_split_waiter();
   test_split_waiter_zc();
+  test_cancel_keeper();
   test_dead_claimant_release();
   test_closed_getters();
 #if !defined(_WIN32)

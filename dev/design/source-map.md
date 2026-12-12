@@ -29,8 +29,10 @@ platform (a foreign platform's file is empty).
   `force_pending` per worker slot, set by any thread with one fetch-or and
   drained by the producing thread at submit entry and the worker reap points —
   carry the collect family's releases under `MIZU_BINDING_SPLIT_WAITER`, every
-  `mizu_pool_task_release`, and the controller's off-thread death-callback
-  forces; the callback graph is type-confined to `pool_reap_view` (mapped
+  `mizu_pool_task_release`, every cancelled task's keeper (released once the
+  slot is FREE or CANCEL with no claimant), and the controller's off-thread
+  death-callback forces; the callback graph is type-confined to
+  `pool_reap_view` (mapped
   geometry, parkers, liveness/reap state, notify and deferred verdicts only);
   the reap clears a dead worker's park announce; the result slot's state,
   claimant and incarnation are one tagged 64-bit word (`mizu_rs_hdr.state`)

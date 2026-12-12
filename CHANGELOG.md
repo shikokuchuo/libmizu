@@ -105,6 +105,9 @@ Versions carry an ABI contract: any wire-format change bumps
   the live slot while the payload is being read.
 - `mizu_pool_task_notify()` rejects an already-collected task before
   announcing any task in the batch.
+- A task cancelled with `mizu_pool_cancel()` or `mizu_pool_task_release()` now
+  releases its payload at the next submit. Repeated cancels no longer
+  accumulate payload regions.
 
 ## [0.2.0] - 2026-11-12
 

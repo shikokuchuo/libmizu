@@ -720,6 +720,9 @@ Each handle owns a retain table of `{ region, pin, key, kind }` entries.
 The transport commits an entry at publish.
 It releases the entry at a consumer-done point: collect, slot reuse, the worker keeper sweep, or the channel head-advance reap.
 A collect on a second thread (the split-waiter seam of the threading contract) flags the slot instead, and the producing thread releases it at its next submit or reap point.
+A cancel flags the slot too, since the worker's consume of a cancelled slot is no signal to the submitter: the producing thread releases the entry at its first drain that finds the slot FREE, or CANCEL with no claimant.
+A cancel that landed on a claim stays flagged until its claimant frees the slot.
+A cancel the handle cannot flag (another handle's, a reaper's, the stop broadcast) leaves the entry to slot reuse or teardown.
 The region half is core-owned.
 The pin is an opaque binding token, and the core calls the binding's `drop` hook with it at release.
 One uncommitted checkout (region plus pin) rides `fl->staging*`.
@@ -774,6 +777,9 @@ The collector runs the same race from its side: its DIED-to-FREE CAS precedes th
 The publish CAS expects RUNNING, this worker, this incarnation, so a result lands only in the slot it was claimed from; a cancel that landed on the claim is consumed at the publish tail, and a payload byte is never staged into a slot the claim no longer owns.
 A worker's park announce dies with the worker: the reap clears its bit in the parked mask, resets its park state, and replays one wake unconditionally, since a corpse found PARKED absorbed every directed wake until then (a pusher CASes it WAKING and reports the wake delivered).
 An entry a dead claimant left queued is a zombie: bound to a terminated incarnation, it drops at execute without running, consuming, or stamping the claimant bits.
+A ring claim, a deque pop and a steal copy the entry bytes and open no payload; the first payload read follows the claim CAS.
+A CANCEL with no claimant therefore proves that no worker reads the payload: the cancel beat the claim, only the consume to FREE leaves that word, and the entry drops at execute.
+The submitter may release the task's keeper in that state, and a region recycled into a later task is safe under the queued entry that still carries its name.
 On the controller, where the kept-fd probe and the death-callback thread share one open file description, a per-slot reap-owner word admits exactly one reaper, because the flock re-acquire on one OFD is not a mutual exclusion.
 Worker and submitter reaps run only through a scoped grant that owns the acquired liveness lock and any reap-owner word; release keeps the kept-fd unlock versus by-path close distinction, and a successful dead-submitter claim explicitly transfers the grant's lock to the new claimant instead of releasing it.
 The callback and its reap graph receive only a `pool_reap_view`: mapped region geometry, parkers, liveness/reap words, notify state and deferred-verdict masks. Claim scratch, keeper tables, binding state and scan rotation are outside that type, so off-thread code cannot touch them.
@@ -790,8 +796,11 @@ The single-writer words the confinement protects: the producer-side ring tails a
 The split-waiter seam is what makes the two-thread form sound without a lock.
 The spill free list and the lent-region ledger have one owner, the producing thread, and the collect family never touches them: under the flag a collect's task-keeper release and a DIED verdict's ledger force are handed over through two per-handle masks — one bit per task-table slot for releases, one bit per worker slot for forces — set with a single fetch-or, and the producing thread drains both at submit entry (an exchange per word, then the ordinary release or force).
 No thread waits on another anywhere in the hand-off; the cost when nothing is pending is one load per submit.
-The drain releases a flagged slot only while it reads FREE: FREE means freed and not recommitted (a recommit is PENDING again), so the entry is the previous incarnation's or already released, and a stale bit — a lost CAS race, a stale handle — can never release a recommitted slot's keeper.
-The same masks serve every off-thread verdict regardless of the flag: `mizu_pool_task_release` (any thread, a GC finalizer's verb) flags the slot instead of releasing, and the controller's death-callback reap flags the dead worker's force for the handle thread, which no path reached before.
+The drain releases a flagged slot only in a state no worker can read from: FREE, which means freed and not recommitted (a recommit is PENDING again), or CANCEL with no claimant (crash atomicity).
+A CANCEL that carries its claimant is flagged again until that worker frees the slot, so each drain rescans the mask while one is outstanding.
+The state alone gates the release, with no incarnation check: the table entry is the slot's latest commit, and only the producing thread commits, so a stale bit — a lost CAS race, a stale handle, a recommit under a cancel — can never release the keeper of a live, claimed or uncollected slot.
+The same masks serve every off-thread verdict regardless of the flag: `mizu_pool_task_release` (any thread, a GC finalizer's verb) flags the slot instead of releasing, `mizu_pool_cancel` (any thread) flags the slot it cancelled, and the controller's death-callback reap flags the dead worker's force for the handle thread, which no path reached before.
+A nested submit drains as a submit does.
 When the halves share a thread (the flag clear, every worker handle), the collect family drains the masks itself and releases at the collect as before.
 The handle's error record is per thread under the flag as everywhere (the shadow in "Statuses, not exceptions"), so the two threads' failures never read each other's text.
 They carry no CAS by design (a mutex on the hot path would void the lock-free proposition), so concurrent verbs within one role race them, and most outcomes are silent: torn ring entries, double keeper surrenders aliasing the free list, duplicated or dropped channel messages.

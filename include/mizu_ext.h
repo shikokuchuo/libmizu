@@ -317,13 +317,13 @@ MIZU_API int64_t mizu_handle_keep_out(const mizu_handle *);
      NULL for bindings without per-handle caches.
    drop: pin-release hook, invoked when a retained staging entry is
      released: at the consumer-done points (collect, slot reuse, the
-     worker keeper sweep), on a cancelled publish, on a staging
-     rollback, and at handle teardown. `pin` is the opaque token the
-     stager registered with mizu_stage_pin. Fires only on the thread
-     running the producing verbs (submit, the worker loop): under
-     MIZU_BINDING_SPLIT_WAITER a collect's release is handed to that
-     thread and fires at its next submit or reap point, never on the
-     collecting thread. NULL when the binding never pins.
+     submit after a cancel, the worker keeper sweep), on a cancelled
+     publish, on a staging rollback, and at handle teardown. `pin` is
+     the opaque token the stager registered with mizu_stage_pin. Fires
+     only on the thread running the producing verbs (submit, the worker
+     loop): under MIZU_BINDING_SPLIT_WAITER a collect's release is
+     handed to that thread and fires at its next submit or reap point,
+     never on the collecting thread. NULL when the binding never pins.
    ctx: opaque to the core.
    flags: MIZU_BINDING_* bits; an unknown bit fails create/attach/join.
      MIZU_BINDING_SPLIT_WAITER declares that this handle's collect family

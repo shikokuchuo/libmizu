@@ -1192,7 +1192,9 @@ MIZU_API mizu_status mizu_pool_set_trace(mizu_pool *, mizu_trace_fn, void *ctx);
    skip moves the slot CANCEL to FREE without resequencing, so a later collect
    of the cancelled handle may report the task already collected. A drain after
    cancel must tolerate that: mizu_pool_task_state distinguishes a drained
-   sibling from a terminal outcome ahead of the collect. */
+   sibling from a terminal outcome ahead of the collect. The task's retained
+   payload is released by the submitting handle's next submit once no worker
+   holds the task, never inside this call. */
 MIZU_API int mizu_pool_cancel(mizu_pool *, const mizu_task *);
 /** The finalizer release for a task handle that was never collected: a
    still-pending task is cancelled (as mizu_pool_cancel); a completed
