@@ -170,6 +170,12 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 <tr class="memitem:a3cc5f137d434a4a7e292b69c9177f040" id="r_a3cc5f137d434a4a7e292b69c9177f040"><td class="memItemLeft" align="right" valign="top"><a id="a3cc5f137d434a4a7e292b69c9177f040" name="a3cc5f137d434a4a7e292b69c9177f040"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_PYMIZU_CODEC_MAGIC</b>&#160;&#160;&#160;0x50u</td></tr>
 <tr class="memdesc:a3cc5f137d434a4a7e292b69c9177f040"><td class="mdescLeft">&#160;</td><td class="mdescRight">'P' <br /></td></tr>
+<tr class="memitem:aa138e149b34e912395447c96498f1d2e" id="r_aa138e149b34e912395447c96498f1d2e"><td class="memItemLeft" align="right" valign="top"><a id="aa138e149b34e912395447c96498f1d2e" name="aa138e149b34e912395447c96498f1d2e"></a>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_PYMIZU_BUNDLE_MAGIC</b>&#160;&#160;&#160;0x51u</td></tr>
+<tr class="memdesc:aa138e149b34e912395447c96498f1d2e"><td class="mdescLeft">&#160;</td><td class="mdescRight">'Q': pymizu self-contained protocol-5 pickle bundle (form 0 only) <br /></td></tr>
+<tr class="memitem:a072391566d265db2e8c8853b28292eb0" id="r_a072391566d265db2e8c8853b28292eb0"><td class="memItemLeft" align="right" valign="top"><a id="a072391566d265db2e8c8853b28292eb0" name="a072391566d265db2e8c8853b28292eb0"></a>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_PYMIZU_PICKLE_MAGIC</b>&#160;&#160;&#160;0x80u</td></tr>
+<tr class="memdesc:a072391566d265db2e8c8853b28292eb0"><td class="mdescLeft">&#160;</td><td class="mdescRight">pickle PROTO opcode; the next byte is the protocol version (&gt;= 2) <br /></td></tr>
 <tr class="memitem:a5115dcffbe9b55f9b0dc500f65e6a8ec" id="r_a5115dcffbe9b55f9b0dc500f65e6a8ec"><td class="memItemLeft" align="right" valign="top"><a id="a5115dcffbe9b55f9b0dc500f65e6a8ec" name="a5115dcffbe9b55f9b0dc500f65e6a8ec"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_INTEROP_MAGIC</b>&#160;&#160;&#160;0x49u</td></tr>
 <tr class="memdesc:a5115dcffbe9b55f9b0dc500f65e6a8ec"><td class="mdescLeft">&#160;</td><td class="mdescRight">'I': the interchange stream (DESIGN.md's Interchange codec section) <br /></td></tr>
@@ -1078,7 +1084,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><div class="memdoc">
 
 <p>The self-describing stream dispatch byte: payload byte 0 of an INLINE frame, where an R native stream carries 'B'/'X'/'A'. </p>
-<p>The core is codec-agnostic; DESIGN.md's codec registry allocates the magic bytes ('R' = mizu, 'P' = pymizu). 'R' here and MIZU_DROP_R share the letter: both denote an R-binding payload, in disjoint contexts. 'R' </p>
+<p>The core is codec-agnostic; DESIGN.md's codec registry owns every allocation. 'R' here and MIZU_DROP_R share the letter: both denote an R-binding payload, in disjoint contexts. 'R' </p>
 
 </div>
 </div>
@@ -1252,7 +1258,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><div class="memdoc">
 <b>Value:</b><div class="fragment"><div class="line">  ((uint32_t) ((uint32_t) (gen) &lt;&lt; <a class="code hl_define" href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a> | \</div>
 <div class="line">               (uint32_t) (state)))</div>
-<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:941</div></div>
+<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:947</div></div>
 </div><!-- fragment -->
 </div>
 </div>
@@ -1540,7 +1546,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
       </table>
 </div><div class="memdoc">
 <b>Value:</b><div class="fragment"><div class="line"><a class="code hl_define" href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a>(X)</div>
-<div class="ttc" id="amizu__ext_8h_html_a94a0a13283ae2dc7198b9486ed5e0b0a"><div class="ttname"><a href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a></div><div class="ttdeci">#define MIZU_IX_ATTR_LIST(X)</div><div class="ttdoc">The attribute vocabulary (DESIGN.md&#39;s byte-shape helper registry): the shape whitelist&#39;s wire strings...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:2108</div></div>
+<div class="ttc" id="amizu__ext_8h_html_a94a0a13283ae2dc7198b9486ed5e0b0a"><div class="ttname"><a href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a></div><div class="ttdeci">#define MIZU_IX_ATTR_LIST(X)</div><div class="ttdoc">The attribute vocabulary (DESIGN.md&#39;s byte-shape helper registry): the shape whitelist&#39;s wire strings...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:2114</div></div>
 </div><!-- fragment -->
 </div>
 </div>

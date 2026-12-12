@@ -27,6 +27,8 @@ var mizu__ext_8h =
     [ "MIZU_POOL_SLOT_MIN", "mizu__ext_8h.html#a8a9378445c65242815206965b1193ab7", null ],
     [ "MIZU_CODEC_MAGIC", "mizu__ext_8h.html#aa35eda60e5d8ba03789b8fd3c715acc1", null ],
     [ "MIZU_PYMIZU_CODEC_MAGIC", "mizu__ext_8h.html#a3cc5f137d434a4a7e292b69c9177f040", null ],
+    [ "MIZU_PYMIZU_BUNDLE_MAGIC", "mizu__ext_8h.html#aa138e149b34e912395447c96498f1d2e", null ],
+    [ "MIZU_PYMIZU_PICKLE_MAGIC", "mizu__ext_8h.html#a072391566d265db2e8c8853b28292eb0", null ],
     [ "MIZU_INTEROP_MAGIC", "mizu__ext_8h.html#a5115dcffbe9b55f9b0dc500f65e6a8ec", null ],
     [ "MIZU_RSER_MAGIC_B", "mizu__ext_8h.html#a9f5cc307573ca43fb4e265bc9f4edabe", null ],
     [ "MIZU_RSER_MAGIC_X", "mizu__ext_8h.html#a34192d14c1fbdc61297a5e9319b09df3", null ],

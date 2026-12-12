@@ -101,8 +101,8 @@ var NAVTREE =
 var NAVTREEINDEX =
 [
 "annotated.html",
-"mizu__ext_8h.html#a8466f6358c4c00263b6ac326f3745845",
-"structmizu__slot__hdr__s.html#abd1b507ba059f24f1a01559aac0f21ea"
+"mizu__ext_8h.html#a835eb6c076d3daca256981ca3cf78879",
+"structmizu__shm__s.html#a7e5fc8cee28896e59fb6a315b8936995"
 ];
 
 var SYNCONMSG = 'click to disable panel synchronization';

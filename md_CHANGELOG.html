@@ -102,6 +102,7 @@ $(function(){initNavTree('md_CHANGELOG.html','',''); });
 <h2 class="doxsection"><a class="anchor" id="autotoc_md34"></a>
 Added</h2>
 <ul>
+<li>The binding-author API adds <span class="tt"><a class="el" href="mizu__ext_8h.html#aa138e149b34e912395447c96498f1d2e" title="&#39;Q&#39;: pymizu self-contained protocol-5 pickle bundle (form 0 only)">MIZU_PYMIZU_BUNDLE_MAGIC</a></span> (<span class="tt">'Q'</span>) and <span class="tt"><a class="el" href="mizu__ext_8h.html#a072391566d265db2e8c8853b28292eb0" title="pickle PROTO opcode; the next byte is the protocol version (&gt;= 2)">MIZU_PYMIZU_PICKLE_MAGIC</a></span> (<span class="tt">0x80</span>) for pymizu's protocol-5 bundles (form 0 only) and standard pickle payloads.</li>
 <li><span class="tt">mizu_stage_bytes</span> (binding-author tier): reserve a writable INLINE, ARENA or SHM_RAW destination for a nonempty byte stream.</li>
 <li><span class="tt">mizu_stage_spill_get_zc</span> (binding-author tier): get an SHM_VEC region and clear its reserved header band.</li>
 <li><span class="tt"><a class="el" href="mizu__ext_8h.html#a23686c83515dcf0d69d142662021af16" title="The batch submit&#39;s protocol wake, for a binding that abandons mizu_pool_submit_batch_fn mid-burst (a ...">mizu_pool_submit_batch_abandon_wake</a></span> (binding-author tier): wake workers after a binding abandons a batch submit and keeps the accepted tasks.</li>

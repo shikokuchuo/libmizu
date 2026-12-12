@@ -1,5 +1,7 @@
 var NAVTREEINDEX2 =
 {
+"structmizu__shm__s.html#a7e5fc8cee28896e59fb6a315b8936995":[9,0,30,0],
+"structmizu__slot__hdr__s.html":[9,0,31],
 "structmizu__slot__hdr__s.html#abd1b507ba059f24f1a01559aac0f21ea":[9,0,31,0],
 "structmizu__sub__slot__s.html":[9,0,32],
 "structmizu__sub__slot__s.html#a2dd2ced7829ea099e53d01d76c581e56":[9,0,32,0],
