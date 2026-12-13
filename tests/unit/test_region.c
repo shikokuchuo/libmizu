@@ -543,6 +543,8 @@ int main(void) {
     assert(strstr(summary, "memory") != NULL && hint[0] == '\0');
     mizu_err_describe(MIZU_ERRCAT_EXISTS, &summary, &hint);
     assert(strstr(summary, "already in use") != NULL && hint[0] != '\0');
+    mizu_err_describe(MIZU_ERRCAT_NOT_PORTABLE, &summary, &hint);
+    assert(strstr(summary, "portable") != NULL && hint[0] == '\0');
     mizu_err_describe(MIZU_ERRCAT_OTHER, &summary, &hint);
     assert(strstr(summary, "unexpected") != NULL && hint[0] == '\0');
   }

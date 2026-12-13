@@ -855,6 +855,9 @@ MIZU_COLD void mizu_err_describe(mizu_errcat category, const char **summary,
     *hint = "Clear orphans of crashed processes with mizu_shm_reap() before a "
             "PID is reused.";
     break;
+  case MIZU_ERRCAT_NOT_PORTABLE:
+    *summary = "the value has no portable representation";
+    break;
   default:
     *summary = "an unexpected error occurred";
     break;

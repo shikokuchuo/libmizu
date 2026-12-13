@@ -46,8 +46,10 @@ static double half_to_double(uint16_t h) {
   return (double) fv;
 }
 
+#define ARROW_DATE64_DAY_MS INT64_C(86400000)
+
 static double date64_to_days(int64_t ms) {
-  const int64_t days = ms / INT64_C(86400000);
+  const int64_t days = ms / ARROW_DATE64_DAY_MS;
   return (double) days;
 }
 
@@ -1295,18 +1297,30 @@ static int arrow_validate_date64(mizu_arrow *a) {
     if (a->cols[i].kind != MIZU_ARROW_DATE || !a->cols[i].date64) continue;
     for (size_t b = 0; b < a->nb; b++) {
       const ArrowArray *ba = a->batches[b]->children[i];
+      const int64_t nulls = arrow_nulls(a, i, b);
+      if (nulls == ba->length) continue;
       const uint8_t *data = (const uint8_t *) ba->buffers[1];
-      for (int64_t k = 0; k < ba->length; k++) {
-        if (!mizu_arrow_valid(ba, k)) continue;
-        int64_t ms;
-        memcpy(&ms, data + 8 * ((uint64_t) ba->offset + (uint64_t) k), 8);
-        if (ms % INT64_C(86400000) == 0) continue;
-        mizu_err_record_tls(MIZU_ERRCAT_OTHER,
-                            "column '%s': a non-midnight date64 value has "
-                            "no portable Date home",
-                            a->schema->children[i]->name);
-        return -1;
+      int64_t k = 0;
+      if (nulls == 0) {
+        for (; k < ba->length; k++) {
+          int64_t ms;
+          memcpy(&ms, data + 8 * ((uint64_t) ba->offset + (uint64_t) k), 8);
+          if (ms % ARROW_DATE64_DAY_MS != 0) break;
+        }
+      } else {
+        for (; k < ba->length; k++) {
+          if (!mizu_arrow_valid(ba, k)) continue;
+          int64_t ms;
+          memcpy(&ms, data + 8 * ((uint64_t) ba->offset + (uint64_t) k), 8);
+          if (ms % ARROW_DATE64_DAY_MS != 0) break;
+        }
       }
+      if (k == ba->length) continue;
+      mizu_err_record_tls(MIZU_ERRCAT_NOT_PORTABLE,
+                          "column '%s': a non-midnight date64 value has "
+                          "no portable Date home",
+                          a->schema->children[i]->name);
+      return -1;
     }
   }
   return 0;
