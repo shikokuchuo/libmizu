@@ -78,7 +78,8 @@ var mizu_8h =
       [ "MIZU_ERRCAT_EXHAUSTED", "mizu_8h.html#a42b039cfafe9c8a3d13e0a52ad691d03a5fdf67697c343f366111bbc240101c76", null ],
       [ "MIZU_ERRCAT_STOPPED", "mizu_8h.html#a42b039cfafe9c8a3d13e0a52ad691d03a341cd9efad5913a8823fda5223203d09", null ],
       [ "MIZU_ERRCAT_STAGE", "mizu_8h.html#a42b039cfafe9c8a3d13e0a52ad691d03a565151f628633aa306455ea64628c55a", null ],
-      [ "MIZU_ERRCAT_INTERRUPTED", "mizu_8h.html#a42b039cfafe9c8a3d13e0a52ad691d03a6b96b86037e760eff665048d04f83b73", null ]
+      [ "MIZU_ERRCAT_INTERRUPTED", "mizu_8h.html#a42b039cfafe9c8a3d13e0a52ad691d03a6b96b86037e760eff665048d04f83b73", null ],
+      [ "MIZU_ERRCAT_NOT_PORTABLE", "mizu_8h.html#a42b039cfafe9c8a3d13e0a52ad691d03a2ac8e46d8f6b49f63703789dd0c4017a", null ]
     ] ],
     [ "mizu_kind_e", "mizu_8h.html#ab71de37d5a29fed73d9a74650b442590", null ],
     [ "mizu_type_e", "mizu_8h.html#a0ef55225735b8e86f3edaae38da674c1", [
