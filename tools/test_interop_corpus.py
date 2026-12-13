@@ -119,7 +119,7 @@ class InteropCorpusTests(unittest.TestCase):
             self.fixture_ids(ROOT / "tests/interop/cases.txt"),
             self.fixture_ids(ROOT / "tests/interop/corpus.txt"),
         )
-        self.assertEqual(len(rows), 47)
+        self.assertEqual(len(rows), 67)
 
     def test_repository_corpus_covers_all_decline_rows(self):
         with contextlib.redirect_stdout(io.StringIO()):
