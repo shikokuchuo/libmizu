@@ -1433,6 +1433,7 @@ static void test_date64(void) {
   later_batch.n_children = 1;
   const ArrowArray *two_batches[2] = { &batch64, &later_batch };
   assert(mizu_arrow_open(&a, &r64, two_batches, 2, 0) == MIZU_ERR);
+  assert(mizu_last_error_category() == MIZU_ERRCAT_NOT_PORTABLE);
   assert(strstr(mizu_last_error_message(), "non-midnight date64") != NULL);
 
   ms[3] = 1;

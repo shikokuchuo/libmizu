@@ -139,7 +139,8 @@ typedef enum mizu_errcat_e {
   MIZU_ERRCAT_STOPPED,      /**< pool stopped, or its owner died (submit) */
   MIZU_ERRCAT_STAGE,        /**< the binding's stage_fn returned nonzero */
   MIZU_ERRCAT_INTERRUPTED,  /**< the binding's check hook returned nonzero */
-  MIZU_ERRCAT_OTHER
+  MIZU_ERRCAT_OTHER,
+  MIZU_ERRCAT_NOT_PORTABLE  /**< no portable language-value representation */
 } mizu_errcat;
 
 /** Error access. Handle verbs record the category + message on the handle
