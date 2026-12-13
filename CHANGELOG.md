@@ -10,6 +10,9 @@ Versions carry an ABI contract: any wire-format change bumps
 
 ### Added
 
+- Arrow `date64` columns now cross as `Date` when every non-null value is a
+  whole day. Non-midnight values decline without changing the wire format or
+  ABI.
 - `MIZU_CAP_LABELED_STR` (bit 9) preserves labels on character vectors and
   matrices without changing wire layouts or the ABI. Sends to peers without
   the capability decline rather than dropping metadata.

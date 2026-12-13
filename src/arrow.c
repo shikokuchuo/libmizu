@@ -46,6 +46,11 @@ static double half_to_double(uint16_t h) {
   return (double) fv;
 }
 
+static double date64_to_days(int64_t ms) {
+  const int64_t days = ms / INT64_C(86400000);
+  return (double) days;
+}
+
 /* Run bytes past which the int64 sentinel count fuses into the copy loop
    instead of riding a second pass: below it the count's re-read of src
    hits the LLC (the memcpy's non-temporal stores keep dst out of the
@@ -67,6 +72,7 @@ enum {
   ARROW_CVT_DICT_I64,
   ARROW_CVT_DICT_U64,
   ARROW_CVT_DATE,
+  ARROW_CVT_DATE64,
   ARROW_CVT_TS_S,
   ARROW_CVT_TS_MS,
   ARROW_CVT_TS_US,
@@ -190,6 +196,8 @@ static void cvt_run(uint8_t *dst, const uint8_t *src, size_t n,
   ARROW_CVT_DICT(ARROW_CVT_DICT_U64, uint64_t, 8)
 #undef ARROW_CVT_DICT
   ARROW_CVT_WIDEN(ARROW_CVT_DATE, int32_t, 4, double, 8, (double) v)
+  ARROW_CVT_WIDEN(ARROW_CVT_DATE64, int64_t, 8, double, 8,
+                  date64_to_days(v))
   ARROW_CVT_WIDEN(ARROW_CVT_TS_S, int64_t, 8, double, 8, (double) v * 1.0)
   ARROW_CVT_WIDEN(ARROW_CVT_TS_MS, int64_t, 8, double, 8, (double) v * 1e-3)
   ARROW_CVT_WIDEN(ARROW_CVT_TS_US, int64_t, 8, double, 8, (double) v * 1e-6)
@@ -767,6 +775,7 @@ typedef struct {
   const mizu_cvt_row *row;   /* CVT */
   mizu_arrow_str_form str_form;
   char unit;            /* TS/TD: the Arrow unit s/m/u/n */
+  int date64;           /* DATE: int64 milliseconds rather than int32 days */
   int ts_verbatim;      /* TS/TD: the ns INT64 leaf verdict (unit n and the
                            peer reads MIZU_CAP_MIZL_TSN), resolved at
                            classify */
@@ -979,8 +988,9 @@ static int arrow_classify(mizu_arrow *a, int col, const ArrowSchema *sc) {
     pc->str_form = MIZU_ARROW_STR_VIEW;
     return 0;
   }
-  if (strcmp(f, "tdD") == 0) {
+  if (strcmp(f, "tdD") == 0 || strcmp(f, "tdm") == 0) {
     pc->kind = MIZU_ARROW_DATE;
+    pc->date64 = f[2] == 'm';
     return 0;
   }
   /* the unit compare precedes the f[3] read: a short format ("ts", "tD")
@@ -1273,6 +1283,28 @@ static int arrow_validate_dicts(mizu_arrow *a) {
         mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                             "column '%s': a dictionary index outside the "
                             "levels", nm);
+        return -1;
+      }
+    }
+  }
+  return 0;
+}
+
+static int arrow_validate_date64(mizu_arrow *a) {
+  for (int i = 0; i < a->ncols; i++) {
+    if (a->cols[i].kind != MIZU_ARROW_DATE || !a->cols[i].date64) continue;
+    for (size_t b = 0; b < a->nb; b++) {
+      const ArrowArray *ba = a->batches[b]->children[i];
+      const uint8_t *data = (const uint8_t *) ba->buffers[1];
+      for (int64_t k = 0; k < ba->length; k++) {
+        if (!mizu_arrow_valid(ba, k)) continue;
+        int64_t ms;
+        memcpy(&ms, data + 8 * ((uint64_t) ba->offset + (uint64_t) k), 8);
+        if (ms % INT64_C(86400000) == 0) continue;
+        mizu_err_record_tls(MIZU_ERRCAT_OTHER,
+                            "column '%s': a non-midnight date64 value has "
+                            "no portable Date home",
+                            a->schema->children[i]->name);
         return -1;
       }
     }
@@ -1590,8 +1622,10 @@ static void arrow_write_dict(uint8_t *dst, const mizu_arrow *a, int col) {
 }
 
 static void arrow_write_date(uint8_t *dst, const mizu_arrow *a, int col) {
-  static const mizu_cvt_row row = {
-    MIZU_TYPE_REAL, ARROW_CVT_DATE, 4, 8
+  const arrow_pcol *pc = &a->cols[col];
+  const mizu_cvt_row row = {
+    MIZU_TYPE_REAL, pc->date64 ? ARROW_CVT_DATE64 : ARROW_CVT_DATE,
+    pc->date64 ? 8 : 4, 8
   };
   arrow_write_cvt(dst, a, col, &row, NULL);
 }
@@ -2027,7 +2061,7 @@ static mizu_status arrow_open(mizu_arrow **out, const ArrowSchema *schema,
     return arrow_decline("an Arrow frame past the int32 row range has no "
                          "portable home");
   }
-  if (arrow_validate_dicts(a) < 0) goto fail;
+  if (arrow_validate_dicts(a) < 0 || arrow_validate_date64(a) < 0) goto fail;
   /* the string walks: the packed byte totals, and the one malformed-
      record check ahead of any emit (a lazy open leaves them to
      mizu_arrow_validate, past the caller's remote overrides) */
