@@ -45,6 +45,7 @@ var mizu__ext_8h =
     [ "MIZU_CAP_LABELED", "mizu__ext_8h.html#ace620049e87f54ac6f2810ecb15b9501", null ],
     [ "MIZU_CAP_ORDERED", "mizu__ext_8h.html#a98482f75d4b846bce9bab808001504fd", null ],
     [ "MIZU_CAP_LABELED_STR", "mizu__ext_8h.html#a5e89bddcda021046e52ea0391e91e98c", null ],
+    [ "MIZU_CAP_LABELED_FACTOR", "mizu__ext_8h.html#ab1e0d2d6a45724317af6531c22b9da47", null ],
     [ "MIZU_IDENT", "mizu__ext_8h.html#a5b840ab0de642c2462a22c967295f6e2", null ],
     [ "MIZU_READ_CONSUME", "mizu__ext_8h.html#a8b5190cadbc71574f32687e4ab3d94b9", null ],
     [ "MIZU_BINDING_SPLIT_WAITER", "mizu__ext_8h.html#aff1c67a263cde261afa7dbc198f68829", null ],

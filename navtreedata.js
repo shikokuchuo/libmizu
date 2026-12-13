@@ -102,7 +102,7 @@ var NAVTREEINDEX =
 [
 "annotated.html",
 "mizu__ext_8h.html#a7d50086f46e354f1678a0ea265d0883c",
-"structmizu__shm__s.html"
+"structmizu__rs__row__s.html#a66a30acae19b6471cf160b3f93fd3c87"
 ];
 
 var SYNCONMSG = 'click to disable panel synchronization';
