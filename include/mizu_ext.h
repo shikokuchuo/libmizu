@@ -195,6 +195,9 @@ MIZU_STATIC_ASSERT(MIZU_LANG_NONE == 0 && MIZU_LANG_BYTES == 1 &&
 #define MIZU_CAP_LABELED_STR (1u << 9) /**< reads labeled string attr
    shapes: a strv with names, dim, or dim + dimnames — on the 'I' inline
    form and a layout attribute blob */
+#define MIZU_CAP_LABELED_FACTOR (1u << 10) /**< reads named factors: the
+   factor attr shape with an added names strv of the value's length — on
+   the 'I' inline form and a layout attribute blob */
 
 /** The identity word: the language in bits 0-7, the 32-bit capability mask
    in bits 32-63, bits 8-31 reserved: written zero and ignored by readers

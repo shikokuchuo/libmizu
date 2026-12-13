@@ -13,6 +13,9 @@ Versions carry an ABI contract: any wire-format change bumps
 - Arrow `date64` columns now cross as `Date` when every non-null value is a
   whole day. Non-midnight values decline as `MIZU_ERRCAT_NOT_PORTABLE` without
   changing the wire format or ABI.
+- `MIZU_CAP_LABELED_FACTOR` (bit 10) preserves names on factors without
+  changing wire layouts or the ABI. Sends to peers without the capability
+  decline rather than dropping the names.
 - `MIZU_CAP_LABELED_STR` (bit 9) preserves labels on character vectors and
   matrices without changing wire layouts or the ABI. Sends to peers without
   the capability decline rather than dropping metadata.

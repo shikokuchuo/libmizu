@@ -12,8 +12,14 @@ attr-factor-extra-attr | reject | reject
 attr-factor-code-zero | reject | reject
 attr-factor-code-high | reject | reject
 attr-factor-level-na | reject | reject
-attr-factor-levels-duplicate | reject | accept
+attr-factor-levels-duplicate | reject | reject
 attr-factor-value-wrong-type | reject | reject
+attr-factor-named-valid | accept | accept
+attr-factor-named-ordered | accept | accept
+attr-factor-names-length | reject | reject
+attr-factor-names-wrong-type | reject | reject
+attr-factor-names-extra-attr | reject | reject
+attr-factor-names-no-levels | reject | reject
 attr-date-valid | accept | accept
 attr-date-na | accept | accept
 attr-date-class-invalid | reject | reject

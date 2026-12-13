@@ -24,6 +24,14 @@
       "keys": [
         "enum:MIZU_CAP_LABELED_STR"
       ]
+    },
+    {
+      "owner": "libmizu ABI maintainer",
+      "rationale": "Allocate capability bit 10 for the named factor attribute shape on the existing interchange and layout attribute carriers.",
+      "classification": "additive/backward-compatible",
+      "keys": [
+        "enum:MIZU_CAP_LABELED_FACTOR"
+      ]
     }
   ]
 }
