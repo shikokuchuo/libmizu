@@ -1364,13 +1364,97 @@ static void test_temporal(void) {
   mizu_arrow_close(a);
 }
 
+static void test_date64(void) {
+  ArrowSchema c64, c32, r64, r32;
+  ArrowSchema *k64[1] = { &c64 }, *k32[1] = { &c32 };
+  mk_schema(&c64, "tdm", "d", NULL, 0, NULL, 0);
+  mk_schema(&c32, "tdD", "d", NULL, 0, NULL, 0);
+  mk_schema(&r64, "+s", NULL, k64, 1, NULL, 0);
+  mk_schema(&r32, "+s", NULL, k32, 1, NULL, 0);
+
+  const int64_t day = INT64_C(86400000);
+  uint8_t valid = 0x0B;
+  int32_t days[4] = { 18262, -1, 19000, 0 };
+  int64_t ms[4] = { 18262 * day, -day, 1, 0 };
+  const void *b64[2] = { &valid, ms }, *b32[2] = { &valid, days };
+  ArrowArray a64, a32, batch64, batch32;
+  ArrowArray *bk64[1] = { &a64 }, *bk32[1] = { &a32 };
+  mk_array(&a64, 4, 1, 0, 2, b64, NULL, NULL);
+  mk_array(&a32, 4, 1, 0, 2, b32, NULL, NULL);
+  mk_array(&batch64, 4, 0, 0, 1, NULL, bk64, NULL);
+  mk_array(&batch32, 4, 0, 0, 1, NULL, bk32, NULL);
+  batch64.n_children = batch32.n_children = 1;
+  const ArrowArray *batches64[1] = { &batch64 };
+  const ArrowArray *batches32[1] = { &batch32 };
+  size_t n64, n32;
+  mizu_arrow_warn w64, w32;
+  mizu_arrow *a64h, *a32h;
+  uint8_t *region64 = frame_write(&r64, batches64, 1, 0, &n64, &w64, &a64h);
+  uint8_t *region32 = frame_write(&r32, batches32, 1, 0, &n32, &w32, &a32h);
+  assert(n64 == n32 && memcmp(region64, region32, n64) == 0);
+  free(region64);
+  free(region32);
+
+  const size_t ix64 = mizu_arrow_write_ix(a64h, NULL, 0, &w64);
+  const size_t ix32 = mizu_arrow_write_ix(a32h, NULL, 0, &w32);
+  assert(ix64 == ix32 && ix64 < SIZE_MAX);
+  uint8_t *ix64buf = malloc(ix64), *ix32buf = malloc(ix32);
+  assert(ix64buf != NULL && ix32buf != NULL);
+  assert(mizu_arrow_write_ix(a64h, ix64buf, ix64, &w64) == ix64);
+  assert(mizu_arrow_write_ix(a32h, ix32buf, ix32, &w32) == ix32);
+  assert(memcmp(ix64buf, ix32buf, ix64) == 0);
+  free(ix64buf);
+  free(ix32buf);
+  mizu_arrow_close(a64h);
+  mizu_arrow_close(a32h);
+
+  mizu_arrow *a = NULL;
+  assert(mizu_arrow_open_lazy(&a, &r64, batches64, 1, 0) == MIZU_OK);
+  assert(mizu_arrow_validate(a) == MIZU_OK);
+  mizu_arrow_close(a);
+
+  const int64_t hi = INT64_MAX - INT64_MAX % day;
+  const int64_t lo = INT64_MIN - INT64_MIN % day;
+  ms[0] = hi;
+  ms[1] = lo;
+  assert(mizu_arrow_open(&a, &r64, batches64, 1, 0) == MIZU_OK);
+  double got[4];
+  memset(&w64, 0, sizeof w64);
+  assert(mizu_arrow_col_body(a, 0, (uint8_t *) got, &w64) == sizeof got);
+  assert(got[0] == (double) (hi / day) && got[1] == (double) (lo / day));
+  mizu_arrow_close(a);
+
+  const int64_t later_ms[1] = { 1 };
+  const void *later_bufs[2] = { NULL, later_ms };
+  ArrowArray later_col, later_batch;
+  ArrowArray *later_kids[1] = { &later_col };
+  mk_array(&later_col, 1, 0, 0, 2, later_bufs, NULL, NULL);
+  mk_array(&later_batch, 1, 0, 0, 1, NULL, later_kids, NULL);
+  later_batch.n_children = 1;
+  const ArrowArray *two_batches[2] = { &batch64, &later_batch };
+  assert(mizu_arrow_open(&a, &r64, two_batches, 2, 0) == MIZU_ERR);
+  assert(strstr(mizu_last_error_message(), "non-midnight date64") != NULL);
+
+  ms[3] = 1;
+  assert(mizu_arrow_open(&a, &r64, batches64, 1, 0) == MIZU_ERR);
+  assert(mizu_arrow_open_lazy(&a, &r64, batches64, 1, 0) == MIZU_ERR);
+  ms[3] = INT64_MAX;
+  assert(mizu_arrow_open(&a, &r64, batches64, 1, 0) == MIZU_ERR);
+  ms[3] = INT64_MIN;
+  assert(mizu_arrow_open(&a, &r64, batches64, 1, 0) == MIZU_ERR);
+  valid = 0;
+  a64.null_count = 4;
+  assert(mizu_arrow_open(&a, &r64, batches64, 1, 0) == MIZU_OK);
+  mizu_arrow_close(a);
+}
+
 static void test_temporal_differential(void) {
   enum { N = 149, MAX_OFF = 13 };
-  const char *const fmts[] = { "tdD", "tss:", "tsm:", "tsu:", "tsn:",
-                               "tDs", "tDm", "tDu", "tDn" };
-  const double scales[] = { 0, 1.0, 1e-3, 1e-6, 1e-9,
+  const char *const fmts[] = { "tdD", "tdm", "tss:", "tsm:", "tsu:",
+                               "tsn:", "tDs", "tDm", "tDu", "tDn" };
+  const double scales[] = { 0, 0, 1.0, 1e-3, 1e-6, 1e-9,
                             1.0, 1e-3, 1e-6, 1e-9 };
-  const int offsets[] = { 0, 1, 7, 8, 13, 1, 7, 8, 13 };
+  const int offsets[] = { 0, 1, 7, 8, 13, 1, 7, 8, 13, 1 };
   const uint64_t na_r = UINT64_C(0x7FF00000000007A2);
   assert(na_r != MIZU_NA_REAL_BITS);
   for (size_t t = 0; t < sizeof fmts / sizeof fmts[0]; t++) {
@@ -1398,6 +1482,10 @@ static void test_temporal_differential(void) {
         if (t == 0) {
           const int32_t days = (int32_t) (bits % 2000001) - 1000000;
           memcpy(values + (size_t) (off + i) * 4, &days, 4);
+        } else if (t == 1) {
+          const int64_t ms =
+            ((int64_t) (bits % 2000001) - 1000000) * INT64_C(86400000);
+          memcpy(values + (size_t) (off + i) * 8, &ms, 8);
         } else {
           memcpy(values + (size_t) (off + i) * 8, &bits, 8);
         }
@@ -1429,7 +1517,8 @@ static void test_temporal_differential(void) {
         } else {
           int64_t count;
           memcpy(&count, values + (size_t) (off + i) * width, 8);
-          value = (double) count * scales[t];
+          value = t == 1 ? (double) (count / INT64_C(86400000)) :
+            (double) count * scales[t];
         }
         memcpy(expected + 8 * i, &value, 8);
       }
@@ -3980,6 +4069,7 @@ int main(void) {
   test_dict_declines();
   test_dict_batch_shape();
   test_temporal();
+  test_date64();
   test_temporal_differential();
   test_temporal_ns();
   test_uint64_verbatim();

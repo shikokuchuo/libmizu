@@ -20,7 +20,7 @@
    in arrow_classify / mizu_cvt_for_arrow). */
 static const char *const FMTS[] = {
   "b", "c", "s", "S", "C", "i", "I", "l", "L", "e", "f", "g",
-  "u", "U", "vu", "tdD", "tsu:", "tsm:Europe/Paris", "tDs", "tDm",
+  "u", "U", "vu", "tdD", "tdm", "tsu:", "tsm:Europe/Paris", "tDs", "tDm",
   "w", "+l", "Z", "x:2", "t", "ts", "tD", "", "tsx"
 };
 #define NFMTS (sizeof(FMTS) / sizeof(FMTS[0]))

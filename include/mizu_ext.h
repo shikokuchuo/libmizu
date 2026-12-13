@@ -2884,7 +2884,7 @@ typedef enum mizu_arrow_kind_e {
   MIZU_ARROW_CVT = 0,  /**< fixed-width, through the cvt row */
   MIZU_ARROW_STR,      /**< utf8 / large_utf8 / string_view -> MIZS */
   MIZU_ARROW_DICT,     /**< dictionary<strings> -> a factor */
-  MIZU_ARROW_DATE,     /**< date32 -> REAL days + the Date blob */
+  MIZU_ARROW_DATE,     /**< date32/date64 -> REAL days + the Date blob */
   MIZU_ARROW_TS,       /**< timestamp -> REAL seconds + the POSIXct blob */
   MIZU_ARROW_TD        /**< duration -> REAL seconds + the difftime blob */
 } mizu_arrow_kind;
@@ -2902,7 +2902,8 @@ typedef struct mizu_arrow_col_s {
    null_count range, column lengths, a uint8 column's nulls, unnamed /
    duplicate names, a zero-column frame) and validate the dictionaries
    (batch 0's levels canonical, a null level or a level set that differs
-   across batches declines, every index range-checked). batches are
+   across batches declines, every index range-checked) and date64 columns
+   (every valid lane is whole-day milliseconds). batches are
    caller-owned and must outlive the handle; the writer reads them only
    inside mizu_arrow_write. peer_caps is the peer's capability mask: the
    stage's capability conjunction and the per-column leaf choices key off
