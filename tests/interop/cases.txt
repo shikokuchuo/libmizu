@@ -140,6 +140,18 @@ named-vec-len1 | rt | all | attr(realv[1], names=strv["a"]) | a length-1 named v
 named-vec-len1-na | rt | all | attr(realv[1], names=strv[na]) | a length-1 NA name: a scalar NA would read as no labels
 dimnames-na-extent1 | rt | all | attr(realv[1], dim=int(1), dimnames=list(strv[na])) | an extent-1 NA dimnames entry: a scalar NA would read as a nil axis
 table-named | rt | all | attr(intv[1,2,3,4,5,6,7,8], dim=intv[2,2,2], dimnames=attr(list(strv["h1","h2"],strv["e1","e2"],strv["s1","s2"]),names=strv["Hair","Eye","Sex"]),class=str("table")) | HairEyeColor-shaped: three named axes
+# --- labeled string shapes (MIZU_CAP_LABELED_STR): names, character arrays,
+# --- dimnames, and the existing attr(list, {names}) named-axes carrier ---
+named-strvec | rt | all | attr(strv["a",na,"c"], names=strv["first",na,"third"]) | a named character vector: NA values and NA names both survive
+named-strvec-len1 | rt | all | attr(strv["a"], names=strv["name"]) | a length-1 named character vector: value and labels stay strv
+named-strvec-blank-dup | rt | all | attr(strv["a","b","c"], names=strv["","same","same"]) | blank and duplicate element names are data
+strvec-1d-dim | rt | all | attr(strv["a","b"], dim=int(2)) | a one-dimensional character array keeps the scalar dim form
+strmat-2x3 | rt | all | attr(strv["a","b","c","d","e","f"], dim=intv[2,3]) | a character matrix: flat column-major values plus dim
+strmat-2x3-dimnames | rt | all | attr(strv["a","b","c","d","e","f"], dim=intv[2,3], dimnames=list(strv["r1",na],strv["c1","c2","c3"])) | character-matrix dimnames, including an NA label
+strmat-dimnames-axis-names | rt | all | attr(strv["a","b","c","d"], dim=intv[2,2], dimnames=attr(list(strv["r1","r2"],strv["c1","c2"]),names=strv["row","column"])) | named axes preserve axis_names alongside dimnames
+strmat-dimnames-axis-names-blank-dup | rt | all | attr(strv["a","b","c","d"], dim=intv[2,2], dimnames=attr(list(strv["r1","r2"],strv["c1","c2"]),names=strv["",""])) | blank and duplicate axis names survive
+strmat-zero-extent | rt | all | attr(strv[], dim=intv[2,0], dimnames=list(strv["r1","r2"],nil)) | a zero later extent makes the product zero without an intermediate overflow
+strmat-zero-extent-overflow | rt | all | attr(strv[], dim=intv[2147483647,2147483647,2147483647,0], dimnames=list(nil,nil,nil,nil)) | nonzero axes are validated before the zero axis suppresses product overflow
 date | rt | all | attr(realv[19000,19001], class=str("Date"))
 date-na | rt | all | attr(realv[19000,na], class=str("Date")) | NaT for NA, whole days exact both ways
 posixct-utc | rt | all | attr(realv[1700000000,1700000000.5], class=strv["POSIXct","POSIXt"], tzone=str("UTC")) | us-integral values relay bitwise
@@ -202,6 +214,27 @@ attr-difftime-class-invalid | read-err | all | attr(realv[1], class=str("difftim
 attr-difftime-extra-attr | read-err | all | attr(realv[1], class=str("difftime"), units=str("secs"), extra=int(1)) | builder: the difftime attribute set is exact
 attr-difftime-large | dec | R | attr(realv[10000000000000], class=str("difftime"), units=str("secs")) | mizu accepts the duration; pymizu's microsecond range walk rejects it
 attr-difftime-nonfinite | dec | R | attr(realv[nan], class=str("difftime"), units=str("secs")) | mizu accepts a nonfinite duration; pymizu's finiteness walk rejects it
+
+attr-str-named-valid | dec | R | attr(strv["a",na], names=strv["x","y"]) | a named character vector
+attr-str-dim-valid | dec | R | attr(strv["a","b","c","d"], dim=intv[2,2]) | a character matrix with dim alone
+attr-str-dimnames-valid | dec | R | attr(strv["a","b","c","d"], dim=intv[2,2], dimnames=list(strv["r1","r2"],nil)) | an unnamed axis is nil
+attr-str-axis-names-valid | dec | R | attr(strv["a","b","c","d"], dim=intv[2,2], dimnames=attr(list(strv["r1","r2"],strv["c1","c2"]),names=strv["row","col"])) | named axes use attr(list, {names})
+attr-str-names-length | read-err | all | attr(strv["a","b"], names=strv["x"]) | builder: names length must equal the string count
+attr-str-names-wrong-type | read-err | all | attr(strv["a"], names=intv[1]) | builder: names must be strv
+attr-str-extra-attr | read-err | all | attr(strv["a"], names=strv["x"], dim=int(1)) | builder: names and dim are not an admitted attribute set
+attr-str-dim-product | read-err | all | attr(strv["a","b","c"], dim=intv[2,2]) | builder: the dim product must equal the string count
+attr-str-dim-na | read-err | all | attr(strv["a","b"], dim=intv[2,na]) | builder: dim cannot contain NA
+attr-str-dim-negative | read-err | all | attr(strv[], dim=intv[0,-1]) | builder: dim extents cannot be negative even when the product matches
+attr-str-dim-wrong-type | read-err | all | attr(strv["a","b"], dim=realv[2,1]) | builder: dim must be integer
+attr-str-dim-logical | read-err | all | attr(strv["a"], dim=lgl(1)) | builder: a logical scalar is not an integer dimension
+attr-str-dim-axes | read-err | all | attr(strv["a"], dim=intv[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]) | builder: the string carrier's dimension vector is capped at 32 axes
+attr-str-dimnames-wrong-type | read-err | all | attr(strv["a","b"], dim=intv[2], dimnames=strv["a","b"]) | builder: dimnames must be a list
+attr-str-dimnames-axis-count | read-err | all | attr(strv["a","b"], dim=intv[2], dimnames=list(strv["a","b"],nil)) | builder: dimnames length must equal length(dim)
+attr-str-dimnames-entry-length | read-err | all | attr(strv["a","b","c","d"], dim=intv[2,2], dimnames=list(strv["r1"],strv["c1","c2"])) | builder: each dimnames entry must match its axis extent
+attr-str-dimnames-entry-type | read-err | all | attr(strv["a","b","c","d"], dim=intv[2,2], dimnames=list(intv[1,2],strv["c1","c2"])) | builder: a non-nil dimnames entry must be strv
+attr-str-dimnames-entry-list | read-err | all | attr(strv["a","b","c","d"], dim=intv[2,2], dimnames=list(list(str("r1"),str("r2")),strv["c1","c2"])) | builder: a nested list of strings is not a strv dimnames entry
+attr-str-axis-names-length | read-err | all | attr(strv["a","b","c","d"], dim=intv[2,2], dimnames=attr(list(strv["r1","r2"],strv["c1","c2"]),names=strv["row"])) | builder: axis-names length must equal length(dim)
+attr-str-axis-names-extra-attr | read-err | all | attr(strv["a","b","c","d"], dim=intv[2,2], dimnames=attr(list(strv["r1","r2"],strv["c1","c2"]),names=strv["row","col"],class=str("list"))) | builder: the named-axes carrier admits exactly names
 
 # --- depth ---
 depth-64 | rt | all | list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(list(nil)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) | at the cap: accepts

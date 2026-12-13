@@ -16,6 +16,14 @@
       "keys": [
         "constant:MIZU_PYMIZU_PICKLE_MAGIC"
       ]
+    },
+    {
+      "owner": "libmizu ABI maintainer",
+      "rationale": "Allocate capability bit 9 for labeled string attribute shapes on the existing interchange and layout attribute carriers.",
+      "classification": "additive/backward-compatible",
+      "keys": [
+        "enum:MIZU_CAP_LABELED_STR"
+      ]
     }
   ]
 }
