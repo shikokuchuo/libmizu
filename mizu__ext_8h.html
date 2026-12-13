@@ -223,6 +223,9 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 <tr class="memitem:a98482f75d4b846bce9bab808001504fd" id="r_a98482f75d4b846bce9bab808001504fd"><td class="memItemLeft" align="right" valign="top"><a id="a98482f75d4b846bce9bab808001504fd" name="a98482f75d4b846bce9bab808001504fd"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_CAP_ORDERED</b>&#160;&#160;&#160;(1u &lt;&lt; 8)</td></tr>
 <tr class="memdesc:a98482f75d4b846bce9bab808001504fd"><td class="mdescLeft">&#160;</td><td class="mdescRight">reads ordered factors: the factor attr shape whose class is the two-element strv c("ordered", "factor") — on the 'I' inline form, the layout attribute blob, and an Arrow frame's dictionary column <br /></td></tr>
+<tr class="memitem:a5e89bddcda021046e52ea0391e91e98c" id="r_a5e89bddcda021046e52ea0391e91e98c"><td class="memItemLeft" align="right" valign="top"><a id="a5e89bddcda021046e52ea0391e91e98c" name="a5e89bddcda021046e52ea0391e91e98c"></a>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_CAP_LABELED_STR</b>&#160;&#160;&#160;(1u &lt;&lt; 9)</td></tr>
+<tr class="memdesc:a5e89bddcda021046e52ea0391e91e98c"><td class="mdescLeft">&#160;</td><td class="mdescRight">reads labeled string attr shapes: a strv with names, dim, or dim + dimnames — on the 'I' inline form and a layout attribute blob <br /></td></tr>
 <tr class="memitem:a5b840ab0de642c2462a22c967295f6e2" id="r_a5b840ab0de642c2462a22c967295f6e2"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5b840ab0de642c2462a22c967295f6e2">MIZU_IDENT</a>(lang,  caps)</td></tr>
 <tr class="memdesc:a5b840ab0de642c2462a22c967295f6e2"><td class="mdescLeft">&#160;</td><td class="mdescRight">The identity word: the language in bits 0-7, the 32-bit capability mask in bits 32-63, bits 8-31 reserved: written zero and ignored by readers (a negotiation word, so a later field needs no reader taught to skip it).  <br /></td></tr>
 <tr class="memitem:a57fb8d4e353789311a1add71ead7bd33" id="r_a57fb8d4e353789311a1add71ead7bd33"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a57fb8d4e353789311a1add71ead7bd33">MIZU_IDENT_LANG</a>(w)</td></tr>
@@ -1258,7 +1261,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><div class="memdoc">
 <b>Value:</b><div class="fragment"><div class="line">  ((uint32_t) ((uint32_t) (gen) &lt;&lt; <a class="code hl_define" href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a> | \</div>
 <div class="line">               (uint32_t) (state)))</div>
-<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:947</div></div>
+<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:950</div></div>
 </div><!-- fragment -->
 </div>
 </div>
@@ -1546,7 +1549,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
       </table>
 </div><div class="memdoc">
 <b>Value:</b><div class="fragment"><div class="line"><a class="code hl_define" href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a>(X)</div>
-<div class="ttc" id="amizu__ext_8h_html_a94a0a13283ae2dc7198b9486ed5e0b0a"><div class="ttname"><a href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a></div><div class="ttdeci">#define MIZU_IX_ATTR_LIST(X)</div><div class="ttdoc">The attribute vocabulary (DESIGN.md&#39;s byte-shape helper registry): the shape whitelist&#39;s wire strings...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:2114</div></div>
+<div class="ttc" id="amizu__ext_8h_html_a94a0a13283ae2dc7198b9486ed5e0b0a"><div class="ttname"><a href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a></div><div class="ttdeci">#define MIZU_IX_ATTR_LIST(X)</div><div class="ttdoc">The attribute vocabulary (DESIGN.md&#39;s byte-shape helper registry): the shape whitelist&#39;s wire strings...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:2117</div></div>
 </div><!-- fragment -->
 </div>
 </div>
