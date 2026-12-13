@@ -144,9 +144,12 @@ table-named | rt | all | attr(intv[1,2,3,4,5,6,7,8], dim=intv[2,2,2], dimnames=a
 # --- dimnames, and the existing attr(list, {names}) named-axes carrier ---
 named-strvec | rt | all | attr(strv["a",na,"c"], names=strv["first",na,"third"]) | a named character vector: NA values and NA names both survive
 named-strvec-len1 | rt | all | attr(strv["a"], names=strv["name"]) | a length-1 named character vector: value and labels stay strv
+named-strvec-blank-dup | rt | all | attr(strv["a","b","c"], names=strv["","same","same"]) | blank and duplicate element names are data
+strvec-1d-dim | rt | all | attr(strv["a","b"], dim=int(2)) | a one-dimensional character array keeps the scalar dim form
 strmat-2x3 | rt | all | attr(strv["a","b","c","d","e","f"], dim=intv[2,3]) | a character matrix: flat column-major values plus dim
 strmat-2x3-dimnames | rt | all | attr(strv["a","b","c","d","e","f"], dim=intv[2,3], dimnames=list(strv["r1",na],strv["c1","c2","c3"])) | character-matrix dimnames, including an NA label
 strmat-dimnames-axis-names | rt | all | attr(strv["a","b","c","d"], dim=intv[2,2], dimnames=attr(list(strv["r1","r2"],strv["c1","c2"]),names=strv["row","column"])) | named axes preserve axis_names alongside dimnames
+strmat-dimnames-axis-names-blank-dup | rt | all | attr(strv["a","b","c","d"], dim=intv[2,2], dimnames=attr(list(strv["r1","r2"],strv["c1","c2"]),names=strv["",""])) | blank and duplicate axis names survive
 strmat-zero-extent | rt | all | attr(strv[], dim=intv[2,0], dimnames=list(strv["r1","r2"],nil)) | a zero later extent makes the product zero without an intermediate overflow
 strmat-zero-extent-overflow | rt | all | attr(strv[], dim=intv[2147483647,2147483647,2147483647,0], dimnames=list(nil,nil,nil,nil)) | nonzero axes are validated before the zero axis suppresses product overflow
 date | rt | all | attr(realv[19000,19001], class=str("Date"))

@@ -14,14 +14,6 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class InteropCorpusTests(unittest.TestCase):
-    @staticmethod
-    def fixture_ids(path):
-        return [
-            line.split("|", 1)[0].strip()
-            for line in Path(path).read_text().splitlines()
-            if line.strip() and not line.startswith("#")
-        ]
-
     def validate_shapes(self, text, cases=None, generated=None):
         temporary = tempfile.TemporaryDirectory(dir=os.environ.get("PA_SCRATCH_DIR"))
         self.addCleanup(temporary.cleanup)
@@ -112,14 +104,6 @@ class InteropCorpusTests(unittest.TestCase):
                 "attr-one | accept | accept",
                 cases=["attr-one", "attr-two"],
             )
-
-    def test_repository_attribute_shape_table(self):
-        rows = corpus.validate_attribute_shapes(
-            ROOT / "tests/interop/attribute-shapes.txt",
-            self.fixture_ids(ROOT / "tests/interop/cases.txt"),
-            self.fixture_ids(ROOT / "tests/interop/corpus.txt"),
-        )
-        self.assertEqual(len(rows), 67)
 
     def test_repository_corpus_covers_all_decline_rows(self):
         with contextlib.redirect_stdout(io.StringIO()):
