@@ -6,13 +6,23 @@
 
 #include "internal.h"
 
+/* Apple's fortified memcpy wrapper otherwise survives until after the loop
+   vectorizer has run. */
+static inline void arrow_store(void *dst, const void *src, size_t n) {
+#if defined(__GNUC__) || defined(__clang__)
+  __builtin_memcpy(dst, src, n);
+#else
+  memcpy(dst, src, n);
+#endif
+}
+
 /* R's verbatim NA_real_ bits, for the Date / POSIXct / difftime leaves'
    missing sentinels (the corpus's pin; the quiet-bit-set twin
    MIZU_NA_REAL_BITS reads as NA too, but a relay compares payloads
    bitwise). */
 static void arrow_store_na_r(uint8_t *dst) {
   const uint64_t bits = MIZU_NA_REAL_R_BITS;
-  memcpy(dst, &bits, 8);
+  arrow_store(dst, &bits, 8);
 }
 
 // The conversion kernels ------------------------------------------------------------
@@ -90,7 +100,7 @@ enum {
       ST v;                                                                  \
       memcpy(&v, src + (SW) * i, (SW));                                      \
       DT o = (CONV);                                                         \
-      memcpy(dst + (DW) * i, &o, (DW));                                      \
+      arrow_store(dst + (DW) * i, &o, (DW));                                 \
     }                                                                        \
     break;
 
@@ -163,20 +173,19 @@ static void cvt_run(uint8_t *dst, const uint8_t *src, size_t n,
   ARROW_CVT_WIDEN(MIZU_CVT_I16_INT, int16_t, 2, int32_t, 4, v)
   ARROW_CVT_WIDEN(MIZU_CVT_U16_INT, uint16_t, 2, int32_t, 4, v)
   ARROW_CVT_WIDEN(MIZU_CVT_U32_REAL, uint32_t, 4, double, 8, (double) v)
-  case MIZU_CVT_U64_INT64:
+  case MIZU_CVT_U64_INT64: {
+    uint64_t range = 0;
     for (size_t i = 0; i < n; i++) {
       uint64_t v;
       memcpy(&v, src + 8 * i, 8);
-      if (v > (uint64_t) INT64_MAX) {
-        const int64_t na = MIZU_NA_INT64;
-        memcpy(dst + 8 * i, &na, 8);
-        warn->n_range++;
-      } else {
-        const int64_t o = (int64_t) v;
-        memcpy(dst + 8 * i, &o, 8);
-      }
+      const int bad = v > (uint64_t) INT64_MAX;
+      const int64_t o = bad ? MIZU_NA_INT64 : (int64_t) v;
+      range += (uint64_t) bad;
+      arrow_store(dst + 8 * i, &o, 8);
     }
+    warn->n_range += range;
     break;
+  }
   ARROW_CVT_WIDEN(MIZU_CVT_F16_REAL, uint16_t, 2, double, 8, half_to_double(v))
   ARROW_CVT_WIDEN(MIZU_CVT_F32_REAL, float, 4, double, 8, v)
 #define ARROW_CVT_DICT(NAME, ST, SW)                                          \
@@ -185,7 +194,7 @@ static void cvt_run(uint8_t *dst, const uint8_t *src, size_t n,
       ST v;                                                                   \
       memcpy(&v, src + (SW) * i, (SW));                                       \
       uint32_t o = (uint32_t) v + 1u;  /* null lanes may hold any bits */     \
-      memcpy(dst + 4 * i, &o, 4);                                             \
+      arrow_store(dst + 4 * i, &o, 4);                                        \
     }                                                                         \
     break;
   ARROW_CVT_DICT(ARROW_CVT_DICT_I8, int8_t, 1)
@@ -207,7 +216,7 @@ static void cvt_run(uint8_t *dst, const uint8_t *src, size_t n,
   case MIZU_CVT_BOOL8_LGL:
     for (size_t i = 0; i < n; i++) {
       int32_t o = src[i] != 0;
-      memcpy(dst + 4 * i, &o, 4);
+      arrow_store(dst + 4 * i, &o, 4);
     }
     break;
   case MIZU_CVT_C64_CPLX:
@@ -216,7 +225,7 @@ static void cvt_run(uint8_t *dst, const uint8_t *src, size_t n,
       memcpy(&re, src + 8 * i, 4);
       memcpy(&im, src + 8 * i + 4, 4);
       double o[2] = { re, im };
-      memcpy(dst + 16 * i, o, 16);
+      arrow_store(dst + 16 * i, o, 16);
     }
     break;
   default:
@@ -424,7 +433,7 @@ static void convert_masked(uint8_t *dst, const uint8_t *src,
           memcpy(&d, dst + (i + j) * 4, 4);
           const uint32_t m = (uint32_t) 0 - (uint32_t) ((w >> j) & 1);
           d = (d & m) | (na4 & ~m);
-          memcpy(dst + (i + j) * 4, &d, 4);
+          arrow_store(dst + (i + j) * 4, &d, 4);
         }
         i += lanes;
         continue;
@@ -461,7 +470,7 @@ static void convert_bit_lgl(uint8_t *dst, const uint8_t *data,
     uint64_t vals = dbits & vbits;
     for (size_t j = 0; j < lanes; j++) {
       int32_t o = (vbits >> j) & 1 ? (int32_t) ((vals >> j) & 1) : INT32_MIN;
-      memcpy(dst + 4 * (i + j), &o, 4);
+      arrow_store(dst + 4 * (i + j), &o, 4);
     }
     i += lanes;
   }
