@@ -60,6 +60,7 @@ Versions carry an ABI contract: any wire-format change bumps
 
 ### Changed
 
+- Faster `mizu_na_build()` validity bitmap construction.
 - Faster Arrow conversion of numeric, temporal, boolean and dictionary columns
   on macOS.
 - `mizu_shm_open_view()` and its flags form now fail when the payload tail

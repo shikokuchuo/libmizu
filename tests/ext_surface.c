@@ -345,6 +345,22 @@ int main(void) {
   }
 
   {
+    int32_t ints[128];
+    uint8_t bitmap[17] = { 0 };
+    uint64_t nulls = 0;
+    for (uint64_t i = 0; i < 128; i++) {
+      ints[i] = i % 7 == 0 ? MIZU_NA_INT32 : (int32_t) i;
+      nulls += i % 7 == 0;
+    }
+    assert(mizu_na_build(MIZU_TYPE_INT, bitmap, ints, 128, 3) == nulls);
+    for (uint64_t i = 0; i < 128; i++) {
+      const uint64_t bit = i + 3;
+      assert(((bitmap[bit >> 3] >> (bit & 7)) & 1) == (i % 7 != 0));
+    }
+    assert((bitmap[16] & 0xF8) == 0);
+  }
+
+  {
     unsigned char mizs[256] = { 0 };
     const uint32_t magic = MIZU_MAGIC_STR;
     const int64_t one = 1, block = 192;
