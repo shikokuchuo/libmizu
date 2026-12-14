@@ -25,7 +25,7 @@ static int mizu_hex_valid(const char *s) {
   return 1;
 }
 
-static int mizu_region_suffix_valid(const char *s) {
+static MIZU_MAYBE_UNUSED int mizu_region_suffix_valid(const char *s) {
   const char *q = s;
   while ((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f')) q++;
   return q != s && *q == '_' && mizu_hex_valid(q + 1);
