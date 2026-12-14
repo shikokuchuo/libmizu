@@ -1893,6 +1893,9 @@ static void test_cvt_kernels(void) {
   assert(uo[0] == 0 && uo[1] == 9007199254740993LL &&
          uo[2] == 9223372036854775807LL);
   assert(uo[3] == MIZU_NA_INT64 && uo[4] == MIZU_NA_INT64);
+  mizu_cvt_convert((uint8_t *) uo, (const uint8_t *) us, NULL, 0, 5, u64,
+                   &warn);
+  assert(warn.n_range == 4);
 
   /* the format table: unknown and multi-char formats miss; 'L' resolves
      (classify's special case never consults the table for it) */

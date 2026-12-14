@@ -60,6 +60,8 @@ Versions carry an ABI contract: any wire-format change bumps
 
 ### Changed
 
+- Faster Arrow conversion of numeric, temporal, boolean and dictionary columns
+  on macOS.
 - `mizu_shm_open_view()` and its flags form now fail when the payload tail
   cannot be made read-only, rather than returning a writable view.
 - `mizu_pool_map_caps()` now includes a live-worker count, so map setup no
