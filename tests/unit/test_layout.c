@@ -290,6 +290,149 @@ static void layout_fixture_tests(void) {
   assert(memcmp(r + e.data_offset, "/mizu_remote[1]", 15) == 0);
 }
 
+static uint64_t na_test_rng(uint64_t *state) {
+  uint64_t x = *state;
+  x ^= x >> 12;
+  x ^= x << 25;
+  x ^= x >> 27;
+  *state = x;
+  return x * UINT64_C(0x2545F4914F6CDD1D);
+}
+
+static int na_test_real(uint64_t bits) {
+  return ((bits >> 52) & 0x7FF) == 0x7FF && (uint32_t) bits == 0x7A2u;
+}
+
+static int na_test_at(int type, const unsigned char *src, uint64_t i) {
+  uint64_t re, im;
+  int32_t v32;
+  int64_t v64;
+  switch (type) {
+  case MIZU_TYPE_LGL:
+  case MIZU_TYPE_INT:
+    memcpy(&v32, src + 4 * i, 4);
+    return v32 == MIZU_NA_INT32;
+  case MIZU_TYPE_REAL:
+    memcpy(&re, src + 8 * i, 8);
+    return na_test_real(re);
+  case MIZU_TYPE_CPLX:
+    memcpy(&re, src + 16 * i, 8);
+    memcpy(&im, src + 16 * i + 8, 8);
+    return na_test_real(re) || na_test_real(im);
+  case MIZU_TYPE_INT64:
+    memcpy(&v64, src + 8 * i, 8);
+    return v64 == MIZU_NA_INT64;
+  default:
+    return 0;
+  }
+}
+
+static uint64_t na_test_build_ref(int type, uint8_t *bitmap,
+                                  const unsigned char *src, uint64_t n,
+                                  uint64_t bit_off) {
+  uint64_t nulls = 0;
+  for (uint64_t i = 0; i < n; i++) {
+    const uint64_t bit = bit_off + i;
+    if (na_test_at(type, src, i)) {
+      bitmap[bit >> 3] &= (uint8_t) ~(1u << (bit & 7));
+      nulls++;
+    } else {
+      bitmap[bit >> 3] |= (uint8_t) (1u << (bit & 7));
+    }
+  }
+  return nulls;
+}
+
+static void na_test_fill(int type, unsigned char *src, uint64_t n,
+                         uint64_t *state, int density) {
+  for (uint64_t i = 0; i < n; i++) {
+    const uint64_t r = na_test_rng(state);
+    const int na = density == 0 ? 0 :
+      density == 1 ? (r % 100 == 0 || i == 63 || i == 64) :
+      density == 2 ? (r & 1) != 0 : 1;
+    switch (type) {
+    case MIZU_TYPE_LGL:
+    case MIZU_TYPE_INT: {
+      uint32_t v = na ? (uint32_t) MIZU_NA_INT32 : (uint32_t) r;
+      if (v == (uint32_t) MIZU_NA_INT32 && !na) v = 0;
+      memcpy(src + 4 * i, &v, 4);
+      break;
+    }
+    case MIZU_TYPE_REAL: {
+      uint64_t v = na ? ((r & 8) != 0 ? MIZU_NA_REAL_BITS :
+                                      UINT64_C(0x7FF00000000007A2)) : r;
+      if (!na && (i & 7) == 0) v = UINT64_C(0x7FF8000000000001);
+      if (na_test_real(v) && !na) v ^= 1;
+      memcpy(src + 8 * i, &v, 8);
+      break;
+    }
+    case MIZU_TYPE_CPLX: {
+      uint64_t re = r, im = na_test_rng(state);
+      if (na) {
+        if (r % 3 != 1) re = MIZU_NA_REAL_BITS;
+        if (r % 3 != 0) im = UINT64_C(0x7FF00000000007A2);
+      }
+      if (na_test_real(re) && !na) re ^= 1;
+      if (na_test_real(im) && !na) im ^= 1;
+      memcpy(src + 16 * i, &re, 8);
+      memcpy(src + 16 * i + 8, &im, 8);
+      break;
+    }
+    case MIZU_TYPE_INT64: {
+      uint64_t v = na ? (uint64_t) MIZU_NA_INT64 : r;
+      if (v == (uint64_t) MIZU_NA_INT64 && !na) v = 0;
+      memcpy(src + 8 * i, &v, 8);
+      break;
+    }
+    default:
+      src[i] = (unsigned char) r;
+      break;
+    }
+  }
+}
+
+static void na_build_differential(void) {
+  static const int types[] = {
+    MIZU_TYPE_LGL, MIZU_TYPE_INT, MIZU_TYPE_REAL, MIZU_TYPE_CPLX,
+    MIZU_TYPE_INT64, MIZU_TYPE_RAW, MIZU_TYPE_STR
+  };
+  static const uint64_t lengths[] = {
+    0, 1, 7, 8, 9, 63, 64, 65, 127, 128, 129
+  };
+  static const uint64_t offsets[] = {
+    0, 1, 3, 7, 8, 9, 31, 32, 63, 64, 65, 127
+  };
+  union {
+    uint64_t align;
+    unsigned char bytes[129 * 16 + 1];
+  } source;
+  union {
+    uint64_t align;
+    unsigned char bytes[34];
+  } actual, expected;
+  uint64_t state = UINT64_C(0x9E3779B97F4A7C15);
+  for (size_t t = 0; t < sizeof types / sizeof types[0]; t++) {
+    for (size_t l = 0; l < sizeof lengths / sizeof lengths[0]; l++) {
+      for (size_t o = 0; o < sizeof offsets / sizeof offsets[0]; o++) {
+        for (int density = 0; density < 4; density++) {
+          const uint64_t n = lengths[l], off = offsets[o];
+          na_test_fill(types[t], source.bytes + 1, n, &state, density);
+          const size_t bytes = (size_t) (off + n + 7) / 8;
+          for (size_t k = 0; k < bytes + 2; k++)
+            actual.bytes[k] = expected.bytes[k] =
+              (unsigned char) na_test_rng(&state);
+          const uint64_t got = mizu_na_build(
+            types[t], actual.bytes + 1, source.bytes + 1, n, off);
+          const uint64_t want = na_test_build_ref(
+            types[t], expected.bytes + 1, source.bytes + 1, n, off);
+          assert(got == want);
+          assert(memcmp(actual.bytes, expected.bytes, bytes + 2) == 0);
+        }
+      }
+    }
+  }
+}
+
 static void na_tests(void) {
   uint8_t bm[8];
 
@@ -333,6 +476,12 @@ static void na_tests(void) {
   assert(w == MIZU_NA_REAL_BITS);
   memcpy(&w, &dr[4], 8);
   assert(w == MIZU_NA_REAL_BITS);
+  uint64_t signs[3] = { UINT64_C(0xFFF12345000007A2),
+                        UINT64_C(0x7FF12345000007A2),
+                        UINT64_C(0x7FF12345000007A3) };
+  memset(bm, 0, sizeof bm);
+  assert(mizu_na_build(MIZU_TYPE_REAL, bm, signs, 3, 0) == 2);
+  assert(bm[0] == 0x04);
 
   /* CPLX: either part carrying the payload */
   uint64_t vc[4] = { MIZU_NA_REAL_BITS, 0,      /* re NA */
@@ -376,6 +525,7 @@ int main(void) {
   mizl_tests();
   layout_fixture_tests();
   na_tests();
+  na_build_differential();
   printf("test_layout: OK\n");
   return 0;
 }
