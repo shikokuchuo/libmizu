@@ -46,7 +46,7 @@ This handshake is the only guarantee against lost wakeups.
 No watchdog sits behind it.
 
 On POSIX, each park is timed: an untimed wait restarts silently under SA_RESTART, and a Ctrl-C then surfaces only at the next genuine wake.
-An indefinite park uses `MIZU_PARK_NOMINAL_MS` and relies on directed unparks.
+An indefinite park re-checks the epoch and retries after each `MIZU_PARK_NOMINAL_MS` bound, so only a finite wait reports its timeout; it still relies on directed unparks.
 
 ## Notify endpoints
 

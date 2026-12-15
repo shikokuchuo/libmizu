@@ -40,22 +40,26 @@ void mizu_parker_detach(mizu_parker *pk) {
 }
 
 int mizu_park(mizu_parker *pk, uint32_t snapshot, long timeout_ms) {
-  if (atomic_load_explicit(pk->epoch, memory_order_acquire) != snapshot)
-    return MIZU_PARK_WOKEN;
-  if (timeout_ms == 0) return MIZU_PARK_TIMEOUT;
+  for (;;) {
+    if (atomic_load_explicit(pk->epoch, memory_order_acquire) != snapshot)
+      return MIZU_PARK_WOKEN;
+    if (timeout_ms == 0) return MIZU_PARK_TIMEOUT;
 
-  /* Always timed: an untimed FUTEX_WAIT returns ERESTARTSYS on signal and is
-     silently restarted under SA_RESTART; only the timed wait's
-     ERESTART_RESTARTBLOCK is converted to EINTR when a handler runs. */
-  long ms = timeout_ms < 0 ? MIZU_PARK_NOMINAL_MS : timeout_ms;
-  struct timespec ts = {ms / 1000, (ms % 1000) * 1000000L};
-  long r = syscall(SYS_futex, (uint32_t *) pk->epoch, FUTEX_WAIT, snapshot,
-                   &ts, NULL, 0);
-  if (r == 0) return MIZU_PARK_WOKEN;
-  switch (errno) {
-  case ETIMEDOUT: return MIZU_PARK_TIMEOUT;
-  case EINTR:     return MIZU_PARK_INTR;
-  default:        return MIZU_PARK_WOKEN;    /* EAGAIN: epoch already moved */
+    /* Always timed: an untimed FUTEX_WAIT returns ERESTARTSYS on signal and is
+       silently restarted under SA_RESTART; only the timed wait's
+       ERESTART_RESTARTBLOCK is converted to EINTR when a handler runs. */
+    long ms = timeout_ms < 0 ? mizu_park_nominal_ms() : timeout_ms;
+    struct timespec ts = {ms / 1000, (ms % 1000) * 1000000L};
+    long r = syscall(SYS_futex, (uint32_t *) pk->epoch, FUTEX_WAIT, snapshot,
+                     &ts, NULL, 0);
+    if (r == 0) return MIZU_PARK_WOKEN;
+    switch (errno) {
+    case ETIMEDOUT:
+      if (timeout_ms >= 0) return MIZU_PARK_TIMEOUT;
+      break;
+    case EINTR:     return MIZU_PARK_INTR;
+    default:        return MIZU_PARK_WOKEN;  /* EAGAIN: epoch already moved */
+    }
   }
 }
 

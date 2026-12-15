@@ -692,8 +692,9 @@ MIZU_API void mizu_parker_detach(mizu_parker *pk);
 /** Sleeps while the epoch still equals snapshot, up to timeout_ms
    (0 = poll: never sleeps; < 0 = indefinite. On POSIX an untimed wait
    would silently restart under SA_RESTART and swallow an interrupt until
-   the next genuine wake, so indefinite parks are internally bounded and
-   rely on directed unparks). Returns MIZU_PARK_*. */
+   the next genuine wake, so indefinite parks re-check the epoch and retry
+   after each internal bound, relying on directed unparks). Returns
+   MIZU_PARK_*. */
 MIZU_API int mizu_park(mizu_parker *pk, uint32_t snapshot, long timeout_ms);
 MIZU_API void mizu_unpark(mizu_parker *pk);
 /** The split-waiter form: wakes every sleeper on the epoch word. Only the

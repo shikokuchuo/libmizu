@@ -48,22 +48,26 @@ void mizu_parker_detach(mizu_parker *pk) {
 }
 
 int mizu_park(mizu_parker *pk, uint32_t snapshot, long timeout_ms) {
-  if (atomic_load_explicit(pk->epoch, memory_order_acquire) != snapshot)
-    return MIZU_PARK_WOKEN;
-  if (timeout_ms == 0) return MIZU_PARK_TIMEOUT;
+  for (;;) {
+    if (atomic_load_explicit(pk->epoch, memory_order_acquire) != snapshot)
+      return MIZU_PARK_WOKEN;
+    if (timeout_ms == 0) return MIZU_PARK_TIMEOUT;
 
-  /* Always timed: MIZU_PARK_NOMINAL_MS fits the uint32 microsecond
-     argument, so the clamp never produces 0 (which would mean forever). */
-  long ms = timeout_ms < 0 ? MIZU_PARK_NOMINAL_MS : timeout_ms;
-  uint64_t us64 = (uint64_t) ms * 1000;
-  uint32_t us = us64 > UINT32_MAX ? UINT32_MAX : (uint32_t) us64;
-  int r = __ulock_wait(UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO,
-                       (void *) pk->epoch, snapshot, us);
-  if (r >= 0) return MIZU_PARK_WOKEN;
-  switch (-r) {
-  case ETIMEDOUT: return MIZU_PARK_TIMEOUT;
-  case EINTR:     return MIZU_PARK_INTR;
-  default:        return MIZU_PARK_WOKEN;
+    /* Always timed: MIZU_PARK_NOMINAL_MS fits the uint32 microsecond
+       argument, so the clamp never produces 0 (which would mean forever). */
+    long ms = timeout_ms < 0 ? mizu_park_nominal_ms() : timeout_ms;
+    uint64_t us64 = (uint64_t) ms * 1000;
+    uint32_t us = us64 > UINT32_MAX ? UINT32_MAX : (uint32_t) us64;
+    int r = __ulock_wait(UL_COMPARE_AND_WAIT_SHARED | ULF_NO_ERRNO,
+                         (void *) pk->epoch, snapshot, us);
+    if (r >= 0) return MIZU_PARK_WOKEN;
+    switch (-r) {
+    case ETIMEDOUT:
+      if (timeout_ms >= 0) return MIZU_PARK_TIMEOUT;
+      break;
+    case EINTR:     return MIZU_PARK_INTR;
+    default:        return MIZU_PARK_WOKEN;
+    }
   }
 }
 

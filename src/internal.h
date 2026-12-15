@@ -273,9 +273,21 @@ static inline MIZU_MAYBE_UNUSED uint64_t mizu_spin_learn(double gap_ns, uint64_t
 
 /* POSIX parks are always timed: an untimed wait is silently restarted
    under SA_RESTART and would swallow Ctrl-C until the next genuine wake,
-   so "indefinite" (timeout_ms < 0) uses this nominal bound and relies on
+   so "indefinite" (timeout_ms < 0) retries this nominal bound and relies on
    directed unparks. Windows uses INFINITE there. */
 #define MIZU_PARK_NOMINAL_MS 3600000L
+
+#ifdef MIZU_TEST_HOOKS
+extern long mizu_park_test_nominal_ms;
+#endif
+
+static inline MIZU_MAYBE_UNUSED long mizu_park_nominal_ms(void) {
+#ifdef MIZU_TEST_HOOKS
+  return mizu_park_test_nominal_ms;
+#else
+  return MIZU_PARK_NOMINAL_MS;
+#endif
+}
 
 /* Interrupt-latency bound on parks from interactive processes. */
 #ifdef _WIN32

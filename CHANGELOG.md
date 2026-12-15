@@ -114,6 +114,8 @@ Versions carry an ABI contract: any wire-format change bumps
 
 ### Fixed
 
+- `mizu_park()` with a negative timeout no longer returns
+  `MIZU_PARK_TIMEOUT` after one hour on POSIX.
 - Channel, pool and morsel validators now reject oversized geometries
   consistently with creation.
 - `mizu_arrow_col_info` now clears its output when rejecting an invalid

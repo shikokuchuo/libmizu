@@ -131,13 +131,18 @@ static void *eintr_park_main(void *arg) {
   return (void *) rc;
 }
 
+struct delayed_unpark_args {
+  mizu_parker *pk;
+  long delay_ns;
+};
+
 /* An unpark on a short delay: the indefinite park wakes from its sleep,
    never waiting out the nominal bound. */
 static void *delayed_unpark(void *arg) {
-  mizu_parker *pk = arg;
-  struct timespec ts = { 0, 1000000 };
+  struct delayed_unpark_args *a = arg;
+  struct timespec ts = { 0, a->delay_ns };
   nanosleep(&ts, NULL);
-  mizu_unpark(pk);
+  mizu_unpark(a->pk);
   return NULL;
 }
 
@@ -410,9 +415,18 @@ int main(void) {
   /* an indefinite park (timeout < 0) sleeps for the nominal bound unless
      unparked — never the untimed-wait swallow */
   pthread_t un;
-  assert(pthread_create(&un, NULL, delayed_unpark, &pk) == 0);
+  struct delayed_unpark_args ua = { &pk, 1000000 };
+  assert(pthread_create(&un, NULL, delayed_unpark, &ua) == 0);
   assert(mizu_park(&pk, mizu_parker_snapshot(&pk), -1) == MIZU_PARK_WOKEN);
   assert(pthread_join(un, NULL) == 0);
+#ifdef MIZU_TEST_HOOKS
+  ua.delay_ns = 25000000;
+  mizu_park_test_nominal_ms = 1;
+  assert(pthread_create(&un, NULL, delayed_unpark, &ua) == 0);
+  assert(mizu_park(&pk, mizu_parker_snapshot(&pk), -1) == MIZU_PARK_WOKEN);
+  assert(pthread_join(un, NULL) == 0);
+  mizu_park_test_nominal_ms = MIZU_PARK_NOMINAL_MS;
+#endif
 #endif
   mizu_parker_detach(&pk);
   mizu_shm_close(ctl, 1);

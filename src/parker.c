@@ -3,6 +3,10 @@
 
 #include "internal.h"
 
+#ifdef MIZU_TEST_HOOKS
+long mizu_park_test_nominal_ms = MIZU_PARK_NOMINAL_MS;
+#endif
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
