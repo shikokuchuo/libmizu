@@ -1242,6 +1242,18 @@ static void test_collect_any(void) {
   assert(mizu_pool_collect_any(ctrl, &t3, 1, &idx, &obj, 1000) == MIZU_ERR);
   assert(idx == 0);
   assert(strcmp(mizu_pool_error(ctrl), "task cancelled or pool stopped") == 0);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+
+  mizu_task e1 = submit_bytes(ctrl, "err", 3);
+  mizu_task e2 = submit_bytes(ctrl, "ok", 2);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  mizu_task es[2] = { e1, e2 };
+  obj = NULL;
+  assert(mizu_pool_collect_any(ctrl, es, 2, &idx, &obj, 0) == MIZU_ERR);
+  assert(idx == 0 && obj == NULL);
+  assert(strcmp(mizu_pool_error(ctrl), "task failed: boom") == 0);
+  collect_bytes(ctrl, &e2, "ok", 2);
   pool_end();
   puts("ok collect_any");
 }
@@ -1265,6 +1277,12 @@ static void test_collect_all(void) {
 
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  err = 99;
+  consumed = 99;
+  assert(mizu_pool_collect_all(ctrl, ts, 3, vals, &err, &consumed, 0) ==
+         MIZU_TIMEOUT);
+  assert(err == 3 && consumed == 0);
+  assert(vals[0] == NULL && vals[1] == NULL && vals[2] == NULL);
   assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
   err_read = 1;
   assert(mizu_pool_collect_all(ctrl, ts, 3, vals, &err, &consumed, 1000) ==
@@ -1329,6 +1347,81 @@ static void test_collect_all(void) {
   collect_bytes(ctrl, &u3, "ok", 2);
   pool_end();
   puts("ok collect_all");
+}
+
+static mizu_shm *ctrl_words(_Atomic uint64_t **parked, mizu_wk_slot **w0,
+                            unsigned char **results, uint32_t *slot_bytes);
+
+static mizu_rs_hdr *take_back_rs;
+static uint64_t take_back_word;
+
+static void collect_take_back(mizu_pool *p) {
+  (void) p;
+  mizu_pool_release_test_hook = NULL;
+  uint64_t expected = take_back_word;
+  assert(atomic_compare_exchange_strong(
+    &take_back_rs->state, &expected,
+    mizu_rs_pack(mizu_rs_seq(expected), 0, MIZU_RS_RUNNING)));
+}
+
+/* A rival wins DIED -> RUNNING inside the terminal claim: the retry must
+   use a fresh predicate, not resolution's cached terminal verdict. */
+static void test_collect_set_take_back(void) {
+  for (int all = 0; all < 2; all++) {
+    pool_pair(1, (mizu_pool_opts) {0});
+    _Atomic uint64_t *parked;
+    mizu_wk_slot *w0;
+    unsigned char *results;
+    uint32_t slot_bytes;
+    mizu_shm *shm = ctrl_words(&parked, &w0, &results, &slot_bytes);
+    mizu_task ts[2] = { submit_bytes(ctrl, "a", 1),
+                        submit_bytes(ctrl, "b", 1) };
+    take_back_rs = (mizu_rs_hdr *)
+      (results + (size_t) mizu_task_rs_index(&ts[0]) * slot_bytes);
+    mizu_rs_hdr *rs2 = (mizu_rs_hdr *)
+      (results + (size_t) mizu_task_rs_index(&ts[1]) * slot_bytes);
+    take_back_word = mizu_rs_pack(
+      mizu_rs_seq(atomic_load(&take_back_rs->state)), 1, MIZU_RS_DIED);
+    atomic_store(&take_back_rs->state, take_back_word);
+    if (all)
+      atomic_store(&rs2->state,
+                   mizu_rs_pack(mizu_rs_seq(atomic_load(&rs2->state)), 1,
+                                MIZU_RS_DIED));
+    mizu_pool_release_test_hook = collect_take_back;
+
+    size_t idx = 9, err = 9, consumed = 9;
+    void *obj = NULL;
+    void *vals[2] = { NULL, NULL };
+    mizu_status rc = all ?
+      mizu_pool_collect_all(ctrl, ts, 2, vals, &err, &consumed, 0) :
+      mizu_pool_collect_any(ctrl, ts, 2, &idx, &obj, 0);
+    assert(rc == MIZU_TIMEOUT);
+    assert(mizu_rs_st(atomic_load(&take_back_rs->state)) == MIZU_RS_RUNNING);
+    if (all) assert(err == 2 && consumed == 0);
+    assert(obj == NULL && vals[0] == NULL && vals[1] == NULL);
+    assert(mizu_pool_release_test_hook == NULL);
+
+    atomic_store(&take_back_rs->state, take_back_word);
+    rc = all ?
+      mizu_pool_collect_all(ctrl, ts, 2, vals, &err, &consumed, 0) :
+      mizu_pool_collect_any(ctrl, ts, 2, &idx, &obj, 0);
+    assert(rc == MIZU_ERR);
+    assert((all ? err : idx) == 0);
+    assert(strcmp(mizu_pool_error(ctrl),
+                  "worker died while executing this task") == 0);
+    if (all) {
+      obj = NULL;
+      assert(mizu_pool_collect(ctrl, &ts[1], &obj, 0) == MIZU_ERR);
+      assert(strcmp(mizu_pool_error(ctrl),
+                    "worker died while executing this task") == 0);
+    }
+    assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+    assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+    if (!all) collect_bytes(ctrl, &ts[1], "b", 1);
+    mizu_shm_close(shm, 0);
+    pool_end();
+  }
+  puts("ok collect_set_take_back");
 }
 
 /* Batch collect: terminal items claimed in input order, live items
@@ -5587,6 +5680,7 @@ int main(void) {
 #endif
   test_collect_any();
   test_collect_all();
+  test_collect_set_take_back();
   test_collect_terminal();
   test_introspection();
   test_map_support();

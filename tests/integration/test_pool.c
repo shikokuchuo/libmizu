@@ -491,6 +491,28 @@ static void test_stop_live_workers(void) {
     mizu_bytes_free(b);
   }
 
+  for (int i = 0; i < 4; i++) {
+    mizu_bytes b = { (void *) words[i], 2 };
+    assert(mizu_pool_submit(ctrl, &b, &ts[i], 5000) == MIZU_OK);
+  }
+  for (int i = 0; i < 4; i++) {
+    int ready = 0;
+    for (int j = 0; j < 2000 && !ready; j++) {
+      ready = mizu_pool_task_state(ctrl, &ts[i]) == MIZU_RS_OK;
+      if (!ready) sleep_ms(5);
+    }
+    assert(ready);
+  }
+  size_t idx = 99;
+  void *obj = NULL;
+  assert(mizu_pool_collect_any(ctrl, ts, 4, &idx, &obj, 0) == MIZU_OK);
+  assert(idx == 0);
+  mizu_bytes_free(obj);
+  assert(mizu_pool_collect_all(ctrl, ts + 1, 3, vals, &err, NULL, 0) ==
+         MIZU_OK);
+  assert(err == 3);
+  for (int i = 0; i < 3; i++) mizu_bytes_free(vals[i]);
+
   assert(mizu_pool_stop(ctrl, 5000) == MIZU_OK);
   assert(wait_exit(w0) == 0);
   assert(wait_exit(w1) == 0);
