@@ -4398,7 +4398,9 @@ static void pool_any_unannounce(mizu_rs_hdr **rss, size_t n) {
 }
 
 static mizu_status pool_collect_resolve(mizu_pool *p, const mizu_task *tasks,
-                                       size_t n, mizu_rs_hdr ***rss_out) {
+                                       size_t n, const int all,
+                                       mizu_rs_hdr ***rss_out, int *resolved,
+                                       size_t *found, int32_t *st) {
   if (tasks == NULL || n == 0) {
     mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
                    "expected a non-empty task array");
@@ -4413,6 +4415,8 @@ static mizu_status pool_collect_resolve(mizu_pool *p, const mizu_task *tasks,
     mizu_err_record(&p->h, MIZU_ERRCAT_NOMEMORY, "allocation failure");
     return MIZU_ERR;
   }
+  size_t live = 0, first = n;
+  int32_t first_st = MIZU_RS_PENDING;
   for (size_t i = 0; i < n; i++) {
     if (mizu_task_rs_index(&tasks[i]) >= p->hdr.result_slots) {
       mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "invalid task handle");
@@ -4420,14 +4424,25 @@ static mizu_status pool_collect_resolve(mizu_pool *p, const mizu_task *tasks,
       return MIZU_ERR;
     }
     mizu_rs_hdr *rs = pool_rs(p, mizu_task_rs_index(&tasks[i]));
-    if (!pool_seq_match(rs, mizu_task_seq(&tasks[i]))) {
+    uint64_t cur = rs_load(rs);
+    if (!pool_word_match(cur, mizu_task_seq(&tasks[i]))) {
       mizu_err_record(&p->h, MIZU_ERRCAT_OTHER,
                      "task handle already collected or invalidated");
       free(rss);
       return MIZU_ERR;
     }
     rss[i] = rs;
+    int32_t si = mizu_rs_st(cur);
+    if (mizu_rs_live(si)) {
+      live++;
+    } else if (first == n) {
+      first = i;
+      first_st = si;
+    }
   }
+  if (found != NULL) *found = first;
+  if (st != NULL) *st = first_st;
+  *resolved = all ? live == 0 : first < n;
   *rss_out = rss;
   return MIZU_OK;
 }
@@ -4438,22 +4453,31 @@ static mizu_status pool_collect_resolve(mizu_pool *p, const mizu_task *tasks,
    standing for the caller to withdraw; any other status has withdrawn
    them. The caller owns and frees rss on every return. `all` is a
    constant at both call sites, so the forced inline folds the predicate
-   choice away.
+   choice away. resolved carries resolution's verdict into only the first
+   pass, then stays -1; owner-death teardown invalidates it before use.
    deadline and t_wait persist across a caller's take-back retry. */
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((always_inline))
 #endif
 static inline mizu_status pool_wait_set(mizu_pool *p, mizu_rs_hdr **rss,
-                                       size_t n, const int all,
+                                       size_t n, const int all, int *resolved,
                                        double timeout_ms, double *deadline,
                                        double *t_wait, size_t *found,
                                        int32_t *st) {
 #define POOL_SET_DONE() \
   (all ? pool_all_terminal(rss, n) : pool_any_terminal(rss, n, found, st))
   for (;;) {
-    if (atomic_load_explicit(&p->owner_dead, memory_order_acquire) != 0)
+    if (atomic_load_explicit(&p->owner_dead, memory_order_acquire) != 0) {
       pool_orphan_teardown_try(p);
-    if (POOL_SET_DONE()) break;
+      *resolved = -1;
+    }
+    if (*resolved >= 0) {
+      int done = *resolved;
+      *resolved = -1;
+      if (done) break;
+    } else if (POOL_SET_DONE()) {
+      break;
+    }
 
     if (p->role == MIZU_ROLE_WORKER && p->wk_slot >= 0 &&
         p->h.binding.exec != NULL) {
@@ -4548,18 +4572,20 @@ mizu_status mizu_pool_collect_any(mizu_pool *p, const mizu_task *tasks,
     return MIZU_ERR;
   }
   mizu_rs_hdr **rss;
-  if (pool_collect_resolve(p, tasks, n, &rss) != MIZU_OK) return MIZU_ERR;
-
   double deadline = -1;
   double t_wait = -1;
-  size_t found = 0;
-  int32_t st = MIZU_RS_PENDING;
+  size_t found;
+  int32_t st;
+  int resolved;
+  if (pool_collect_resolve(p, tasks, n, 0, &rss, &resolved, &found, &st) !=
+      MIZU_OK)
+    return MIZU_ERR;
   int taken_back;
 
 again:
   {
-    mizu_status ws = pool_wait_set(p, rss, n, 0, timeout_ms, &deadline,
-                                  &t_wait, &found, &st);
+    mizu_status ws = pool_wait_set(p, rss, n, 0, &resolved, timeout_ms,
+                                  &deadline, &t_wait, &found, &st);
     if (ws != MIZU_OK) {
       free(rss);
       return ws;
@@ -4594,16 +4620,18 @@ static mizu_status pool_collect_all_impl(mizu_pool *p, const mizu_task *tasks,
      an interrupt, a stale handle — the terminal path overwrites it */
   if (err_index_out != NULL) *err_index_out = n;
   mizu_rs_hdr **rss;
-  if (pool_collect_resolve(p, tasks, n, &rss) != MIZU_OK) return MIZU_ERR;
-
   double deadline = -1;
   double t_wait = -1;
+  int resolved;
+  if (pool_collect_resolve(p, tasks, n, 1, &rss, &resolved, NULL, NULL) !=
+      MIZU_OK)
+    return MIZU_ERR;
   int taken_back;
 
 again:
   {
-    mizu_status ws = pool_wait_set(p, rss, n, 1, timeout_ms, &deadline,
-                                  &t_wait, NULL, NULL);
+    mizu_status ws = pool_wait_set(p, rss, n, 1, &resolved, timeout_ms,
+                                  &deadline, &t_wait, NULL, NULL);
     if (ws != MIZU_OK) {
       free(rss);
       return ws;

@@ -64,6 +64,14 @@ static pthread_t tids[MAX_WORKERS];
 static struct worker_arg worker_args[MAX_WORKERS];
 static uint8_t *payload;
 static size_t payload_len;
+static int terminal_obj;
+static mizu_task terminal_tasks[CHUNK];
+
+static void *terminal_read(const mizu_slot_hdr *hdr, const uint8_t *payload,
+                           size_t limit, mizu_read_ctx *ctx) {
+  (void) hdr; (void) payload; (void) limit;
+  return ctx->outcome == MIZU_RS_CANCEL ? &terminal_obj : NULL;
+}
 
 static void *worker_main(void *arg) {
   struct worker_arg *a = arg;
@@ -79,10 +87,10 @@ static void *worker_main(void *arg) {
 }
 
 /* A pool of `workers` in-process workers and a payload of `len` bytes. */
-static int pool_open(uint32_t workers, size_t len) {
+static int pool_open(uint32_t workers, size_t len, int terminal) {
   mizu_pool_opts opts;
   mizu_pool_opts_init(&opts);
-  opts.max_workers = workers;
+  opts.max_workers = workers != 0 ? workers : 1;
   opts.max_submitters = 2;
   opts.injection_cap = 1024;
   opts.per_worker_cap = 1024;
@@ -90,6 +98,7 @@ static int pool_open(uint32_t workers, size_t len) {
   opts.slot_size = 512;
   mizu_binding b;
   mizu_binding_bytes(&b);
+  if (terminal) b.read = terminal_read;
   if (mizu_pool_create(&ctrl, &opts, &b) != MIZU_OK) return 1;
   char token[64];
   if (mizu_pool_token(ctrl, token, sizeof(token)) != MIZU_OK) return 1;
@@ -101,7 +110,9 @@ static int pool_open(uint32_t workers, size_t len) {
     if (pthread_create(&tids[i], NULL, worker_main, &worker_args[i]) != 0)
       return 1;
   }
-  if (mizu_pool_ready_wait(ctrl, slots, workers, 30000) != MIZU_OK) return 1;
+  if (workers != 0 &&
+      mizu_pool_ready_wait(ctrl, slots, workers, 30000) != MIZU_OK)
+    return 1;
   pool_workers = workers;
   payload_len = len;
   payload = malloc(len != 0 ? len : 1);
@@ -118,11 +129,37 @@ static void pool_close(void) {
   payload = NULL;
 }
 
-static int open_nil(void) { return pool_open(1, 0); }
-static int open_4k(void) { return pool_open(1, 4096); }
-static int open_w1(void) { return pool_open(1, 8); }
-static int open_w2(void) { return pool_open(2, 8); }
-static int open_w4(void) { return pool_open(4, 8); }
+static int open_nil(void) { return pool_open(1, 0, 0); }
+static int open_4k(void) { return pool_open(1, 4096, 0); }
+static int open_w1(void) { return pool_open(1, 8, 0); }
+static int open_w2(void) { return pool_open(2, 8, 0); }
+static int open_w4(void) { return pool_open(4, 8, 0); }
+
+static int open_terminal(void) {
+  if (pool_open(0, 0, 1) != 0) return 1;
+  mizu_bytes b = { NULL, 0 };
+  void *objs[CHUNK];
+  for (int i = 0; i < CHUNK; i++) objs[i] = &b;
+  size_t n_out = 0;
+  if (mizu_pool_submit_batch(ctrl, objs, CHUNK, terminal_tasks, &n_out,
+                             30000) != MIZU_OK || n_out != CHUNK)
+    return 1;
+  for (int i = 0; i < CHUNK; i++)
+    if (mizu_pool_cancel(ctrl, &terminal_tasks[i]) != 1) return 1;
+  return 0;
+}
+
+static int collect_terminal(size_t ops) {
+  for (size_t i = 0; i < ops; i++) {
+    void *vals[CHUNK];
+    size_t err = CHUNK;
+    if (mizu_pool_collect_all(ctrl, terminal_tasks, CHUNK, vals, &err, NULL,
+                              0) != MIZU_OK ||
+        err != 0 || vals[0] != &terminal_obj)
+      return 1;
+  }
+  return 0;
+}
 
 static int roundtrip(size_t ops) {
   mizu_bytes b = { payload, payload_len };
@@ -201,6 +238,11 @@ static const bench_row rows[] = {
   STEAL("1", open_w1, "core", "pool"),
   STEAL("2", open_w2, "pool"),
   STEAL("4", open_w4, "pool"),
+  { "pool.collect_all.terminal512", "pool.collect",
+    "pool_collect_all_terminal_512", "us/batch", 0, 1e6, 20000,
+    { "pool", NULL },
+    "collect_all of 512 already-cancelled tasks",
+    open_terminal, collect_terminal, pool_close },
 };
 
 int main(int argc, char **argv) {

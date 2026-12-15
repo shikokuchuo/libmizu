@@ -60,6 +60,8 @@ Versions carry an ABI contract: any wire-format change bumps
 
 ### Changed
 
+- Faster `mizu_pool_collect_any()` when any task has finished and
+  `mizu_pool_collect_all()` when every task has finished.
 - Faster `mizu_na_build()` validity bitmap construction.
 - Faster Arrow conversion of numeric, temporal, boolean and dictionary columns
   on macOS.
