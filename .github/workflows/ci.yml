@@ -14,6 +14,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-26.04-arm, macos-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - run: make
@@ -59,6 +60,7 @@ jobs:
   # past MIZU_API.
   exports:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - run: make
@@ -70,6 +72,7 @@ jobs:
   # must match the clang that produced the profraw.
   coverage:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -88,12 +91,14 @@ jobs:
   # ASan+UBSan catch what the torn-byte parsers would otherwise hide.
   fuzz:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - run: make test-fuzz
 
   sanitizers:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -115,6 +120,7 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - run: tools\build-win.bat test
@@ -123,6 +129,7 @@ jobs:
   # UCRT) — this leg guards that toolchain.
   windows-mingw:
     runs-on: windows-latest
+    timeout-minutes: 30
     defaults:
       run:
         shell: msys2 {0}

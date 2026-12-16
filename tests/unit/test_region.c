@@ -410,8 +410,11 @@ int main(void) {
   /* an indefinite park (timeout < 0) sleeps for the nominal bound unless
      unparked — never the untimed-wait swallow */
   pthread_t un;
+  /* snapshot first: one taken after the unparker starts can already hold
+     its bump, and the park then sleeps out the nominal bound */
+  snap = mizu_parker_snapshot(&pk);
   assert(pthread_create(&un, NULL, delayed_unpark, &pk) == 0);
-  assert(mizu_park(&pk, mizu_parker_snapshot(&pk), -1) == MIZU_PARK_WOKEN);
+  assert(mizu_park(&pk, snap, -1) == MIZU_PARK_WOKEN);
   assert(pthread_join(un, NULL) == 0);
 #endif
   mizu_parker_detach(&pk);

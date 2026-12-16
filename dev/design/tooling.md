@@ -218,7 +218,7 @@ needs no flag: the next `record` stores it.
 ## CI
 
 - `.github/workflows/ci.yml` — legs: `build-test` (matrix: ubuntu-latest,
-  ubuntu-24.04-arm, macos-latest, macos-15-intel) runs `make`, `make test`,
+  ubuntu-26.04-arm, macos-latest, macos-26-intel) runs `make`, `make test`,
   `make test-tools`, `make test-integration`, the interop-corpus `--check` (regenerating must
   be a clean diff), and the amalgamation test (compiles unit tests against
   `mizu.c`, runs public and both ext-form consumers with no defines, and proves
@@ -231,6 +231,8 @@ needs no flag: the next `record` stores it.
   the unit tier plus the ext-surface proof linked against the DLL
   (the Windows-side ABI check); `windows-mingw` (windows-latest, MSYS2
   UCRT64 gcc) runs `make test`, guarding the R package's Rtools toolchain.
+  Every job carries `timeout-minutes`, so a hung test fails the leg in
+  minutes instead of holding the runner to the platform limit.
 - `.github/workflows/release.yml` — on `v*` tags: checks tag matches
   `MIZU_VERSION`, generates the amalgamation for the release.
 - `.github/workflows/docs.yml` — on pushes to main: builds the doxygen
