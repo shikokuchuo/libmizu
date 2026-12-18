@@ -79,6 +79,8 @@ Versions carry an ABI contract: any wire-format change bumps
 - Faster inline Arrow frame writes, especially for string and dictionary
   columns and wide frames.
 - Faster Arrow validation and keeperless pool result publication.
+- Faster `mizu_pool_submit()` and `mizu_result_publish()` for self-contained
+  payloads.
 - `mizu_morsel_lost`, `mizu_arrow_write_ix` and `mizu_arrow_write_ix_col`
   (binding-author tier) now validate their output capacities before writing.
 - `mizu_arrow_col_utf8` (binding-author tier) also concatenates a null-free

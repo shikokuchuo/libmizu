@@ -2120,7 +2120,10 @@ static void pool_commit_entry(mizu_pool *p, mizu_keeper *keepers,
                               uint32_t local, mizu_rs_hdr *rs,
                               mizu_entry_hdr *eh, uint32_t rs_index,
                               uint64_t seq, uint16_t flags) {
-  mizu_keeper_commit(&p->h, keepers, local);
+  MIZU_ASSERT(p->h.fl.staging_kind != MIZU_KEEP_FREE ||
+              (p->h.fl.staging == NULL && p->h.fl.staging_pin == NULL));
+  if (p->h.fl.staging_kind != MIZU_KEEP_FREE)
+    mizu_keeper_commit(&p->h, keepers, local);
   p->rs_cursor = local + 1;
   atomic_store_explicit(&rs->waiter_slot, -1, memory_order_relaxed);
   MIZU_ASSERT(mizu_rs_st(rs_load(rs)) == MIZU_RS_FREE);
@@ -3472,6 +3475,8 @@ static int pool_publish_tail(mizu_result_sink *sink, int ok) {
   mizu_pool *p = sink->p;
   mizu_rs_hdr *rs = sink->rs;
   uint8_t kind = p->h.fl.staging_kind;
+  MIZU_ASSERT(kind != MIZU_KEEP_FREE ||
+              (p->h.fl.staging == NULL && p->h.fl.staging_pin == NULL));
   pool_count_spill(p, (uint32_t) sink->sub_slot, &rs->ph);
   p->st_tasks++;
   /* The publish CAS expects this claim's own word — RUNNING, this worker,
@@ -3487,20 +3492,19 @@ static int pool_publish_tail(mizu_result_sink *sink, int ok) {
        keeper before any reap visit ran; the slot was freed and recommitted
        in between, so that region surrenders rather than leaking */
     mizu_keeper_release(&p->h, p->keepers, sink->rs_index);
-    mizu_keeper_commit(&p->h, p->keepers, sink->rs_index);
-    /* a spilled result region's consumer is the task's submitter — key
-       the zc entry so the submitter-death backstop can force-reclaim it */
-    if (p->keepers[sink->rs_index].kind == MIZU_KEEP_ZC) {
-      p->keepers[sink->rs_index].key =
-        MIZU_LED_KEY(MIZU_LED_SUB, sink->sub_slot);
-      p->keepers[sink->rs_index].pid =
-        sink->sub_slot < p->hdr.max_submitters ? p->sub[sink->sub_slot].pid
-                                               : 0;
-    }
-    /* a keeperless result (the self-contained kinds) pins nothing: no
-       record */
-    if (kind != MIZU_KEEP_FREE)
+    if (kind != MIZU_KEEP_FREE) {
+      mizu_keeper_commit(&p->h, p->keepers, sink->rs_index);
+      /* a spilled result region's consumer is the task's submitter — key
+         the zc entry so the submitter-death backstop can force-reclaim it */
+      if (p->keepers[sink->rs_index].kind == MIZU_KEEP_ZC) {
+        p->keepers[sink->rs_index].key =
+          MIZU_LED_KEY(MIZU_LED_SUB, sink->sub_slot);
+        p->keepers[sink->rs_index].pid =
+          sink->sub_slot < p->hdr.max_submitters ? p->sub[sink->sub_slot].pid
+                                                 : 0;
+      }
       pool_rk_add(p, sink->rs_index, sink->seq);
+    }
     pool_unpark_result_waiter(p, rs);
   } else {
     /* cancelled while we ran: drop the result, return the slot — a spilled
