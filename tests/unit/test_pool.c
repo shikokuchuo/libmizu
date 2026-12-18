@@ -39,7 +39,8 @@ enum exec_mode {
   EXEC_PUBLISH_RETURN,
   EXEC_ERR_PUBLISH_RETURN,
   EXEC_CANCEL_SELF_SUBMIT,
-  EXEC_REHOME_ABORT
+  EXEC_REHOME_ABORT,
+  EXEC_MIXED_REUSE
 };
 static enum exec_mode exec_mode = EXEC_ECHO;
 static int err_read = 0;   /* read_fn returns the ERR envelope's bytes */
@@ -165,6 +166,19 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
   case EXEC_REHOME_ABORT:
     assert(mizu_pool_help_once(sink->p) == 1);
     return 0;
+  case EXEC_MIXED_REUSE: {
+    void *obj = NULL;
+    assert(mizu_pool_collect(ctrl, &cur_task, &obj, 1000) == MIZU_OK);
+    mizu_bytes_free(obj);
+    mizu_bytes b = { (void *) "ok", 2 };
+    assert(mizu_pool_submit(ctrl, &b, &mid_task, 1000) == MIZU_OK);
+    exec_mode = EXEC_ECHO;
+    assert(mizu_pool_help_once(sink->p) == 1);
+    assert(mizu_handle_of(sink->p)->fl.n == 1);
+    mizu_bytes outer = { (void *) "outer", 5 };
+    assert(mizu_result_publish(sink, &outer) == 1);
+    return 0;
+  }
   case EXEC_PUBLISH_STAGE_FAIL: {
     /* the publish's stage failure is an infrastructure failure */
     const uint8_t *bytes = NULL;
@@ -3014,6 +3028,35 @@ static void test_rk_reuse(void) {
   puts("ok rk_reuse");
 }
 
+static void test_rk_mixed_reuse(void) {
+  pool_pair(1, (mizu_pool_opts) { .max_submitters = 1, .result_slots = 2 });
+  mizu_handle *h = mizu_handle_of(wk);
+  size_t n = 100 * 1024;
+  unsigned char *big = malloc(n);
+  assert(big != NULL);
+  for (size_t i = 0; i < n; i++) big[i] = (unsigned char) (i * 23u);
+
+  cur_task = submit_bytes(ctrl, big, n);
+  assert(mizu_task_rs_index(&cur_task) == 0);
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  assert(h->fl.n == 0);
+
+  mizu_task outer = submit_bytes(ctrl, "outer", 5);
+  assert(mizu_task_rs_index(&outer) == 1);
+  exec_mode = EXEC_MIXED_REUSE;
+  assert(mizu_pool_step(wk, 0) == MIZU_STEP_TASK);
+  assert(mizu_task_rs_index(&mid_task) == 0);
+  assert(h->fl.n == 1);
+
+  assert(mizu_pool_leave(wk) == MIZU_OK);
+  assert(mizu_pool_lame_duck(wk) == 1);
+  collect_bytes(ctrl, &mid_task, "ok", 2);
+  collect_bytes(ctrl, &outer, "outer", 5);
+  free(big);
+  pool_end();
+  puts("ok rk_mixed_reuse");
+}
+
 /* Keeperless results never reserve the keeper-drop tables; a retained
    result still reports its reservation failure as infrastructure. */
 static void test_rk_keeperless(void) {
@@ -5659,6 +5702,7 @@ int main(void) {
   test_map_caps_errors();
   test_batch_nested();
   test_rk_reuse();
+  test_rk_mixed_reuse();
   test_rk_keeperless();
   test_batch_more();
   test_fairness();
