@@ -467,6 +467,9 @@ const char *mizu_pool_hdr_validate(const void *region, size_t region_size,
 extern void (*mizu_pool_stop_test_hook)(mizu_pool *, uint32_t, uint32_t, int);
 /* Unit seam immediately before a terminal-to-FREE consume. */
 extern void (*mizu_pool_release_test_hook)(mizu_pool *);
+/* Unit seam around the runner re-home handoff: 0 before publication,
+   1 between deque publication and the announce clear. */
+extern void (*mizu_pool_rehome_test_hook)(mizu_pool *, int);
 /* Force the byte-stream reservation's post-arena spill failure. */
 extern int mizu_stage_bytes_test_fail;
 /* Replace the view tail's platform protection call; NULL uses the OS. */

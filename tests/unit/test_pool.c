@@ -38,7 +38,8 @@ enum exec_mode {
   EXEC_NESTED_HELP_ABANDON,
   EXEC_PUBLISH_RETURN,
   EXEC_ERR_PUBLISH_RETURN,
-  EXEC_CANCEL_SELF_SUBMIT
+  EXEC_CANCEL_SELF_SUBMIT,
+  EXEC_REHOME_ABORT
 };
 static enum exec_mode exec_mode = EXEC_ECHO;
 static int err_read = 0;   /* read_fn returns the ERR envelope's bytes */
@@ -161,6 +162,9 @@ static int test_exec(const mizu_slot_hdr *hdr, const uint8_t *payload,
     assert(mizu_result_publish(sink, &b) == 0);
     return 0;
   }
+  case EXEC_REHOME_ABORT:
+    assert(mizu_pool_help_once(sink->p) == 1);
+    return 0;
   case EXEC_PUBLISH_STAGE_FAIL: {
     /* the publish's stage failure is an infrastructure failure */
     const uint8_t *bytes = NULL;
@@ -1549,6 +1553,53 @@ static void test_introspection(void) {
   collect_bytes(ctrl, &t2, "b", 1);
   pool_end();
   puts("ok introspection");
+}
+
+static int rehome_stage;
+
+static void rehome_abort(mizu_pool *p, int stage) {
+  (void) p;
+  if (stage == rehome_stage) longjmp(abandon_jmp, 1);
+}
+
+static void run_rehome_death(int stage) {
+  pool_pair(2, (mizu_pool_opts) { .max_workers = 2 });
+  mizu_task outer = submit_bytes(ctrl, "outer", 5);
+  mizu_bytes b = { (void *) "runner", 6 };
+  mizu_task runner;
+  assert(mizu_pool_submit_flags(ctrl, &b, MIZU_ENTRY_RUNNER, &runner, 0) ==
+         MIZU_OK);
+  rehome_stage = stage;
+  exec_mode = EXEC_REHOME_ABORT;
+  mizu_pool_rehome_test_hook = rehome_abort;
+  if (setjmp(abandon_jmp) == 0) {
+    (void) mizu_pool_step(wk, 0);
+    assert(0);
+  }
+  mizu_pool_rehome_test_hook = NULL;
+  exec_mode = EXEC_ECHO;
+  mizu_pool_destroy(wk);
+  wk = NULL;
+
+  void *obj = NULL;
+  assert(mizu_pool_collect(ctrl, &outer, &obj, 250) == MIZU_ERR);
+  assert(strcmp(mizu_pool_error(ctrl),
+                "worker died while executing this task") == 0);
+  if (stage == 0) {
+    assert(mizu_pool_task_state(ctrl, &runner) == MIZU_RS_DIED);
+    assert(mizu_pool_collect(ctrl, &runner, &obj, 0) == MIZU_ERR);
+  } else {
+    assert(mizu_pool_task_state(ctrl, &runner) == MIZU_RS_PENDING);
+    assert(mizu_pool_step(wk2, 0) == MIZU_STEP_TASK);
+    collect_bytes(ctrl, &runner, "runner", 6);
+  }
+  pool_end();
+}
+
+static void test_rehome_death_handoff(void) {
+  run_rehome_death(0);
+  run_rehome_death(1);
+  puts("ok rehome_death_handoff");
 }
 
 /* Map support: the signal trio, map_caps, a RUNNER-flagged submit
@@ -5683,6 +5734,7 @@ int main(void) {
   test_collect_set_take_back();
   test_collect_terminal();
   test_introspection();
+  test_rehome_death_handoff();
   test_map_support();
   test_ledger_key_kinds();
   test_submitter_force_deferred();

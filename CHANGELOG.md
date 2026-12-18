@@ -114,6 +114,8 @@ Versions carry an ABI contract: any wire-format change bumps
 
 ### Fixed
 
+- `mizu_pool_help_once()` no longer leaves submitted work pending indefinitely
+  when the helping worker dies and another worker remains alive.
 - Channel, pool and morsel validators now reject oversized geometries
   consistently with creation.
 - `mizu_arrow_col_info` now clears its output when rejecting an invalid

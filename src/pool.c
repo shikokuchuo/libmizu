@@ -2890,6 +2890,18 @@ static unsigned char *pool_view_deque_entry_at(pool_reap_view *v,
     ((uint64_t) i & ((uint64_t) w->deque_cap - 1)) * v->hdr.slot;
 }
 
+static int pool_view_deque_has(pool_reap_view *v, mizu_wk_slot *w,
+                               uint32_t rs_index, uint64_t rs_seq) {
+  int64_t b = atomic_load_explicit(&w->deque_bottom, memory_order_acquire);
+  for (int64_t i = atomic_load_explicit(&w->deque_top, memory_order_acquire);
+       i < b; i++) {
+    mizu_entry_hdr *eh =
+      (mizu_entry_hdr *) pool_view_deque_entry_at(v, w, i);
+    if (eh->rs_index == rs_index && eh->rs_seq == rs_seq) return 1;
+  }
+  return 0;
+}
+
 /* Off-thread reaps are pure SHM/CAS/flock/unpark code over pool_reap_view.
    Holding the slot's liveness lock is the reap grant; every store is
    CAS-guarded or idempotent, so concurrent or repeated reaps are harmless
@@ -2904,9 +2916,15 @@ static unsigned char *pool_view_deque_entry_at(pool_reap_view *v,
 static void pool_view_fail_in_flight(pool_reap_view *v, mizu_wk_slot *w) {
   int32_t inf = atomic_load_explicit(&w->in_flight_rs, memory_order_acquire);
   if (inf >= 0 && (uint32_t) inf < v->hdr.result_slots) {
-    mizu_rs_hdr *rs = pool_view_rs(v, (uint32_t) inf);
     uint64_t seq = atomic_load_explicit(&w->in_flight_seq,
                                         memory_order_relaxed);
+    /* A re-home publishes before clearing its announce. Once the exact
+       incarnation is deque-visible, orphan recovery alone owns it. */
+    if (pool_view_deque_has(v, w, (uint32_t) inf, seq)) {
+      atomic_store_explicit(&w->in_flight_rs, -1, memory_order_relaxed);
+      return;
+    }
+    mizu_rs_hdr *rs = pool_view_rs(v, (uint32_t) inf);
     int32_t self = (int32_t) (w - v->wk);
     /* The announce precedes the claim CAS, so a loser that died before
        its clear still names the entry. The state word tells the cases
@@ -5014,14 +5032,15 @@ mizu_status mizu_pool_submit_flags(mizu_pool *p, void *task_obj, uint16_t flags,
    owner's own pop after its current runner bounds the worst case at
    that serialization. The flag is read only after the winning head CAS
    (a loser may copy a torn header; a winner's is coherent by the rs_index
-   argument), and the announce is cleared *before* the deque push: the
-   reverse order would leave the entry both announced and deque-published,
-   so a death in that window fires both recovery paths and the survivor's
-   late publish can land in a recommitted slot. Clear-first shrinks the
-   window to a lost entry, which is benign for runners only — the lane
-   never claims the cursor, so the map's abandon path trims it — which is
-   why the flag stays runner-only. A full deque (reachable at deque_cap =
-   2) falls back to the inline execute, announce intact. */
+   argument). The deque push publishes before the announce clears. Before
+   publication the announce is the sole recovery owner; afterwards the
+   orphan walk is, with the reaper's exact-incarnation deque check
+   suppressing the overlapping in-flight verdict. A full deque (reachable
+   at deque_cap = 2) falls back to the inline execute, announce intact. */
+#ifdef MIZU_TEST_HOOKS
+void (*mizu_pool_rehome_test_hook)(mizu_pool *, int) = NULL;
+#endif
+
 int mizu_pool_help_once(mizu_pool *p) {
   if (pool_get(p) == NULL) return POOL_HELP_FAILED;
   if (!pool_worker_live(p)) return POOL_HELP_FAILED;
@@ -5042,10 +5061,18 @@ int mizu_pool_help_once(mizu_pool *p) {
            pushes to its own deque, thieves only free space — so the push
            below cannot fail */
         uint64_t tid = eh->task_id;
-        pool_announce_clear(p);
+#ifdef MIZU_TEST_HOOKS
+        if (mizu_pool_rehome_test_hook != NULL)
+          mizu_pool_rehome_test_hook(p, 0);
+#endif
         int ok = pool_deque_push(p, p->scratch);
         (void) ok;
         MIZU_ASSERT(ok);
+#ifdef MIZU_TEST_HOOKS
+        if (mizu_pool_rehome_test_hook != NULL)
+          mizu_pool_rehome_test_hook(p, 1);
+#endif
+        pool_announce_clear(p);
         if (b <= t) pool_unpark_one_worker(p);   /* empty -> non-empty */
         pool_trace_emit(p, MIZU_TRACE_REHOME, tid);
       } else {
@@ -5071,10 +5098,7 @@ int mizu_pool_help_once(mizu_pool *p) {
 /* Claim up to n injection entries and queue them on this worker's own
    deque instead of executing them — the deterministic way to populate a
    deque in tests. The full check precedes the claim (space only grows
-   once we own the bottom), so a claimed entry can always be queued; the
-   announce clears *before* the push, the re-home discipline — the reverse
-   order leaves the entry both announced and deque-published, a
-   double-recovery state no production path produces. */
+   once we own the bottom), so a claimed entry can always be queued. */
 int mizu_pool_deque_pull(mizu_pool *p, uint32_t n) {
   if (pool_get(p) == NULL) return -1;
   if (!pool_worker_live(p)) return -1;
@@ -5087,10 +5111,10 @@ int mizu_pool_deque_pull(mizu_pool *p, uint32_t n) {
         (int64_t) me->deque_cap)
       break;
     if (!pool_claim_rings(p, 1)) break;
-    pool_announce_clear(p);
     int ok = pool_deque_push(p, p->scratch);
     (void) ok;
     MIZU_ASSERT(ok);
+    pool_announce_clear(p);
     moved++;
   }
   /* the nested-submit wake rule: a push taking the deque from empty to
