@@ -3,8 +3,8 @@
    authority).
 
    What it never does: allocate (a dict's key uniqueness and every shape
-   check stay with the builder), interpret item values, or hold a key
-   set. */
+   check stay with the builder) or hold a key set. MIZT's self-contained
+   geometry is validated here so its byte count bounds one safe borrow. */
 
 #include <string.h>
 
@@ -227,6 +227,30 @@ mizu_status mizu_ix_next(mizu_ix *cur, mizu_ix_item *it) {
       IX_FAIL(cur, "truncated interop stream");
     it->kind = MIZU_IX_BYTES;
     it->type = MIZU_TYPE_RAW;
+    it->ptr = cur->p;
+    it->count = count;
+    cur->p += count;
+    ix_complete(cur);
+    break;
+  }
+  case MIZU_IX_TAG_TENSOR: {
+    if (!ix_has(cur, 16))
+      IX_FAIL(cur, "truncated interop stream");
+    uint64_t count, reserved;
+    memcpy(&count, cur->p, 8);
+    memcpy(&reserved, cur->p + 8, 8);
+    cur->p += 16;
+    if (reserved != 0)
+      IX_FAIL(cur, "malformed interop stream: nonzero tensor reserved word");
+    if (count > (uint64_t) (cur->end - cur->p))
+      IX_FAIL(cur, "truncated interop stream");
+    mizu_mizt_geom geom;
+    if (mizu_mizt_check(cur->p, (size_t) count, &geom) != 0)
+      IX_FAIL(cur, "malformed interop stream: invalid tensor layout");
+    if (geom.total != count)
+      IX_FAIL(cur, "malformed interop stream: tensor byte count mismatch");
+    it->kind = MIZU_IX_TENSOR;
+    it->type = MIZU_TYPE_TENSOR;
     it->ptr = cur->p;
     it->count = count;
     cur->p += count;

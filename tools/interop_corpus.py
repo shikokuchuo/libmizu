@@ -134,8 +134,8 @@ class _Parser:
         self.ws()
         for name in ("lglv", "intv", "realv", "cplxv", "rawv", "strv",
                      "i64v", "list", "tuple", "dict", "attr", "lgl", "int",
-                     "real", "cplx", "str", "bytes", "err", "task", "ref",
-                     "nil"):
+                     "real", "cplx", "str", "bytes", "tensor", "err", "task",
+                     "ref", "nil"):
             if self.s.startswith(name, self.i):
                 self.i += len(name)
                 break
@@ -153,6 +153,8 @@ class _Parser:
             return self.err()
         if name == "task":
             return self.task()
+        if name == "tensor":
+            return self.tensor()
         if name == "ref":
             # the identifier is opaque bytes to the cursor and to this
             # generator (the resolver owns the content rules), so the
@@ -228,6 +230,37 @@ class _Parser:
                 self.i += 1
         self.expect("]")
         return ("strv", elts) if name == "strv" else ("vec", name, elts)
+
+    def tensor(self):
+        self.expect("(")
+        fields = {}
+        while self.peek() != ")":
+            key = self.token("=")
+            self.expect("=")
+            if key in ("shape", "strides"):
+                self.expect("[")
+                values = []
+                while self.peek() != "]":
+                    values.append(int(self.token(",]")))
+                    self.ws()
+                    if self.peek() == ",":
+                        self.i += 1
+                self.expect("]")
+                fields[key] = values
+            elif key == "data":
+                fields[key] = bytes.fromhex(self.token(",)"))
+            else:
+                fields[key] = int(self.token(",)"))
+            self.ws()
+            if self.peek() == ",":
+                self.i += 1
+        self.expect(")")
+        if set(fields) != {"code", "bits", "home", "shape", "strides", "data"}:
+            raise ValueError(
+                "tensor fields are code, bits, home, shape, strides, data"
+            )
+        return ("tensor", fields["code"], fields["bits"], fields["home"],
+                fields["shape"], fields["strides"], fields["data"])
 
     def seq(self, name):
         self.expect("(")
@@ -324,6 +357,104 @@ def _bare_str(s):
     return struct.pack("<i", len(b)) + b
 
 
+MIZT_DTYPES = {
+    0: {8, 16, 32, 64},
+    1: {8, 16, 32, 64},
+    2: {16, 32, 64},
+    4: {16},
+    5: {64, 128},
+    6: {8},
+}
+
+
+def _mizt_measure(code, bits, home, shape, strides, data_bytes):
+    if len(shape) != len(strides) or len(shape) > 64:
+        raise Decline("bad tensor rank")
+    if code not in MIZT_DTYPES or bits not in MIZT_DTYPES[code]:
+        raise Decline("bad tensor dtype")
+    if home not in (0, 1, 2):
+        raise Decline("bad tensor home")
+    if any(x < 0 for x in shape + strides):
+        raise Decline("negative tensor geometry")
+    item_size = bits // 8
+    numel = 1
+    for dim in reversed(shape):
+        if numel and dim > INT64_MAX // numel:
+            raise Decline("tensor element-count overflow")
+        numel *= dim
+    if numel > INT64_MAX // item_size:
+        raise Decline("tensor dense-size overflow")
+    if numel == 0:
+        span = 0
+    else:
+        span = 1
+        for dim, stride in zip(shape, strides):
+            span += (dim - 1) * stride
+            if span > INT64_MAX:
+                raise Decline("tensor span overflow")
+        if span > INT64_MAX // item_size:
+            raise Decline("tensor byte-span overflow")
+        span *= item_size
+    if data_bytes != span:
+        raise Decline("tensor data length does not equal its span")
+    data_offset = (64 + 16 * len(shape) + 63) // 64 * 64
+    total = data_offset + span
+    if total > 2**64 - 1:
+        raise Decline("tensor layout-size overflow")
+    return data_offset, total
+
+
+def _mizt_encode(v):
+    _, code, bits, home, shape, strides, data = v
+    data_offset, _ = _mizt_measure(code, bits, home, shape, strides, len(data))
+    out = bytearray(data_offset)
+    struct.pack_into("<I", out, 0, 0x4D495A54)
+    out[4], out[5] = code, bits
+    struct.pack_into("<H", out, 6, 1)
+    struct.pack_into("<i", out, 8, 1)
+    struct.pack_into("<i", out, 12, 0)
+    struct.pack_into("<I", out, 16, len(shape))
+    struct.pack_into("<I", out, 20, 0)
+    struct.pack_into("<q", out, 32, len(data))
+    out[40] = home
+    for i, (dim, stride) in enumerate(zip(shape, strides)):
+        struct.pack_into("<q", out, 64 + 8 * i, dim)
+        struct.pack_into("<q", out, 64 + 8 * (len(shape) + i), stride)
+    return bytes(out) + data
+
+
+def _mizt_decode(layout):
+    if len(layout) < 64:
+        raise IxError("truncated tensor layout")
+    if struct.unpack_from("<I", layout)[0] != 0x4D495A54:
+        raise IxError("bad tensor magic")
+    code, bits = layout[4], layout[5]
+    lanes = struct.unpack_from("<H", layout, 6)[0]
+    device_type, device_id = struct.unpack_from("<ii", layout, 8)
+    ndim, flags = struct.unpack_from("<II", layout, 16)
+    data_bytes = struct.unpack_from("<q", layout, 32)[0]
+    home = layout[40]
+    if lanes != 1 or device_type != 1 or device_id != 0 or flags != 0:
+        raise IxError("unsupported tensor header")
+    if any(layout[41:64]):
+        raise IxError("nonzero tensor reserved bytes")
+    if ndim > 64 or 64 + 16 * ndim > len(layout):
+        raise IxError("truncated tensor geometry")
+    shape = [struct.unpack_from("<q", layout, 64 + 8 * i)[0]
+             for i in range(ndim)]
+    strides = [struct.unpack_from("<q", layout, 64 + 8 * (ndim + i))[0]
+               for i in range(ndim)]
+    try:
+        data_offset, total = _mizt_measure(code, bits, home, shape, strides,
+                                           data_bytes)
+    except Decline as exc:
+        raise IxError(str(exc))
+    if total != len(layout):
+        raise IxError("tensor byte count mismatch")
+    return ("tensor", code, bits, home, shape, strides,
+            layout[data_offset:total])
+
+
 def encode(v, depth=0):
     if depth > DEPTH_MAX:
         raise Decline("past the depth cap")
@@ -350,6 +481,9 @@ def encode(v, depth=0):
         return b"\x04" + struct.pack("<i", len(b)) + b
     if tag == "bytes":
         return b"\x05" + struct.pack("<Q", len(v[1])) + v[1]
+    if tag == "tensor":
+        layout = _mizt_encode(v)
+        return b"\x14" + struct.pack("<Q", len(layout)) + b"\x00" * 8 + layout
     if tag == "vec":
         name, elts = v[1], v[2]
         out = bytes([VEC_TAGS[name]]) + struct.pack("<Q", len(elts))
@@ -427,9 +561,9 @@ def encode_stream(v):
 class _Reader:
     """The cursor walk (scan) and, on build, the structural home. The
     scan enforces the byte grammar: bounds, the depth cap, UTF-8, the
-    attr positions, the top-level-only err, the reserved flag words, and
-    the task arity. The builder adds only the duplicate-key rejection;
-    every shape check stays with a binding's builder."""
+    attr positions, the top-level-only err, reserved words, task arity,
+    and MIZT geometry. The builder adds only the duplicate-key rejection;
+    the remaining shape checks stay with a binding's builder."""
 
     def __init__(self, data, build=True):
         self.d = data
@@ -482,6 +616,11 @@ class _Reader:
             return ("str", self.bare_str(True))
         if tag == 0x05:
             return ("bytes", self.take(self.u64()))
+        if tag == 0x14:
+            count = self.u64()
+            if self.u64() != 0:
+                raise IxError("nonzero tensor reserved word")
+            return _mizt_decode(self.take(count))
         if tag in (0x06, 0x07, 0x08, 0x09, 0x0a, 0x0e):
             return self.vec(tag)
         if tag == 0x0b:

@@ -2,14 +2,19 @@
 
 All notable changes to libmizu are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Versions carry an ABI contract: any wire-format change bumps
-`MIZU_ABI_VERSION` in `include/mizu.h`, and the soname tracks
-`MIZU_VERSION_MAJOR`.
+Versions carry an ABI contract: a change to a preamble-gated struct or an
+existing wire meaning bumps `MIZU_ABI_VERSION` in `include/mizu.h`, and the
+soname tracks `MIZU_VERSION_MAJOR`. Capability-gated additions leave the ABI
+unchanged.
 
 ## [Unreleased]
 
 ### Added
 
+- Dense CPU tensors can cross in the MIZT region layout and the 0x14
+  interchange leaf under `MIZU_CAP_MIZT` (bit 11), without changing the ABI.
+  Tensor views support synchronized in-place writes; other layout views stay
+  read-only.
 - MIZL layouts can preserve shared references between leaves. Existing layouts
   remain readable. `MIZU_ABI_VERSION` advances to 2, so mixed-version peers
   fail at attach.

@@ -132,6 +132,11 @@ int main(void) {
   refs += sink((mizu_any_fn) &mizu_mizl_check);
   refs += sink((mizu_any_fn) &mizu_mizl_elem);
   refs += sink((mizu_any_fn) &mizu_mizl_table);
+  refs += sink((mizu_any_fn) &mizu_mizt_size);
+  refs += sink((mizu_any_fn) &mizu_mizt_write);
+  refs += sink((mizu_any_fn) &mizu_mizt_check);
+  refs += sink((mizu_any_fn) &mizu_tensor_begin);
+  refs += sink((mizu_any_fn) &mizu_tensor_commit);
   refs += sink((mizu_any_fn) &mizu_na_build);
   refs += sink((mizu_any_fn) &mizu_na_apply);
 
@@ -228,8 +233,9 @@ int main(void) {
 
   /* A taste of the stable tier: the proof links both headers' surface. */
   refs += sink((mizu_any_fn) &mizu_shm_open_view_flags);
+  refs += sink((mizu_any_fn) &mizu_shm_view_rw);
 
-  assert(refs == 148);
+  assert(refs == 154);
 
   /* Every ext-tier type is complete here (internal.h is absent). */
   size_t sizes = sizeof(mizu_binding) + sizeof(mizu_read_ctx) +
@@ -237,7 +243,7 @@ int main(void) {
     sizeof(mizu_pool_sig) + sizeof(mizu_bytes) + sizeof(mizu_morsel_hdr) +
     sizeof(mizu_morsel_sizer) + sizeof(mizu_morsel_span) +
     sizeof(mizu_mizs_geom) + sizeof(mizu_mizl_entry) + sizeof(mizu_ix) +
-    sizeof(mizu_ix_item);
+    sizeof(mizu_ix_item) + sizeof(mizu_tensor_desc) + sizeof(mizu_mizt_geom);
   assert(sizes > 0);
 
   /* Macro surface. */
@@ -255,6 +261,11 @@ int main(void) {
          MIZU_VALIDITY_NA_FREE == 2);
   assert(MIZU_IDENT_LANG(MIZU_IDENT(MIZU_LANG_R, 7)) == MIZU_LANG_R &&
          MIZU_IDENT_CAPS(MIZU_IDENT(MIZU_LANG_R, 7)) == 7);
+  assert(MIZU_MAGIC_TENSOR == 0x4D495A54u && MIZU_TYPE_TENSOR == 33 &&
+         MIZU_CAP_MIZT == (1u << 11) && MIZU_IX_TAG_TENSOR == 0x14);
+  assert(MIZU_DL_INT == 0 && MIZU_DL_UINT == 1 && MIZU_DL_FLOAT == 2 &&
+         MIZU_DL_BFLOAT == 4 && MIZU_DL_COMPLEX == 5 && MIZU_DL_BOOL == 6 &&
+         MIZU_DL_CPU == 1 && MIZU_DL_CUDA == 2);
 
   mizu_binding b;
   memset(&b, 0xff, sizeof b);
@@ -332,6 +343,26 @@ int main(void) {
   uint32_t rc_after_write;
   memcpy(&rc_after_write, mizh + MIZU_ZC_REFCOUNT_OFF, sizeof rc_after_write);
   assert(rc_after_write == 0);   /* the reserved band write zeroed it */
+
+  {
+    mizu_tensor_desc desc;
+    memset(&desc, 0, sizeof desc);
+    desc.code = MIZU_DL_FLOAT;
+    desc.bits = 32;
+    desc.lanes = 1;
+    desc.device_type = MIZU_DL_CPU;
+    desc.home = 1;
+    desc.data_bytes = 4;
+    unsigned char mizt[68];
+    assert(mizu_mizt_size(&desc) == sizeof mizt);
+    void *data = mizu_mizt_write(mizt, &desc);
+    assert(data == mizt + 64);
+    memset(data, 0xA5, 4);
+    mizu_mizt_geom geom;
+    assert(mizu_mizt_check(mizt, sizeof mizt, &geom) == 0);
+    assert(geom.ndim == 0 && geom.contig == 1 && geom.data_bytes == 4 &&
+           geom.total == sizeof mizt && geom.data == data);
+  }
 
   {
     int32_t ints[4] = { 1, MIZU_NA_INT32, 3, MIZU_NA_INT32 };

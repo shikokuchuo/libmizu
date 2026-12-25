@@ -166,6 +166,14 @@ int main(int argc, char **argv) {
   FIELD(mizu_slot_hdr, kind);
   FIELD(mizu_slot_hdr, len);
   FIELD(mizu_slot_hdr, aux);
+  STRUCT(mizu_shm);
+  FIELD(mizu_shm, addr);
+  FIELD(mizu_shm, size);
+  FIELD(mizu_shm, name);
+  FIELD(mizu_shm, name_len);
+  FIELD(mizu_shm, pid);
+  FIELD(mizu_shm, collapsed);
+  FIELD(mizu_shm, view_rw);
   STRUCT(mizu_pool_hdr);
   FIELD(mizu_pool_hdr, magic);
   FIELD(mizu_pool_hdr, version);
@@ -306,6 +314,7 @@ int main(int argc, char **argv) {
   HEX(MIZU_MAGIC_VEC);
   HEX(MIZU_MAGIC_STR);
   HEX(MIZU_MAGIC_LIST);
+  HEX(MIZU_MAGIC_TENSOR);
   UINT(MIZU_HEADER_SIZE);
   UINT(MIZU_NAME_MAX);
   HEX(MIZU_POOL_MAGIC);
@@ -425,6 +434,7 @@ int main(int argc, char **argv) {
   ENUM(MIZU_TYPE_VEC);
   ENUM(MIZU_TYPE_RAW);
   ENUM(MIZU_TYPE_INT64);
+  ENUM(MIZU_TYPE_TENSOR);
   ENUM(MIZU_WK_FREE);
   ENUM(MIZU_WK_CLAIMING);
   ENUM(MIZU_WK_LIVE);
@@ -460,6 +470,7 @@ int main(int argc, char **argv) {
   ENUM(MIZU_CAP_ORDERED);
   ENUM(MIZU_CAP_LABELED_STR);
   ENUM(MIZU_CAP_LABELED_FACTOR);
+  ENUM(MIZU_CAP_MIZT);
   ENUM(MIZU_IX_TAG_NIL);
   ENUM(MIZU_IX_TAG_LGL1);
   ENUM(MIZU_IX_TAG_INT);
@@ -480,6 +491,7 @@ int main(int argc, char **argv) {
   ENUM(MIZU_IX_TAG_ERR);
   ENUM(MIZU_IX_TAG_TASK);
   ENUM(MIZU_IX_TAG_REF);
+  ENUM(MIZU_IX_TAG_TENSOR);
   ENUM(MIZU_MORSEL_IDLE);
   ENUM(MIZU_MORSEL_RUNNING);
   ENUM(MIZU_MORSEL_ABANDONED);

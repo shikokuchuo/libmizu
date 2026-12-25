@@ -113,6 +113,14 @@ static size_t reemit(const unsigned char *in, size_t n, unsigned char *out,
     case MIZU_IX_REF:
       off += mizu_ix_put_ref(out + off, it.ptr, (uint32_t) it.len);
       break;
+    case MIZU_IX_TENSOR:
+      out[off++] = MIZU_IX_TAG_TENSOR;
+      memcpy(out + off, &it.count, 8);
+      memset(out + off + 8, 0, 8);
+      off += 16;
+      memcpy(out + off, it.ptr, (size_t) it.count);
+      off += (size_t) it.count;
+      break;
     default:
       *fail = 1;
       return 0;
@@ -522,7 +530,10 @@ static void trunc_tests(void) {
   assert(mizu_ix_next(&cur, &it) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "invalid UTF-8") != NULL);
 
-  /* a task tag cut short, a ref with no length byte */
+  /* a task tag cut short, a ref with no length byte, a tensor preamble cut */
+  unsigned char tensor[] = { 'I', 0x01, 0x14, 0 };
+  assert(mizu_ix_open(&cur, tensor, sizeof tensor) == MIZU_OK);
+  assert(mizu_ix_next(&cur, &it) == MIZU_ERR);
   unsigned char task[] = { 'I', 0x01, 0x12, 0, 0, 0 };
   assert(mizu_ix_open(&cur, task, sizeof task) == MIZU_OK);
   assert(mizu_ix_next(&cur, &it) == MIZU_ERR);
@@ -855,6 +866,7 @@ static void tag_table_tests(void) {
   assert(mizu_ix_tag_of(MIZU_TYPE_CPLX) == MIZU_IX_TAG_CPLXV);
   assert(mizu_ix_tag_of(MIZU_TYPE_RAW) == MIZU_IX_TAG_RAWV);
   assert(mizu_ix_tag_of(MIZU_TYPE_INT64) == MIZU_IX_TAG_I64V);
+  assert(mizu_ix_tag_of(MIZU_TYPE_TENSOR) == MIZU_IX_TAG_NIL);
   /* any other input: 0 — MIZU_IX_TAG_NIL, never a vector tag */
   assert(mizu_ix_tag_of(0) == MIZU_IX_TAG_NIL);
   assert(mizu_ix_tag_of(1) == MIZU_IX_TAG_NIL);
@@ -865,6 +877,7 @@ static void tag_table_tests(void) {
   const int32_t v[1] = { 1 };
   assert(mizu_ix_put_vec(buf, 0, v, 1) == 0);
   assert(mizu_ix_put_vec(NULL, 99, v, 1) == 0);
+  assert(mizu_ix_put_vec(buf, MIZU_TYPE_TENSOR, v, 1) == 0);
   assert(mizu_ix_put_vec(buf, MIZU_TYPE_INT, v, 1) == 13);
   assert(buf[0] == MIZU_IX_TAG_INTV);
 }

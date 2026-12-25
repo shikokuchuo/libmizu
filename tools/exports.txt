@@ -106,6 +106,9 @@ mizu_mizl_elem
 mizu_mizl_table
 mizu_mizs_check
 mizu_mizs_geometry
+mizu_mizt_check
+mizu_mizt_size
+mizu_mizt_write
 mizu_morsel_abandon
 mizu_morsel_cancel_get
 mizu_morsel_cancel_set
@@ -188,6 +191,7 @@ mizu_shm_open_view
 mizu_shm_open_view_flags
 mizu_shm_reap
 mizu_shm_size
+mizu_shm_view_rw
 mizu_stage_arena_alloc
 mizu_stage_bytes
 mizu_stage_bytes_spill
@@ -201,6 +205,8 @@ mizu_stage_rollback
 mizu_stage_spill_get
 mizu_stage_spill_get_zc
 mizu_store_na_real
+mizu_tensor_begin
+mizu_tensor_commit
 mizu_timeout_ms
 mizu_tune
 mizu_type_elt_size

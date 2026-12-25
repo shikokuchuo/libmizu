@@ -199,6 +199,8 @@ MIZU_STATIC_ASSERT(MIZU_LANG_NONE == 0 && MIZU_LANG_BYTES == 1 &&
 #define MIZU_CAP_LABELED_FACTOR (1u << 10) /**< reads named factors: the
    factor attr shape with an added names strv of the value's length — on
    the 'I' inline form and a layout attribute blob */
+#define MIZU_CAP_MIZT (1u << 11) /**< reads MIZT tensor regions and 0x14
+   tensor leaves */
 
 /** The identity word: the language in bits 0-7, the 32-bit capability mask
    in bits 32-63, bits 8-31 reserved: written zero and ignored by readers
@@ -656,10 +658,88 @@ struct mizu_shm_s {
                                     huge (set by a successful MADV_COLLAPSE;
                                     one-way latch — a shared mapping's folios
                                     are never split by mizu) */
+  uint8_t view_rw;             /**< view-opened mapping's tail is writable;
+                                    sticky across cached region reuse */
 #ifdef _WIN32
   void *handle;
 #endif
 };
+
+// Dense tensors (MIZT) ------------------------------------------------------------
+
+/** DLPack's stable numeric dtype and device vocabularies, vendored without a
+   dlpack.h dependency. MIZT v1 admits scalar CPU values of the dtypes checked
+   by mizu_mizt_check. */
+typedef enum mizu_dl_dtype_code_e {
+  MIZU_DL_INT = 0,
+  MIZU_DL_UINT = 1,
+  MIZU_DL_FLOAT = 2,
+  MIZU_DL_BFLOAT = 4,
+  MIZU_DL_COMPLEX = 5,
+  MIZU_DL_BOOL = 6
+} mizu_dl_dtype_code;
+
+typedef enum mizu_dl_device_type_e {
+  MIZU_DL_CPU = 1,
+  MIZU_DL_CUDA = 2
+} mizu_dl_device_type;
+
+MIZU_STATIC_ASSERT(MIZU_DL_INT == 0 && MIZU_DL_UINT == 1 &&
+                   MIZU_DL_FLOAT == 2 && MIZU_DL_BFLOAT == 4 &&
+                   MIZU_DL_COMPLEX == 5 && MIZU_DL_BOOL == 6 &&
+                   MIZU_DL_CPU == 1 && MIZU_DL_CUDA == 2,
+                   "DLPack vocabulary keeps its stable numeric values");
+
+/** A tensor description for the MIZT writer. strides == NULL selects the
+   C-contiguous values. data_bytes is the strided span, which the writer
+   independently derives and checks. home is 0 (unspecified), 1 (torch), or
+   2 (numpy); it guides the consumer's home choice, never transport admission. */
+typedef struct mizu_tensor_desc_s {
+  uint8_t code, bits;
+  uint16_t lanes;
+  int32_t device_type, device_id;
+  uint32_t ndim;
+  uint32_t flags;
+  uint8_t home;
+  const int64_t *shape;
+  const int64_t *strides;
+  int64_t data_bytes;
+} mizu_tensor_desc;
+
+/** Validated MIZT geometry with aligned, owned shape and stride arrays. data
+   may be unaligned for the stream carrier. total can be smaller than the input
+   region size: later 64-byte-aligned MIZT layouts belong to a binding's packed
+   region and share the base layout's zc refcount. */
+typedef struct mizu_mizt_geom_s {
+  uint8_t code, bits;
+  uint16_t lanes;
+  int32_t device_type, device_id;
+  uint32_t ndim, flags;
+  uint8_t home, contig;
+  int64_t shape[64], strides[64];
+  const uint8_t *data;
+  int64_t data_bytes;
+  size_t total;
+} mizu_mizt_geom;
+
+/** Return the exact MIZT layout size, or 0 for an invalid descriptor or
+   overflow. mizu_mizt_write validates before writing, emits the header and
+   arrays, and returns the data pointer (NULL on rejection); the caller fills
+   exactly desc->data_bytes bytes there. mizu_mizt_check returns 0 / -1 and
+   accepts trailing packed-region bytes. All wire accesses are memcpy-based. */
+MIZU_API size_t mizu_mizt_size(const mizu_tensor_desc *);
+MIZU_API void *mizu_mizt_write(void *dst, const mizu_tensor_desc *);
+MIZU_API int mizu_mizt_check(const void *base, size_t size, mizu_mizt_geom *out);
+
+/** Region-carrier staging: capability and churn gates, one ZC checkout, and a
+   SHM_VEC stamp. begin returns the uncommitted data destination; the binding
+   fills it and calls commit. A mid-stage failure uses mizu_stage_rollback.
+   commit validates the live checkout and data pointer before the producer-loan
+   store, including a sub-layout in a pack-sized checkout. */
+MIZU_API mizu_status mizu_tensor_begin(mizu_handle *, const mizu_tensor_desc *,
+                                      uint32_t peer_caps, mizu_slot_hdr *hdr,
+                                      unsigned char *payload, void **data);
+MIZU_API mizu_status mizu_tensor_commit(mizu_handle *, void *data);
 
 // Parker (wait_*.c) ---------------------------------------------------------------
 
@@ -1258,6 +1338,7 @@ MIZU_STATIC_ASSERT(MIZU_MIZS_OFFSETS_OFF(0) == 0 &&
 
 MIZU_STATIC_ASSERT(MIZU_AUX_HI_SHIFT == 8 && MIZU_AUX_TYPE_MASK == UINT64_C(0xFF) &&
                    MIZU_TYPE_INT64 < (1 << MIZU_AUX_HI_SHIFT) &&
+                   MIZU_TYPE_TENSOR < (1 << MIZU_AUX_HI_SHIFT) &&
                    MIZU_AUX_PACK(MIZU_TYPE_INT64, 27) ==
                      (UINT64_C(32) | (UINT64_C(27) << 8)),
                    "aux packs a wire type below the high field");
@@ -2005,8 +2086,8 @@ MIZU_EXT_INLINE uint64_t mizu_na_apply(int type, void *dst, const void *src,
    validating pull cursor (mizu_ix_open / mizu_ix_next / mizu_ix_end, in
    src/interop.c) and the dual-form emit helpers below, shared by every
    binding so the wire grammar has exactly one implementation. The cursor
-   owns bounds, the depth cap, UTF-8 validity, the container arity
-   accounting (a task is one element of kind-determined arity), and the
+   owns bounds, the depth cap, UTF-8 validity, MIZT geometry, the container
+   arity accounting (a task is one element of kind-determined arity), and the
    informative unknown-tag / unknown-version / unknown-kind declines,
    recording them in the thread-local error slot
    (mizu_last_error_message). A binding keeps only a builder, allocating a
@@ -2042,7 +2123,8 @@ enum {
   MIZU_IX_TAG_CPLX  = 0x10,
   MIZU_IX_TAG_ERR   = 0x11,
   MIZU_IX_TAG_TASK  = 0x12,
-  MIZU_IX_TAG_REF   = 0x13
+  MIZU_IX_TAG_REF   = 0x13,
+  MIZU_IX_TAG_TENSOR = 0x14
 };
 
 #define MIZU_IX_LGL_NA 2
@@ -2102,7 +2184,9 @@ MIZU_EXT_INLINE void mizu_ext_ix_runner_gen_unpack_impl(int64_t word,
    carries its fields (top level only); TASK is a header item whose
    kind-determined arity (count) of fields arrive as ordinary items; REF
    carries the region identifier span (ptr, len), bounds-checked with the
-   content opaque to the cursor (the resolver owns the identifier rules). */
+   content opaque to the cursor (the resolver owns the identifier rules);
+   TENSOR carries a validated MIZT layout as a borrowed (ptr, count) byte
+   span whose count equals the layout's total. */
 enum {
   MIZU_IX_NIL = 0,
   MIZU_IX_LGL,          /**< u64[0]: 0, 1, or 2 (NA) */
@@ -2119,18 +2203,20 @@ enum {
   MIZU_IX_ATTR,         /**< begin: one value item, then one DICT begin */
   MIZU_IX_ERR,          /**< the err fields; legal at the top level only */
   MIZU_IX_TASK,         /**< header: count fields follow as ordinary items */
-  MIZU_IX_REF           /**< the 0x13 region identifier span (ptr, len) */
+  MIZU_IX_REF,          /**< the 0x13 region identifier span (ptr, len) */
+  MIZU_IX_TENSOR        /**< the 0x14 validated MIZT byte span (ptr, count) */
 };
 
 typedef struct mizu_ix_item_s {
   uint32_t kind;        /**< MIZU_IX_* */
-  uint32_t type;        /**< VEC: the MIZU_TYPE_* wire type */
+  uint32_t type;        /**< VEC / TENSOR: the MIZU_TYPE_* wire type */
   int na;               /**< STR1 / STR: the -1 (NA) form */
   int key;              /**< STR: a dict key (an strv element has 0) */
-  const unsigned char *ptr;  /**< STR1 / STR / BYTES / VEC / REF: the data span */
+  const unsigned char *ptr;  /**< STR1 / STR / BYTES / VEC / REF / TENSOR:
+   the data span */
   uint64_t len;         /**< STR1 / STR / REF: the span's byte length */
   uint64_t count;       /**< BYTES / VEC / STRV / LIST / DICT: the element
-   (pair) count; TASK: the field arity */
+   (pair) count; TASK: the field arity; TENSOR: the MIZT byte count */
   uint64_t u64[2];      /**< LGL: u64[0] in {0, 1, 2}; INT / REAL: u64[0];
    CPLX: both; TASK: u64[0] = submitter identity */
   uint32_t target;      /**< TASK: the target language byte */
@@ -2316,6 +2402,8 @@ MIZU_EXT_INLINE int mizu_ext_ix_tag_of_impl(int wire_type) {
   case MIZU_TYPE_CPLX:  return MIZU_IX_TAG_CPLXV;
   case MIZU_TYPE_RAW:   return MIZU_IX_TAG_RAWV;
   case MIZU_TYPE_INT64: return MIZU_IX_TAG_I64V;
+  /* A tensor has no fixed-width vector tag; its layout carries the dtype. */
+  case MIZU_TYPE_TENSOR:
   default:              return MIZU_IX_TAG_NIL;
   }
 }

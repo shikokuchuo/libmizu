@@ -10,6 +10,8 @@ Every TU is platform-guarded internally, so all sources compile on every
 platform (a foreign platform's file is empty).
 
 - Region layer (`shm.c`, `shm_rw.c`, `preamble.c`, `err_tls.c` — the
+  magic-keyed view open and the idempotent, fallible `mizu_shm_view_rw` upgrade
+  for cached tensor mappings; `err_tls.c` is the
   thread-local error slot for handle-free entry points and the per-thread
   shadow of every handle record (the handle error getters read the calling
   thread's own last record first); `shm.c` + `err_tls.c` + `mizu_attr.h`
@@ -50,6 +52,10 @@ platform (a foreign platform's file is empty).
 - The raw-tier staging reservation (`stage_raw.c` — `mizu_stage_raw` /
   `mizu_stage_raw_spill`).
 - The map morsel-claim protocol (`morsel.c` — `mizu_morsel_*`).
+- The MIZT tensor layout and stager (`tensor.c` — the checked descriptor
+  geometry, `mizu_mizt_size` / `_write` / `_check`, and the two-phase
+  `mizu_tensor_begin` / `_commit` over one ZC checkout, packed sub-layouts
+  included).
 - The 'I' interchange cursor (`interop.c` — the validating pull cursor
   `mizu_ix_open` / `_next` / `_end`, ext tier, plus the exported-only
   task-stream decode shim `mizu_ixt_open` / `_want_code` / `_want_list` /
@@ -116,9 +122,9 @@ and adding one is explicitly no ABI bump — writers gate every gated emission
 on the peer's bit (decline, never strip) and pre-cap readers fail loud. The
 'I' interchange stream (`MIZU_INTEROP_MAGIC` 0x49) joins the first-byte codec
 registry readers dispatch on; the err tag 0x11, task tag 0x12, ref leaf 0x13,
-and MIZL remote leaf (directory tag 33) formats are normative in DESIGN.md's
-interchange codec section, as are the MIZH/MIZS/MIZL layout headers (also
-documented in `mizu.h`) and the validity-as-data section semantics. The
+tensor leaf 0x14, and MIZL remote leaf (directory tag 33) formats are normative
+in DESIGN.md's interchange codec section, as are the MIZH/MIZS/MIZL/MIZT layout
+headers (also documented in `mizu.h`) and the validity-as-data section semantics. The
 outermost-MIZL shared-reference table locator and opaque record are normative
 in the zero-copy views section; `mizu_mizl_table` owns their constant-time
 bounds validation, while `mizu_mizl_check` and `mizu_mizl_elem` leave the

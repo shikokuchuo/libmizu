@@ -135,16 +135,33 @@ mizu_shm *mizu_shm_open_ro_heap(const char *name) {
 int (*mizu_view_protect_test_hook)(void *, size_t) = NULL;
 #endif
 
-static int mizu_view_protect_tail(void *addr, size_t size) {
+static int mizu_view_protect_tail(void *addr, size_t size, int writable) {
 #ifdef MIZU_TEST_HOOKS
   if (mizu_view_protect_test_hook != NULL)
     return mizu_view_protect_test_hook(addr, size);
 #endif
 #ifdef _WIN32
   DWORD old;
-  return VirtualProtect(addr, size, PAGE_READONLY, &old) ? 0 : -1;
+  return VirtualProtect(addr, size, writable ? PAGE_READWRITE : PAGE_READONLY,
+                        &old) ? 0 : -1;
 #else
-  return mprotect(addr, size, PROT_READ);
+  return mprotect(addr, size, writable ? PROT_READ | PROT_WRITE : PROT_READ);
+#endif
+}
+
+static size_t mizu_view_page_size(void) {
+#ifdef _WIN32
+  static DWORD pagesz = 0;
+  if (pagesz == 0) {
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    pagesz = si.dwPageSize;
+  }
+  return (size_t) pagesz;
+#else
+  static long pagesz = 0;
+  if (pagesz == 0) pagesz = sysconf(_SC_PAGESIZE);
+  return (size_t) pagesz;
 #endif
 }
 
@@ -225,46 +242,31 @@ mizu_status mizu_shm_open_view_flags(mizu_shm **out, const char *name,
                         name);
     return MIZU_ERR;
   }
-  if (!(flags & MIZU_OPEN_VIEW_NOCOUNT)) {
-    uint32_t magic;
-    memcpy(&magic, shm->addr, sizeof magic);
-    if (magic != MIZU_MAGIC_VEC && magic != MIZU_MAGIC_STR &&
-        magic != MIZU_MAGIC_LIST) {
-      mizu_shm_close(shm, 0);
-      mizu_err_record_tls(MIZU_ERRCAT_OTHER,
-                          "region '%s' is not a layout region", name);
-      return MIZU_ERR;
-    }
+  uint32_t magic;
+  memcpy(&magic, shm->addr, sizeof magic);
+  if (!(flags & MIZU_OPEN_VIEW_NOCOUNT) && magic != MIZU_MAGIC_VEC &&
+      magic != MIZU_MAGIC_STR && magic != MIZU_MAGIC_LIST &&
+      magic != MIZU_MAGIC_TENSOR) {
+    mizu_shm_close(shm, 0);
+    mizu_err_record_tls(MIZU_ERRCAT_OTHER,
+                        "region '%s' is not a layout region", name);
+    return MIZU_ERR;
   }
-  int protect_rc = 0;
-#ifdef _WIN32
+  shm->view_rw = magic == MIZU_MAGIC_TENSOR;
+  const size_t pagesz = mizu_view_page_size();
   /* MapViewOfFile offsets must be 64 KiB allocation-granularity aligned,
      so a second view starting at page 1 fails: one RW view, then protect
-     the tail. */
-  static DWORD pagesz = 0;
-  if (pagesz == 0) {
-    SYSTEM_INFO si;
-    GetSystemInfo(&si);
-    pagesz = si.dwPageSize;
-  }
-  if (size > (size_t) pagesz)
-    protect_rc = mizu_view_protect_tail(
-      (unsigned char *) shm->addr + pagesz, size - pagesz);
-#else
-  static long pagesz = 0;
-  if (pagesz == 0) pagesz = sysconf(_SC_PAGESIZE);
-  if (size > (size_t) pagesz)
-    protect_rc = mizu_view_protect_tail(
-      (unsigned char *) shm->addr + pagesz, size - pagesz);
-#endif
-  if (protect_rc != 0) {
+     the tail. MIZT consumers instead get the existing RW mapping. */
+  if (!shm->view_rw && size > pagesz &&
+      mizu_view_protect_tail((unsigned char *) shm->addr + pagesz,
+                             size - pagesz, 0) != 0) {
     mizu_shm_close(shm, 0);
     mizu_err_record_tls(MIZU_ERRCAT_OTHER,
                         "cannot protect view region '%s'", name);
     return MIZU_ERR;
   }
 #if defined(__linux__)
-  /* Prefault the read-only tail past the gate (MIZU_VIEW_PREFAULT_MIN):
+  /* Prefault the view tail past the gate (MIZU_VIEW_PREFAULT_MIN):
      bulk readers skip the per-page fault loop. Any failure (EINVAL on a
      pre-5.14 kernel) leaves the mapping lazy — an optimization, never a
      failure mode. Page 0 sits out: the counted add faults it RW anyway. */
@@ -282,12 +284,26 @@ mizu_status mizu_shm_open_view(mizu_shm **out, const char *name) {
   return mizu_shm_open_view_flags(out, name, 0);
 }
 
+mizu_status mizu_shm_view_rw(mizu_shm *shm) {
+  if (shm->view_rw) return MIZU_OK;
+  const size_t pagesz = mizu_view_page_size();
+  if (shm->size > pagesz &&
+      mizu_view_protect_tail((unsigned char *) shm->addr + pagesz,
+                             shm->size - pagesz, 1) != 0) {
+    mizu_err_record_tls(MIZU_ERRCAT_OTHER,
+                        "cannot protect view region '%s' read-write", shm->name);
+    return MIZU_ERR;
+  }
+  shm->view_rw = 1;
+  return MIZU_OK;
+}
+
 void mizu_zc_ref(mizu_shm *shm) {
 #ifdef MIZU_DEBUG
   uint32_t magic;
   memcpy(&magic, shm->addr, sizeof magic);
   MIZU_ASSERT(magic == MIZU_MAGIC_VEC || magic == MIZU_MAGIC_STR ||
-              magic == MIZU_MAGIC_LIST);
+              magic == MIZU_MAGIC_LIST || magic == MIZU_MAGIC_TENSOR);
 #endif
   atomic_fetch_add_explicit(mizu_zc_rc(shm->addr), 1, memory_order_acq_rel);
 }
