@@ -70,9 +70,15 @@ static void mizh_tests(void) {
   assert(valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_ABSENT);
 
   assert(mizu_mizh_check(r, MIZU_HEADER_SIZE - 1, &type, &n, valid) != 0);
-  /* an unknown set bit in the flags word rejects; S4 (bit 0) passes */
-  flags_word(r, 2u);
+  /* the root-table bit and locator reject outside MIZL; unknown bits reject */
+  flags_word(r, MIZU_HDR_FLAG_MIZL_TABLE);
   assert(mizu_mizh_check(r, sizeof r, &type, &n, valid) != 0);
+  flags_word(r, 4u);
+  assert(mizu_mizh_check(r, sizeof r, &type, &n, valid) != 0);
+  flags_word(r, 0u);
+  put64(r, MIZU_MIZL_TABLE_OFF, 64);
+  assert(mizu_mizh_check(r, sizeof r, &type, &n, valid) != 0);
+  put64(r, MIZU_MIZL_TABLE_OFF, 0);
   flags_word(r, MIZU_HDR_FLAG_S4);
   assert(mizu_mizh_check(r, sizeof r, &type, &n, valid) == 0);
   flags_word(r, 0u);
@@ -112,7 +118,12 @@ static void mizs_tests(void) {
   assert(mizu_mizs_check(r, 63, &n, &block, &attrs) != 0);
   flags_word(r, 4u);                            /* an unknown bit */
   assert(mizu_mizs_check(r, 64 + str_size + 7, &n, &block, &attrs) != 0);
+  flags_word(r, MIZU_HDR_FLAG_MIZL_TABLE);
+  assert(mizu_mizs_check(r, 64 + str_size + 7, &n, &block, &attrs) != 0);
   flags_word(r, 0u);
+  put64(r, MIZU_MIZL_TABLE_OFF, 64);
+  assert(mizu_mizs_check(r, 64 + str_size + 7, &n, &block, &attrs) != 0);
+  put64(r, MIZU_MIZL_TABLE_OFF, 0);
   /* the block end and the attrs end against the region */
   assert(mizu_mizs_check(r, 64 + str_size + 6, &n, &block, &attrs) != 0);
   put64(r, MIZU_MIZS_STR_SIZE_OFF, g2.data - 1); /* fixed sections short */
@@ -250,9 +261,9 @@ static void mizl_tests(void) {
 }
 
 static void layout_fixture_tests(void) {
-  unsigned char r[259];
+  unsigned char r[512];
   size_t size = test_layout_fixture("mizs-two-utf8", r, sizeof r);
-  assert(size == sizeof r);
+  assert(size == 259);
   int64_t n = 0, block = 0, attrs = 0;
   assert(mizu_mizs_check(r, size, &n, &block, &attrs) == 0);
   assert(n == 2 && block == 195 && attrs == 0 && r[64] == 0x03);
@@ -288,6 +299,66 @@ static void layout_fixture_tests(void) {
          e.sexptype == MIZU_MIZL_TAG_REMOTE && e.attrs_size == 0 &&
          e.length == 3 && e.valid[0] == 0 && e.valid[1] == 0);
   assert(memcmp(r + e.data_offset, "/mizu_remote[1]", 15) == 0);
+  int64_t table[2] = { -1, -1 };
+  assert(mizu_mizl_table(r, size, table) == 0 && table[0] == 0 &&
+         table[1] == 0);
+  const mizu_mizl_entry plain = e;
+
+  /* the directory readers neither read nor reject a root's table */
+  size = test_layout_fixture("mizl-table", r, sizeof r);
+  assert(size == 201);
+  assert(mizu_mizl_check(r, size, &n, &aoff, &attrs, valid) == 0 && n == 1);
+  assert(mizu_mizl_elem(r, size, 0, &e) == 0 &&
+         memcmp(&e, &plain, sizeof e) == 0);
+  assert(mizu_mizl_table(r, size, table) == 0 && table[0] == 192 &&
+         table[1] == 1);
+  assert(mizu_mizl_table(r, MIZU_HEADER_SIZE - 1, table) != 0);
+
+  size = test_layout_fixture("mizl-table-zero-length", r, sizeof r);
+  assert(size == 200);
+  assert(mizu_mizl_table(r, size, table) != 0);
+  size = test_layout_fixture("mizl-table-overlap", r, sizeof r);
+  assert(size == 201);
+  assert(mizu_mizl_table(r, size, table) != 0);
+
+  /* the flag and the locator agree; unknown bits and misalignment reject */
+  size = test_layout_fixture("mizl-table", r, sizeof r);
+  put64(r, MIZU_MIZL_TABLE_OFF, 65);
+  assert(mizu_mizl_table(r, size, table) != 0);
+  put64(r, MIZU_MIZL_TABLE_OFF, 0);
+  assert(mizu_mizl_table(r, size, table) != 0);
+  put64(r, MIZU_MIZL_TABLE_OFF, 192);
+  flags_word(r, 0);
+  assert(mizu_mizl_table(r, size, table) != 0);
+  flags_word(r, MIZU_HDR_FLAG_MIZL_TABLE | 4u);
+  assert(mizu_mizl_table(r, size, table) != 0);
+  flags_word(r, MIZU_HDR_FLAG_MIZL_TABLE | MIZU_HDR_FLAG_S4);
+  assert(mizu_mizl_table(r, size, table) == 0 && table[0] == 192);
+
+  /* the prefix and the stream against the region */
+  size = test_layout_fixture("mizl-table", r, sizeof r);
+  assert(mizu_mizl_table(r, 196, table) != 0);
+  assert(mizu_mizl_table(r, 200, table) != 0);
+  put64(r, MIZU_MIZL_TABLE_OFF, -64);
+  assert(mizu_mizl_table(r, size, table) != 0);
+  put64(r, MIZU_MIZL_TABLE_OFF, 192);
+  put64(r, 192, -1);
+  assert(mizu_mizl_table(r, size, table) != 0);
+  put64(r, 192, 2);
+  assert(mizu_mizl_table(r, size, table) != 0);
+  put64(r, 192, INT64_MAX);
+  assert(mizu_mizl_table(r, size, table) != 0);
+
+  /* the lower bound is the directory end, 96 here: 64 rejects (the overlap
+     fixture) and the first aligned offset past it passes */
+  size = test_layout_fixture("mizl-table", r, sizeof r);
+  put64(r, MIZU_MIZL_TABLE_OFF, 128);
+  put64(r, 128, 1);
+  assert(mizu_mizl_table(r, size, table) == 0 && table[0] == 128 &&
+         table[1] == 1);
+
+  size = test_layout_fixture("mizs-two-utf8", r, sizeof r);
+  assert(mizu_mizl_table(r, size, table) != 0);
 }
 
 static uint64_t na_test_rng(uint64_t *state) {

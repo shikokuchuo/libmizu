@@ -118,7 +118,11 @@ on the peer's bit (decline, never strip) and pre-cap readers fail loud. The
 registry readers dispatch on; the err tag 0x11, task tag 0x12, ref leaf 0x13,
 and MIZL remote leaf (directory tag 33) formats are normative in DESIGN.md's
 interchange codec section, as are the MIZH/MIZS/MIZL layout headers (also
-documented in `mizu.h`) and the validity-as-data section semantics.
+documented in `mizu.h`) and the validity-as-data section semantics. The
+outermost-MIZL shared-reference table locator and opaque record are normative
+in the zero-copy views section; `mizu_mizl_table` owns their constant-time
+bounds validation, while `mizu_mizl_check` and `mizu_mizl_elem` leave the
+table unread.
 
 ## Notify endpoints
 

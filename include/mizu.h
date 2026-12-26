@@ -174,7 +174,7 @@ typedef struct mizu_binding_s mizu_binding;
    immutable thereafter; validated by the peer before any shared atomic is
    read or written. */
 #define MIZU_MAGIC        0x4D495A43u   /**< "MIZC" */
-#define MIZU_ABI_VERSION  1u
+#define MIZU_ABI_VERSION  2u
 
 typedef struct mizu_preamble_s {
   uint32_t magic;
@@ -422,17 +422,20 @@ MIZU_API size_t mizu_type_elt_size(int type);
 
 /** Region magics (first 4 bytes): atomic vector, string vector, list tree.
    Every layout opens with a 64-byte header; bytes [24-63] were reserved
-   (written zero). The zc protocol owns [24-31], and the two words below are now
-   assigned: the format flags word and the validity section.
+   (written zero). The zc protocol owns [24-31]; the format flags, validity
+   section and root MIZL table locator own the assigned words below.
 
    Header bytes [32-35] are the format flags word. Bit 0 is the S4 object bit,
-   which the layouts otherwise cannot carry; every other bit is reserved zero.
-   This is a format word, not a negotiation word: a reader rejects a set bit it
-   does not know as a corrupt or newer region (the identity word's reserved bits
-   are the opposite: ignored). */
-#define MIZU_HDR_FLAGS_OFF ((size_t) 32)
-#define MIZU_HDR_FLAG_S4   1u
-#define MIZU_HDR_FLAGS_ALL MIZU_HDR_FLAG_S4
+   which the layouts otherwise cannot carry. Bit 1 marks a shared-reference
+   table on an outermost MIZL root; MIZH, MIZS and nested MIZL reject it.
+   Every other bit is reserved zero. This is a format word, not a negotiation
+   word: a reader rejects a set bit it does not know as a corrupt or newer
+   region (the identity word's reserved bits are the opposite: ignored). */
+#define MIZU_HDR_FLAGS_OFF      ((size_t) 32)
+#define MIZU_HDR_FLAG_S4        1u
+#define MIZU_HDR_FLAG_MIZL_TABLE 2u
+#define MIZU_HDR_FLAGS_ALL \
+  (MIZU_HDR_FLAG_S4 | MIZU_HDR_FLAG_MIZL_TABLE)
 
 /** Header bytes [40-47] and [48-55] are the optional validity-bitmap section of
    every MIZH and MIZL header (nested MIZL included; MIZS carries its bitmap in
@@ -454,6 +457,16 @@ MIZU_API size_t mizu_type_elt_size(int type);
 #define MIZU_HDR_VALID_COUNT ((size_t) 48)
 #define MIZU_VALID_ABSENT    0
 #define MIZU_VALID_NA_FREE   (-1)
+
+/** Header bytes [56-63] are the outermost MIZL root's shared-reference table
+   locator. Zero with the table flag clear means absent. A present table has a
+   nonzero, 64-byte-aligned record offset at or past the directory end; a
+   writer places it after every other layout section. The record is
+   { i64 stream_size, byte stream[stream_size] }, with a positive stream size.
+   The stream is opaque to the core. MIZH, MIZS and nested MIZL require both
+   the flag and locator to be zero. */
+#define MIZU_MIZL_TABLE_OFF         ((size_t) 56)
+#define MIZU_MIZL_TABLE_PREFIX_SIZE ((size_t) 8)
 
 /** MIZH (atomic vector): [4-7] i32 wire type, [8-15] i64 element count, [16-23]
    i64 attrs blob size; bare element bytes at 64, the attrs blob trailing. MIZS
@@ -502,15 +515,18 @@ MIZU_STATIC_ASSERT(MIZU_REF_ID_MAX == 255 && MIZU_REF_ID_MAX <= UINT8_MAX,
 
 MIZU_STATIC_ASSERT(MIZU_ZC_REFCOUNT_OFF == 24 && MIZU_ZC_FLAGS_OFF == 28 &&
                    MIZU_HDR_FLAGS_OFF == 32 && MIZU_HDR_VALID_OFF == 40 &&
-                   MIZU_HDR_VALID_COUNT == 48 &&
-                   MIZU_HDR_FLAGS_ALL == 1u && MIZU_VALID_ABSENT == 0 &&
+                   MIZU_HDR_VALID_COUNT == 48 && MIZU_MIZL_TABLE_OFF == 56 &&
+                   MIZU_MIZL_TABLE_PREFIX_SIZE == 8 &&
+                   MIZU_HDR_FLAGS_ALL == 3u && MIZU_VALID_ABSENT == 0 &&
                    MIZU_VALID_NA_FREE == -1,
                    "the common layout header word map is fixed");
 MIZU_STATIC_ASSERT(MIZU_ZC_REFCOUNT_OFF + 4 == MIZU_ZC_FLAGS_OFF &&
                    MIZU_ZC_FLAGS_OFF + 4 == MIZU_HDR_FLAGS_OFF &&
                    MIZU_HDR_FLAGS_OFF + 4 <= MIZU_HDR_VALID_OFF &&
                    MIZU_HDR_VALID_OFF + 8 == MIZU_HDR_VALID_COUNT &&
-                   MIZU_HDR_VALID_COUNT + 8 <= MIZU_HEADER_SIZE,
+                   MIZU_HDR_VALID_COUNT + 8 == MIZU_MIZL_TABLE_OFF &&
+                   MIZU_MIZL_TABLE_OFF + MIZU_MIZL_TABLE_PREFIX_SIZE ==
+                     MIZU_HEADER_SIZE,
                    "the common header words fit the reserved band");
 
 #define MIZU_NAME_MAX 30  /**< fits Windows worst case + NUL; Darwin PSHMNAMLEN */
