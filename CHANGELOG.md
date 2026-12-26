@@ -10,6 +10,9 @@ Versions carry an ABI contract: any wire-format change bumps
 
 ### Added
 
+- MIZL layouts can preserve shared references between leaves. Existing layouts
+  remain readable. `MIZU_ABI_VERSION` advances to 2, so mixed-version peers
+  fail at attach.
 - Arrow `date64` columns now cross as `Date` when every non-null value is a
   whole day. Non-midnight values decline as `MIZU_ERRCAT_NOT_PORTABLE` without
   changing the wire format or ABI.

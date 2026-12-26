@@ -131,6 +131,7 @@ int main(void) {
   refs += sink((mizu_any_fn) &mizu_mizs_check);
   refs += sink((mizu_any_fn) &mizu_mizl_check);
   refs += sink((mizu_any_fn) &mizu_mizl_elem);
+  refs += sink((mizu_any_fn) &mizu_mizl_table);
   refs += sink((mizu_any_fn) &mizu_na_build);
   refs += sink((mizu_any_fn) &mizu_na_apply);
 
@@ -228,7 +229,7 @@ int main(void) {
   /* A taste of the stable tier: the proof links both headers' surface. */
   refs += sink((mizu_any_fn) &mizu_shm_open_view_flags);
 
-  assert(refs == 147);
+  assert(refs == 148);
 
   /* Every ext-tier type is complete here (internal.h is absent). */
   size_t sizes = sizeof(mizu_binding) + sizeof(mizu_read_ctx) +
@@ -389,6 +390,9 @@ int main(void) {
                            valid) == 0);
     assert(n == 1 && attrs_off == 0 && attrs_size == 0 &&
            valid[0] == MIZU_VALID_ABSENT && valid[1] == MIZU_VALID_ABSENT);
+    int64_t table[2] = { -1, -1 };
+    assert(mizu_mizl_table(mizl, sizeof mizl, table) == 0 &&
+           table[0] == 0 && table[1] == 0);
     mizu_mizl_entry entry;
     assert(mizu_mizl_elem(mizl, sizeof mizl, 0, &entry) == 0);
     assert(entry.data_offset == 128 && entry.data_size == 4 &&

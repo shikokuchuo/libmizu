@@ -95,6 +95,10 @@ int mizu_mizl_elem(const void *base, size_t size, int64_t i,
   return mizu_ext_mizl_elem_impl(base, size, i, elem);
 }
 
+int mizu_mizl_table(const void *base, size_t size, int64_t table[2]) {
+  return mizu_ext_mizl_table_impl(base, size, table);
+}
+
 uint64_t mizu_na_build(int type, uint8_t *bitmap, const void *src,
                       uint64_t n, uint64_t bit_off) {
   return mizu_ext_na_build_impl(type, bitmap, src, n, bit_off);

@@ -28,7 +28,8 @@
    mizu_aux_rawspill_pool, mizu_aux_shm_vec, mizu_aux_type, mizu_aux_hi,
    mizu_mizh_write, mizu_mizh_check, mizu_mizh_validity_set, mizu_valid_kind,
    mizu_mizs_geometry, mizu_mizs_check, mizu_mizl_check, mizu_mizl_elem,
-   mizu_na_build, mizu_na_apply), the interchange byte-shape helpers
+   mizu_mizl_table, mizu_na_build, mizu_na_apply), the interchange byte-shape
+   helpers
    (mizu_ix_utf8_valid, mizu_ix_tag_of, mizu_ix_attr_reserved,
    mizu_ix_write_err) and emit helpers (mizu_ix_put_*), the runner generation
    pack pair (mizu_ix_runner_gen_pack, mizu_ix_runner_gen_unpack), and the Arrow
@@ -1324,11 +1325,21 @@ MIZU_EXT_INLINE mizu_mizs_geom mizu_mizs_geometry(int64_t n) {
 }
 #endif
 
-/** The [32-35] format flags word admits only the assigned S4 bit. */
+/** The [32-35] format flags word admits only the assigned S4 and root-table
+   bits. MIZH and MIZS reject the table bit; a MIZL reader that wraps a nested
+   header rejects it there with mizu_ext_table_absent. */
 MIZU_EXT_INLINE int mizu_ext_flags_known(const void *base) {
   uint32_t flags;
   memcpy(&flags, (const unsigned char *) base + MIZU_HDR_FLAGS_OFF, 4);
   return (flags & ~MIZU_HDR_FLAGS_ALL) == 0;
+}
+
+MIZU_EXT_INLINE int mizu_ext_table_absent(const void *base) {
+  uint32_t flags;
+  int64_t off;
+  memcpy(&flags, (const unsigned char *) base + MIZU_HDR_FLAGS_OFF, 4);
+  memcpy(&off, (const unsigned char *) base + MIZU_MIZL_TABLE_OFF, 8);
+  return (flags & MIZU_HDR_FLAG_MIZL_TABLE) == 0 && off == 0;
 }
 
 /** The three validity-pair states: a bitmap section, a lazy sentinel scan,
@@ -1534,7 +1545,7 @@ MIZU_EXT_INLINE int mizu_ext_mizh_check_impl(const void *base, size_t size,
       attrs > (int64_t) size - (int64_t) MIZU_HEADER_SIZE -
               len * (int64_t) elt)
     return -1;
-  if (!mizu_ext_flags_known(base) ||
+  if (!mizu_ext_flags_known(base) || !mizu_ext_table_absent(base) ||
       !mizu_ext_valid_ok(voff, vcount, (uint64_t) len, size))
     return -1;
   *wire_type = t32;
@@ -1558,7 +1569,7 @@ MIZU_EXT_INLINE int mizu_ext_mizs_check_impl(const void *base, size_t size,
   memcpy(&block, (const unsigned char *) base + MIZU_MIZS_STR_SIZE_OFF, 8);
   if (attrs < 0 || count < 0 || count > ((int64_t) 1 << 50) || block < 0)
     return -1;
-  if (!mizu_ext_flags_known(base)) return -1;
+  if (!mizu_ext_flags_known(base) || !mizu_ext_table_absent(base)) return -1;
   const int64_t fixed = MIZU_MIZS_DATA_OFF(count);
   if (fixed > block ||
       block > (int64_t) size - (int64_t) MIZU_HEADER_SIZE ||
@@ -1676,6 +1687,41 @@ MIZU_EXT_INLINE int mizu_ext_mizl_elem_impl(const void *base, size_t size,
   return 0;
 }
 /* mori-vendor: carve end mizl-elem-impl */
+
+/* mori-vendor: carve begin mizl-table-impl */
+MIZU_EXT_INLINE int mizu_ext_mizl_table_impl(const void *base, size_t size,
+                                            int64_t table[2]) {
+  if (size < MIZU_HEADER_SIZE) return -1;
+  uint32_t magic, flags;
+  int32_t n32;
+  int64_t off;
+  memcpy(&magic, base, 4);
+  memcpy(&n32, (const unsigned char *) base + MIZU_MIZL_COUNT_OFF, 4);
+  memcpy(&flags, (const unsigned char *) base + MIZU_HDR_FLAGS_OFF, 4);
+  memcpy(&off, (const unsigned char *) base + MIZU_MIZL_TABLE_OFF, 8);
+  if (magic != MIZU_MAGIC_LIST || n32 < 0 || !mizu_ext_flags_known(base) ||
+      ((flags & MIZU_HDR_FLAG_MIZL_TABLE) != 0) != (off != 0))
+    return -1;
+  int64_t stream = 0;
+  if (off != 0) {
+    if (off < 0 || (off & 63) != 0 ||
+        (uint64_t) off < MIZU_MIZL_ENTRY_OFF((uint32_t) n32) ||
+        (uint64_t) off > (uint64_t) size ||
+        (uint64_t) size - (uint64_t) off < MIZU_MIZL_TABLE_PREFIX_SIZE)
+      return -1;
+    memcpy(&stream, (const unsigned char *) base + off, 8);
+    if (stream <= 0 ||
+        off > INT64_MAX - (int64_t) MIZU_MIZL_TABLE_PREFIX_SIZE ||
+        stream > INT64_MAX - off - (int64_t) MIZU_MIZL_TABLE_PREFIX_SIZE ||
+        (uint64_t) stream >
+          (uint64_t) size - (uint64_t) off - MIZU_MIZL_TABLE_PREFIX_SIZE)
+      return -1;
+  }
+  table[0] = off;
+  table[1] = stream;
+  return 0;
+}
+/* mori-vendor: carve end mizl-table-impl */
 
 /* mori-vendor: carve begin na-build-impl */
 MIZU_EXT_INLINE uint64_t mizu_ext_na_build_impl(int type, uint8_t *bitmap,
@@ -1833,6 +1879,7 @@ MIZU_API int mizu_mizl_check(const void *base, size_t size, int64_t *n,
                            int64_t valid[2]);
 MIZU_API int mizu_mizl_elem(const void *base, size_t size, int64_t i,
                            mizu_mizl_entry *elem);
+MIZU_API int mizu_mizl_table(const void *base, size_t size, int64_t table[2]);
 MIZU_API uint64_t mizu_na_build(int type, uint8_t *bitmap, const void *src,
                               uint64_t n, uint64_t bit_off);
 MIZU_API uint64_t mizu_na_apply(int type, void *dst, const void *src,
@@ -1914,6 +1961,18 @@ MIZU_EXT_INLINE int mizu_mizl_check(const void *base, size_t size,
   return mizu_ext_mizl_check_impl(base, size, n, attrs_off, attrs_size,
                                  valid);
 }
+/* mori-vendor: carve begin mizl-table */
+/** The shared-reference table of an outermost MIZL root, which
+   mizu_mizl_check and mizu_mizl_elem neither read nor reject. table
+   receives {0, 0} when absent, else the record offset and the positive
+   opaque-stream size: the flag and locator agree, the record is 64-byte
+   aligned at or past the directory, and its prefix and stream fit the
+   region. 0 on success, -1 on any rejection. */
+MIZU_EXT_INLINE int mizu_mizl_table(const void *base, size_t size,
+                                   int64_t table[2]) {
+  return mizu_ext_mizl_table_impl(base, size, table);
+}
+/* mori-vendor: carve end mizl-table */
 /** One bounds-checked MIZL directory entry (index i), with its
    validity-table pair: a {0, 0}/{0, -1} header state covers every leaf;
    otherwise the table's entry i is validated by the MIZH rule against

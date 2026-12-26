@@ -103,6 +103,7 @@ mizu_mizh_validity_set
 mizu_mizh_write
 mizu_mizl_check
 mizu_mizl_elem
+mizu_mizl_table
 mizu_mizs_check
 mizu_mizs_geometry
 mizu_morsel_abandon

@@ -779,6 +779,18 @@ The `MIZU_OPEN_VIEW_NOCOUNT` form splits the two for a binding whose wrap can fa
 The release of the view subtracts 1.
 The consumer maps page 0 read-write (the refcount word) and the rest read-only. Failure to apply tail protection closes the mapping and returns `MIZU_ERR` before any counted add.
 
+### Shared-reference tables
+
+An outermost MIZL root can carry a shared-reference table. The table flag (`MIZU_HDR_FLAG_MIZL_TABLE`) and the i64 locator at byte 56 describe the table together. A clear flag requires a zero locator. A set flag requires a nonzero, 64-byte-aligned locator. The record is `{ i64 stream_size, byte stream[stream_size] }`, and `stream_size` must be positive. The core treats the stream bytes as opaque.
+
+A writer appends the record after every other section, and the root allocation ends at `align64(offset + 8 + stream_size)`. A reader validates bounds, not placement: the locator is at or past the end of the root directory, and checked arithmetic holds the prefix and the stream extent within the mapped region and `INT64_MAX`. As with the leaf, attribute and validity sections, a reader does not test the record for overlap with another section. `mizu_mizl_table` performs this validation in constant time and returns the validated span of the opaque stream.
+
+Only the outermost MIZL header can carry the table flag or a nonzero locator. Nested MIZL headers clear the table flag, keep the locator zero, and inherit the root table context. MIZH and MIZS headers reject the table flag and require a zero locator. `mizu_mizl_check` and `mizu_mizl_elem` neither read nor reject the table, so the directory and every leaf of a table-bearing root stay readable by a reader that does not decode the table, a foreign reader included. A reader that decodes R streams calls `mizu_mizl_table` on the root before it restores attributes or exposes elements, and rejects a nested header that is not table-absent.
+
+A no-table root has a clear flag and a zero locator, and its byte layout is unchanged. Before any lazy access, an old reader rejects the table flag as corrupt-or-newer through its S4-only known-flags mask. A new reader accepts old no-table regions. The table stream is a hook-free native binary version-3 R serialization of a `VECSXP`. Persistent names in the R leaf and attribute streams are canonical 1-based decimal indices. These R-stream rules belong to the binding, and the core does not parse them.
+
+This wire-format change advances `MIZU_ABI_VERSION` to 2. Mixed-version peers fail at attach. The change assigns no capability bit and does not change the soname.
+
 ## Crash atomicity
 
 Each cross-process claim is copy-then-CAS, so a death mid-operation cannot wedge a queue.
