@@ -37,6 +37,7 @@ var mizu_8h =
     [ "MIZU_ZC_REFCOUNT_OFF", "mizu_8h.html#a6eb6a6d4e4a8182df90ba7c8e6d18820", null ],
     [ "MIZU_HDR_FLAGS_OFF", "mizu_8h.html#ad0bd485bb4cecc0b5baab440a26792ad", null ],
     [ "MIZU_HDR_VALID_OFF", "mizu_8h.html#a2f1c0398191519288c799832361b8cea", null ],
+    [ "MIZU_MIZL_TABLE_OFF", "mizu_8h.html#ad36ab0b09ec16d570f834c3e50721da4", null ],
     [ "MIZU_MIZL_S4", "mizu_8h.html#a50a412169bde21c57e516c06b7b6375e", null ],
     [ "MIZU_MAGIC_VEC", "mizu_8h.html#a147dc0fc80cd4ff31141916ba8762d7a", null ],
     [ "MIZU_MAGIC_STR", "mizu_8h.html#a29833809fd3aeb95a2b1465213221d10", null ],

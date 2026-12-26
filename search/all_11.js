@@ -11,7 +11,7 @@ var searchData=
   ['performance_8',['Performance',['../index.html#autotoc_md1',1,'']]],
   ['pid_9',['pid',['../structmizu__wk__slot__s.html#a5d310891f1f929039cb0d13bd3e0990e',1,'mizu_wk_slot_s::pid'],['../structmizu__shm__s.html#a7e5fc8cee28896e59fb6a315b8936995',1,'mizu_shm_s::pid']]],
   ['policy_10',['Staging policy',['../md_DESIGN.html#autotoc_md24',1,'']]],
-  ['pool_20mechanics_11',['Pool mechanics',['../md_DESIGN.html#autotoc_md30',1,'']]],
+  ['pool_20mechanics_11',['Pool mechanics',['../md_DESIGN.html#autotoc_md31',1,'']]],
   ['protocol_12',['protocol',['../md_DESIGN.html#autotoc_md25',1,'Map morsel protocol'],['../md_DESIGN.html#autotoc_md12',1,'Parker protocol']]],
   ['ptr_13',['ptr',['../structmizu__ix__item__s.html#ab63210023a4df67da9acc1ccea6fa22d',1,'mizu_ix_item_s']]]
 ];

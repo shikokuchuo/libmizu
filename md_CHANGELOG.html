@@ -95,13 +95,14 @@ $(function(){initNavTree('md_CHANGELOG.html','',''); });
   <div class="headertitle"><div class="title">Changelog </div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><p><a class="anchor" id="autotoc_md32"></a></p>
+<div class="textblock"><p><a class="anchor" id="autotoc_md33"></a></p>
 <p>All notable changes to libmizu are documented here. The format follows <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>. Versions carry an ABI contract: any wire-format change bumps <span class="tt">MIZU_ABI_VERSION</span> in <span class="tt"><a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">include/mizu.h</a></span>, and the soname tracks <span class="tt">MIZU_VERSION_MAJOR</span>.</p>
-<h1 class="doxsection"><a class="anchor" id="autotoc_md33"></a>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md34"></a>
 [Unreleased]</h1>
-<h2 class="doxsection"><a class="anchor" id="autotoc_md34"></a>
+<h2 class="doxsection"><a class="anchor" id="autotoc_md35"></a>
 Added</h2>
 <ul>
+<li>MIZL layouts can preserve shared references between leaves. Existing layouts remain readable. <span class="tt">MIZU_ABI_VERSION</span> advances to 2, so mixed-version peers fail at attach.</li>
 <li>Arrow <span class="tt">date64</span> columns now cross as <span class="tt">Date</span> when every non-null value is a whole day. Non-midnight values decline as <span class="tt"><a class="el" href="mizu_8h.html#a42b039cfafe9c8a3d13e0a52ad691d03a2ac8e46d8f6b49f63703789dd0c4017a" title="no portable language-value representation">MIZU_ERRCAT_NOT_PORTABLE</a></span> without changing the wire format or ABI.</li>
 <li><span class="tt"><a class="el" href="mizu__ext_8h.html#ab1e0d2d6a45724317af6531c22b9da47" title="reads named factors: the factor attr shape with an added names strv of the value&#39;s length — on the &#39;I...">MIZU_CAP_LABELED_FACTOR</a></span> (bit 10) preserves names on factors without changing wire layouts or the ABI. Sends to peers without the capability decline rather than dropping the names.</li>
 <li><span class="tt"><a class="el" href="mizu__ext_8h.html#a5e89bddcda021046e52ea0391e91e98c" title="reads labeled string attr shapes: a strv with names, dim, or dim + dimnames — on the &#39;I&#39; inline form ...">MIZU_CAP_LABELED_STR</a></span> (bit 9) preserves labels on character vectors and matrices without changing wire layouts or the ABI. Sends to peers without the capability decline rather than dropping metadata.</li>
@@ -119,7 +120,7 @@ Added</h2>
 <li>The next ext-tier minor release adds <span class="tt"><a class="el" href="mizu__ext_8h.html#a677ff017076642408877f48e6a8a4f4f" title="The Arrow dictionary index format&#39;s width and signedness.">mizu_arrow_dict_index</a></span> and <span class="tt"><a class="el" href="mizu__ext_8h.html#ab2b41e3c2717f417a79b43a115cc9d43" title="Whether a payload&#39;s first byte identifies R&#39;s native serialization rather than one of the registered ...">mizu_stream_is_r_private</a></span> inline helpers. It also adds named constants and types for morsel geometry, Arrow data, R serialization, and interchange attributes.</li>
 <li>Add <span class="tt">mizu_valid_kind()</span> to classify MIZH/MIZL validity pairs, with inline and exported binding-author forms.</li>
 </ul>
-<h2 class="doxsection"><a class="anchor" id="autotoc_md35"></a>
+<h2 class="doxsection"><a class="anchor" id="autotoc_md36"></a>
 Changed</h2>
 <ul>
 <li>Faster <span class="tt">mizu_pool_collect_any()</span> when any task has finished and <span class="tt">mizu_pool_collect_all()</span> when every task has finished.</li>
@@ -143,12 +144,12 @@ Changed</h2>
 <li>Channel, pool, layout and interchange wire constants and struct offsets now have compile-time pins in both release and debug builds. Header readers and the Arrow writer use the same direct offset and geometry macros, with no new run-time checks or indirect calls on their hot paths.</li>
 <li>Mixing files from different four-file amalgamations now fails at compile time with a digest mismatch. <span class="tt">make test-amalgamation</span> checks deliberate stale mixtures as well as the public, header-inline and exported-ext consumers.</li>
 </ul>
-<h2 class="doxsection"><a class="anchor" id="autotoc_md36"></a>
+<h2 class="doxsection"><a class="anchor" id="autotoc_md37"></a>
 Removed</h2>
 <ul>
 <li>The next binding-author minor release removes <span class="tt">mizu_rng_jump</span> and <span class="tt">mizu_handle_spill_info</span>. Use <span class="tt">mizu_channel_info_get()</span> or <span class="tt">mizu_pool_dump_get()</span> to read spill information.</li>
 </ul>
-<h2 class="doxsection"><a class="anchor" id="autotoc_md37"></a>
+<h2 class="doxsection"><a class="anchor" id="autotoc_md38"></a>
 Fixed</h2>
 <ul>
 <li><span class="tt"><a class="el" href="mizu__ext_8h.html#a2a13266b5756027d1f83ced8677936b5" title="One doorbell help beat (claims a map runner and re-homes it onto the helper&#39;s own deque) and the test...">mizu_pool_help_once()</a></span> no longer leaves submitted work pending indefinitely when the helping worker dies and another worker remains alive.</li>
@@ -159,16 +160,16 @@ Fixed</h2>
 <li>A task cancelled with <span class="tt"><a class="el" href="mizu_8h.html#ad0796b8bbbcfd4c09148041c518512e5" title="Advisory and discard-only, never preemptive: a still-queued (PENDING) task is skipped; an executing (...">mizu_pool_cancel()</a></span> or <span class="tt"><a class="el" href="mizu_8h.html#a70fbaf4b71af5f3b7f9c09b9d97722d6" title="The finalizer release for a task handle that was never collected: a still-pending task is cancelled (...">mizu_pool_task_release()</a></span> now releases its payload at the next submit. Repeated cancels no longer accumulate payload regions.</li>
 <li>Completed tasks no longer retain payload memory when collection or task-handle destruction coincides with a submit.</li>
 </ul>
-<h1 class="doxsection"><a class="anchor" id="autotoc_md38"></a>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md39"></a>
 [0.2.0] - 2026-11-12</h1>
-<h2 class="doxsection"><a class="anchor" id="autotoc_md39"></a>
+<h2 class="doxsection"><a class="anchor" id="autotoc_md40"></a>
 Added</h2>
 <ul>
 <li><span class="tt"><a class="el" href="mizu__ext_8h.html#a09976e0b2b02c8c71151c489b61c5ae1" title="The event-driven drain&#39;s batch collect: mizu_pool_collect&#39;s claim half over a task set,...">mizu_pool_collect_terminal</a></span> (binding-author tier): collect every terminal task in a set in one call, never parking.</li>
 <li><span class="tt"><a class="el" href="mizu__ext_8h.html#ad048f53e3a2f08fec8390e2efb227bfd" title="The bare-vector counterpart, for a binding&#39;s per-column writers over a one-column struct wrapper.">mizu_arrow_open_vector</a></span> (binding-author tier): open a bare Arrow vector without applying the frame's automatic-row.names row limit.</li>
 <li><span class="tt"><a class="el" href="mizu__ext_8h.html#af3245f376d36ff9e312bec156042d59d" title="One column&#39;s validity over every batch, concatenated from bit 0 into dst ((rows + 7) / 8 bytes,...">mizu_arrow_col_validity</a></span> and <span class="tt"><a class="el" href="mizu__ext_8h.html#a1f9d5027f855f2e05b26065d18459800" title="A null-free utf8 or large_utf8 column&#39;s strings over every batch, concatenated for a binding&#39;s own st...">mizu_arrow_col_utf8</a></span> (binding-author tier): concatenate a chunked Arrow column's validity bitmap, and a null-free utf8 column's offsets and bytes, into a binding's own buffers.</li>
 </ul>
-<h2 class="doxsection"><a class="anchor" id="autotoc_md40"></a>
+<h2 class="doxsection"><a class="anchor" id="autotoc_md41"></a>
 Changed</h2>
 <ul>
 <li>Much faster conversions of large nullable Arrow columns.</li>
@@ -176,15 +177,15 @@ Changed</h2>
 <li>Faster first reads of large zero-copy views on Linux.</li>
 <li>Repeated sends of a payload larger than 64 MB no longer create a fresh shared-memory region per send.</li>
 </ul>
-<h2 class="doxsection"><a class="anchor" id="autotoc_md41"></a>
+<h2 class="doxsection"><a class="anchor" id="autotoc_md42"></a>
 Fixed</h2>
 <ul>
 <li><span class="tt"><a class="el" href="mizu_8h.html#a895a9771867e8a7e96bdc4580ba669b4" title="Orderly shutdown, controller only: broadcasts shutdown, wakes every parked participant,...">mizu_pool_stop()</a></span> could wait an extra 50 ms after the last worker exited cleanly.</li>
 <li>An event-driven pool consumer could miss the wake for a task result published immediately after submission and wait indefinitely.</li>
 </ul>
-<h1 class="doxsection"><a class="anchor" id="autotoc_md42"></a>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md43"></a>
 [0.1.0] - 2026-11-04</h1>
-<h2 class="doxsection"><a class="anchor" id="autotoc_md43"></a>
+<h2 class="doxsection"><a class="anchor" id="autotoc_md44"></a>
 Added</h2>
 <p>First public release.</p>
 <ul>

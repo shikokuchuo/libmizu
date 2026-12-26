@@ -148,6 +148,7 @@ var mizu__ext_8h =
     [ "mizu_mizh_validity_set", "mizu__ext_8h.html#ad317039c2d8c5106ee156c795a421216", null ],
     [ "mizu_mizs_check", "mizu__ext_8h.html#a7c428d5d37cff923c6c5785f53528213", null ],
     [ "mizu_mizl_check", "mizu__ext_8h.html#ac7db4e5c0e26a9b9c6cb99e274eed82f", null ],
+    [ "mizu_mizl_table", "mizu__ext_8h.html#a677456b5ef1e49b3bd5ed0d7a40cecc6", null ],
     [ "mizu_mizl_elem", "mizu__ext_8h.html#aa220b786021a70600d2438824b30d4b0", null ],
     [ "mizu_na_build", "mizu__ext_8h.html#a0bff4a01bf046367912ae2c9bf6771f4", null ],
     [ "mizu_na_apply", "mizu__ext_8h.html#ae0e71cd0b6440e20bbec19d43f7efc2d", null ],

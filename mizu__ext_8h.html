@@ -736,9 +736,10 @@ static uint32_t *&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_zc_
 static <a class="el" href="#ae287d9b0e3a25234c4c758fbe8255567">mizu_mizs_geom</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_mizs_geometry_impl</b> (int64_t n)</td></tr>
 <tr class="memitem:a171bf92962ab51db0439d65e4d3b20d7" id="r_a171bf92962ab51db0439d65e4d3b20d7"><td class="memItemLeft" align="right" valign="top">static <a class="el" href="#ae287d9b0e3a25234c4c758fbe8255567">mizu_mizs_geom</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a171bf92962ab51db0439d65e4d3b20d7">mizu_mizs_geometry</a> (int64_t n)</td></tr>
 <tr class="memdesc:a171bf92962ab51db0439d65e4d3b20d7"><td class="mdescLeft">&#160;</td><td class="mdescRight">The string block's section offsets for n strings (each section 64-byte aligned from the block start).  <br /></td></tr>
-<tr class="memitem:a64acccf496bc92cc2e68c456fbef8241" id="r_a64acccf496bc92cc2e68c456fbef8241"><td class="memItemLeft" align="right" valign="top"><a id="a64acccf496bc92cc2e68c456fbef8241" name="a64acccf496bc92cc2e68c456fbef8241"></a>
-static int&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_flags_known</b> (const void *base)</td></tr>
-<tr class="memdesc:a64acccf496bc92cc2e68c456fbef8241"><td class="mdescLeft">&#160;</td><td class="mdescRight">The [32-35] format flags word admits only the assigned S4 bit. <br /></td></tr>
+<tr class="memitem:a64acccf496bc92cc2e68c456fbef8241" id="r_a64acccf496bc92cc2e68c456fbef8241"><td class="memItemLeft" align="right" valign="top">static int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a64acccf496bc92cc2e68c456fbef8241">mizu_ext_flags_known</a> (const void *base)</td></tr>
+<tr class="memdesc:a64acccf496bc92cc2e68c456fbef8241"><td class="mdescLeft">&#160;</td><td class="mdescRight">The [32-35] format flags word admits only the assigned S4 and root-table bits.  <br /></td></tr>
+<tr class="memitem:a95486fa848e932e933534c6a43db3e66" id="r_a95486fa848e932e933534c6a43db3e66"><td class="memItemLeft" align="right" valign="top"><a id="a95486fa848e932e933534c6a43db3e66" name="a95486fa848e932e933534c6a43db3e66"></a>
+static int&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_table_absent</b> (const void *base)</td></tr>
 <tr class="memitem:a4ab378db72e68da169af92040101ff6a" id="r_a4ab378db72e68da169af92040101ff6a"><td class="memItemLeft" align="right" valign="top">static <a class="el" href="#a05f182bbb314a2cce0273f6794786c40">mizu_validity</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4ab378db72e68da169af92040101ff6a">mizu_ext_valid_kind_impl</a> (const int64_t valid[2])</td></tr>
 <tr class="memdesc:a4ab378db72e68da169af92040101ff6a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Classify an MIZH header or MIZL leaf-table validity pair.  <br /></td></tr>
 <tr class="memitem:a5d694013df604f9eb6c1c7568ee3753a" id="r_a5d694013df604f9eb6c1c7568ee3753a"><td class="memItemLeft" align="right" valign="top"><a id="a5d694013df604f9eb6c1c7568ee3753a" name="a5d694013df604f9eb6c1c7568ee3753a"></a>
@@ -769,6 +770,8 @@ static int&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_mizs_c
 static int&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_mizl_check_impl</b> (const void *base, size_t size, int64_t *n, int64_t *attrs_off, int64_t *attrs_size, int64_t valid[2])</td></tr>
 <tr class="memitem:aa550461217717da042bda70bdf29f2c1" id="r_aa550461217717da042bda70bdf29f2c1"><td class="memItemLeft" align="right" valign="top"><a id="aa550461217717da042bda70bdf29f2c1" name="aa550461217717da042bda70bdf29f2c1"></a>
 static int&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_mizl_elem_impl</b> (const void *base, size_t size, int64_t i, <a class="el" href="#a37ab1b11a23a456df3a3658e1d4be0cc">mizu_mizl_entry</a> *elem)</td></tr>
+<tr class="memitem:aa9accfa8eca49f9ffc8cb557e3cbb2b8" id="r_aa9accfa8eca49f9ffc8cb557e3cbb2b8"><td class="memItemLeft" align="right" valign="top"><a id="aa9accfa8eca49f9ffc8cb557e3cbb2b8" name="aa9accfa8eca49f9ffc8cb557e3cbb2b8"></a>
+static int&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_mizl_table_impl</b> (const void *base, size_t size, int64_t table[2])</td></tr>
 <tr class="memitem:ae99c71c7403773243e401962e2719452" id="r_ae99c71c7403773243e401962e2719452"><td class="memItemLeft" align="right" valign="top"><a id="ae99c71c7403773243e401962e2719452" name="ae99c71c7403773243e401962e2719452"></a>
 static uint64_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_na_build_impl</b> (int type, uint8_t *bitmap, const void *src, uint64_t n, uint64_t bit_off)</td></tr>
 <tr class="memitem:a24c29b0d57e26f98fe970b19a04de8fd" id="r_a24c29b0d57e26f98fe970b19a04de8fd"><td class="memItemLeft" align="right" valign="top"><a id="a24c29b0d57e26f98fe970b19a04de8fd" name="a24c29b0d57e26f98fe970b19a04de8fd"></a>
@@ -815,6 +818,8 @@ static void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_mizh_vali
 <tr class="memdesc:a7c428d5d37cff923c6c5785f53528213"><td class="mdescLeft">&#160;</td><td class="mdescRight">Validate the MIZS header at base against the region: magic, the format flags word, and the string block's fixed sections plus the two end offsets (the block's and the attrs blob's).  <br /></td></tr>
 <tr class="memitem:ac7db4e5c0e26a9b9c6cb99e274eed82f" id="r_ac7db4e5c0e26a9b9c6cb99e274eed82f"><td class="memItemLeft" align="right" valign="top">static int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac7db4e5c0e26a9b9c6cb99e274eed82f">mizu_mizl_check</a> (const void *base, size_t size, int64_t *n, int64_t *attrs_off, int64_t *attrs_size, int64_t valid[2])</td></tr>
 <tr class="memdesc:ac7db4e5c0e26a9b9c6cb99e274eed82f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Validate the MIZL header at base and its directory's extent against the region: magic, the format flags word, every entry (mizu_ext_mizl_ent), and the header's validity pair, whose count totals the nulls across the leaves, so the directory entry count does not bound it; the sum of the atomic leaves' lengths does.  <br /></td></tr>
+<tr class="memitem:a677456b5ef1e49b3bd5ed0d7a40cecc6" id="r_a677456b5ef1e49b3bd5ed0d7a40cecc6"><td class="memItemLeft" align="right" valign="top">static int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a677456b5ef1e49b3bd5ed0d7a40cecc6">mizu_mizl_table</a> (const void *base, size_t size, int64_t table[2])</td></tr>
+<tr class="memdesc:a677456b5ef1e49b3bd5ed0d7a40cecc6"><td class="mdescLeft">&#160;</td><td class="mdescRight">The shared-reference table of an outermost MIZL root, which mizu_mizl_check and mizu_mizl_elem neither read nor reject.  <br /></td></tr>
 <tr class="memitem:aa220b786021a70600d2438824b30d4b0" id="r_aa220b786021a70600d2438824b30d4b0"><td class="memItemLeft" align="right" valign="top">static int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa220b786021a70600d2438824b30d4b0">mizu_mizl_elem</a> (const void *base, size_t size, int64_t i, <a class="el" href="#a37ab1b11a23a456df3a3658e1d4be0cc">mizu_mizl_entry</a> *elem)</td></tr>
 <tr class="memdesc:aa220b786021a70600d2438824b30d4b0"><td class="mdescLeft">&#160;</td><td class="mdescRight">One bounds-checked MIZL directory entry (index i), with its validity-table pair: a {0, 0}/{0, -1} header state covers every leaf; otherwise the table's entry i is validated by the MIZH rule against the leaf's length.  <br /></td></tr>
 <tr class="memitem:a0bff4a01bf046367912ae2c9bf6771f4" id="r_a0bff4a01bf046367912ae2c9bf6771f4"><td class="memItemLeft" align="right" valign="top">static uint64_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0bff4a01bf046367912ae2c9bf6771f4">mizu_na_build</a> (int type, uint8_t *bitmap, const void *src, uint64_t n, uint64_t bit_off)</td></tr>
@@ -1019,7 +1024,7 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_tune</b> (void)<
 <p>The sanctioned surface for language bindings and the built-in bytes binding: the callback seam, the stager/read/publish services, and the promoted internals the first-party bindings (mizu for R, pymizu for Python) compile against.</p>
 <p>Tier policy: this header is version-pinned per minor release. Any declaration, struct layout, or macro here may change on a minor version bump, without deprecation, including after <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a>'s stable promise starts at 1.0. Consumers rebuild against each libmizu minor release (the first-party bindings vendor the sources at a pinned commit). <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a> carries the stable-ABI promise; src/internal.h stays private. There is no third state: a symbol not here or in <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a> is private.</p>
 <p>Conventions differ from <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a> where the consumers differ: this tier is C-only binding surface, so macros are fine, and the hot accessors plus the small wire-format helpers ship in dual form (below). Every other operation is a real exported function (MIZU_API), so FFI consumers see the full tier.</p>
-<p>Dual-form fast paths (the CPython Py_INCREF pattern): mizu_parker_snapshot, mizu_zc_rc, mizu_zc_flags_, mizu_stage_bytes, mizu_stage_raw, the wire helpers (mizu_timeout_ms, mizu_store_na_real, mizu_aux_rawspill_pool, mizu_aux_shm_vec, mizu_aux_type, mizu_aux_hi, mizu_mizh_write, mizu_mizh_check, mizu_mizh_validity_set, mizu_valid_kind, mizu_mizs_geometry, mizu_mizs_check, mizu_mizl_check, mizu_mizl_elem, mizu_na_build, mizu_na_apply), the interchange byte-shape helpers (mizu_ix_utf8_valid, mizu_ix_tag_of, mizu_ix_attr_reserved, mizu_ix_write_err) and emit helpers (mizu_ix_put_*), the runner generation pack pair (mizu_ix_runner_gen_pack, mizu_ix_runner_gen_unpack), and the Arrow accessors (mizu_arrow_valid, mizu_arrow_str_at) ship as <span class="tt">static inline</span> here AND as same-named exported functions (src/ext.c). A C TU inlines its own copy at zero cost, while an FFI binds the exported symbol. This is legal C: internal and external linkage of the same name in different TUs do not clash; taking the address in an ordinary TU yields the local inline's address, which is harmless (the accessors are pure offset math over the wire-format offsets). A TU defining the exported forms defines MIZU_EXT_NO_INLINES before including this header: a static inline and an extern definition of one name cannot coexist in a TU. Single-sourcing: both forms delegate to the same static-inline implementation helpers below. </p>
+<p>Dual-form fast paths (the CPython Py_INCREF pattern): mizu_parker_snapshot, mizu_zc_rc, mizu_zc_flags_, mizu_stage_bytes, mizu_stage_raw, the wire helpers (mizu_timeout_ms, mizu_store_na_real, mizu_aux_rawspill_pool, mizu_aux_shm_vec, mizu_aux_type, mizu_aux_hi, mizu_mizh_write, mizu_mizh_check, mizu_mizh_validity_set, mizu_valid_kind, mizu_mizs_geometry, mizu_mizs_check, mizu_mizl_check, mizu_mizl_elem, mizu_mizl_table, mizu_na_build, mizu_na_apply), the interchange byte-shape helpers (mizu_ix_utf8_valid, mizu_ix_tag_of, mizu_ix_attr_reserved, mizu_ix_write_err) and emit helpers (mizu_ix_put_*), the runner generation pack pair (mizu_ix_runner_gen_pack, mizu_ix_runner_gen_unpack), and the Arrow accessors (mizu_arrow_valid, mizu_arrow_str_at) ship as <span class="tt">static inline</span> here AND as same-named exported functions (src/ext.c). A C TU inlines its own copy at zero cost, while an FFI binds the exported symbol. This is legal C: internal and external linkage of the same name in different TUs do not clash; taking the address in an ordinary TU yields the local inline's address, which is harmless (the accessors are pure offset math over the wire-format offsets). A TU defining the exported forms defines MIZU_EXT_NO_INLINES before including this header: a static inline and an extern definition of one name cannot coexist in a TU. Single-sourcing: both forms delegate to the same static-inline implementation helpers below. </p>
 </div><a name="doc-define-members" id="doc-define-members"></a><h2 id="header-doc-define-members" class="groupheader">Macro Definition Documentation</h2>
 <a id="adb072bb2f7fcb281cd6bfb5b146b9087" name="adb072bb2f7fcb281cd6bfb5b146b9087"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#adb072bb2f7fcb281cd6bfb5b146b9087">&#9670;&#160;</a></span>MIZU_EXT_LOAD_ACQ</h2>
@@ -1264,7 +1269,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><div class="memdoc">
 <b>Value:</b><div class="fragment"><div class="line">  ((uint32_t) ((uint32_t) (gen) &lt;&lt; <a class="code hl_define" href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a> | \</div>
 <div class="line">               (uint32_t) (state)))</div>
-<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:953</div></div>
+<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:954</div></div>
 </div><!-- fragment -->
 </div>
 </div>
@@ -1552,7 +1557,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
       </table>
 </div><div class="memdoc">
 <b>Value:</b><div class="fragment"><div class="line"><a class="code hl_define" href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a>(X)</div>
-<div class="ttc" id="amizu__ext_8h_html_a94a0a13283ae2dc7198b9486ed5e0b0a"><div class="ttname"><a href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a></div><div class="ttdeci">#define MIZU_IX_ATTR_LIST(X)</div><div class="ttdoc">The attribute vocabulary (DESIGN.md&#39;s byte-shape helper registry): the shape whitelist&#39;s wire strings...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:2173</div></div>
+<div class="ttc" id="amizu__ext_8h_html_a94a0a13283ae2dc7198b9486ed5e0b0a"><div class="ttname"><a href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a></div><div class="ttdeci">#define MIZU_IX_ATTR_LIST(X)</div><div class="ttdoc">The attribute vocabulary (DESIGN.md&#39;s byte-shape helper registry): the shape whitelist&#39;s wire strings...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:2232</div></div>
 </div><!-- fragment -->
 </div>
 </div>
@@ -3069,6 +3074,34 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 
 </div>
 </div>
+<a id="a64acccf496bc92cc2e68c456fbef8241" name="a64acccf496bc92cc2e68c456fbef8241"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a64acccf496bc92cc2e68c456fbef8241">&#9670;&#160;</a></span>mizu_ext_flags_known()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">int mizu_ext_flags_known </td>
+          <td>(</td>
+          <td class="paramtype">const void *</td>          <td class="paramname"><span class="paramname"><em>base</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>The [32-35] format flags word admits only the assigned S4 and root-table bits. </p>
+<p>MIZH and MIZS reject the table bit; a MIZL reader that wraps a nested header rejects it there with mizu_ext_table_absent. </p>
+
+</div>
+</div>
 <a id="a4ab378db72e68da169af92040101ff6a" name="a4ab378db72e68da169af92040101ff6a"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a4ab378db72e68da169af92040101ff6a">&#9670;&#160;</a></span>mizu_ext_valid_kind_impl()</h2>
 
@@ -3403,6 +3436,43 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 
 <p>Validate the MIZL header at base and its directory's extent against the region: magic, the format flags word, every entry (mizu_ext_mizl_ent), and the header's validity pair, whose count totals the nulls across the leaves, so the directory entry count does not bound it; the sum of the atomic leaves' lengths does. </p>
 <p>0 on success, -1 on any rejection. </p>
+
+</div>
+</div>
+<a id="a677456b5ef1e49b3bd5ed0d7a40cecc6" name="a677456b5ef1e49b3bd5ed0d7a40cecc6"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a677456b5ef1e49b3bd5ed0d7a40cecc6">&#9670;&#160;</a></span>mizu_mizl_table()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">int mizu_mizl_table </td>
+          <td>(</td>
+          <td class="paramtype">const void *</td>          <td class="paramname"><span class="paramname"><em>base</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t</td>          <td class="paramname"><span class="paramname"><em>size</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int64_t</td>          <td class="paramname"><span class="paramname"><em>table</em></span>[2]&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>The shared-reference table of an outermost MIZL root, which mizu_mizl_check and mizu_mizl_elem neither read nor reject. </p>
+<p>table receives {0, 0} when absent, else the record offset and the positive opaque-stream size: the flag and locator agree, the record is 64-byte aligned at or past the directory, and its prefix and stream fit the region. 0 on success, -1 on any rejection. </p>
 
 </div>
 </div>
