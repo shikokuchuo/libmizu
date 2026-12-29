@@ -424,6 +424,8 @@ def _mizt_encode(v):
 
 
 def _mizt_decode(layout):
+    """Decode the self-delimiting layout at the head of `layout`; return
+    the value and the layout's total."""
     if len(layout) < 64:
         raise IxError("truncated tensor layout")
     if struct.unpack_from("<I", layout)[0] != 0x4D495A54:
@@ -449,10 +451,10 @@ def _mizt_decode(layout):
                                            data_bytes)
     except Decline as exc:
         raise IxError(str(exc))
-    if total != len(layout):
-        raise IxError("tensor byte count mismatch")
+    if total > len(layout):
+        raise IxError("truncated tensor layout")
     return ("tensor", code, bits, home, shape, strides,
-            layout[data_offset:total])
+            layout[data_offset:total]), total
 
 
 def encode(v, depth=0):
@@ -482,8 +484,7 @@ def encode(v, depth=0):
     if tag == "bytes":
         return b"\x05" + struct.pack("<Q", len(v[1])) + v[1]
     if tag == "tensor":
-        layout = _mizt_encode(v)
-        return b"\x14" + struct.pack("<Q", len(layout)) + b"\x00" * 8 + layout
+        return b"\x14" + _mizt_encode(v)
     if tag == "vec":
         name, elts = v[1], v[2]
         out = bytes([VEC_TAGS[name]]) + struct.pack("<Q", len(elts))
@@ -617,10 +618,9 @@ class _Reader:
         if tag == 0x05:
             return ("bytes", self.take(self.u64()))
         if tag == 0x14:
-            count = self.u64()
-            if self.u64() != 0:
-                raise IxError("nonzero tensor reserved word")
-            return _mizt_decode(self.take(count))
+            v, total = _mizt_decode(self.d[self.i:])
+            self.i += total
+            return v
         if tag in (0x06, 0x07, 0x08, 0x09, 0x0a, 0x0e):
             return self.vec(tag)
         if tag == 0x0b:

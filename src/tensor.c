@@ -1,6 +1,6 @@
-/* Dense CPU tensors: the MIZT layout, its validator, and the two-phase
-   SHM_VEC stager. DLPack supplies the numeric vocabulary only; no DLPack
-   object crosses the binding seam. */
+/* Dense CPU tensors: the MIZT layout, its validators, and the SHM_VEC
+   stager. DLPack supplies the numeric vocabulary only; no DLPack object
+   crosses the binding seam. */
 
 #include <stdint.h>
 #include <string.h>
@@ -31,8 +31,10 @@ MIZU_STATIC_ASSERT(MIZT_NDIM_MAX ==
 typedef struct mizt_calc_s {
   size_t data_offset;
   size_t total;
+  int64_t numel;
+  int64_t span;
   int contig;
-  int64_t contiguous[64];
+  int64_t contiguous[MIZT_NDIM_MAX];
 } mizt_calc;
 
 static int mizt_item_size(uint8_t code, uint8_t bits, size_t *item_size) {
@@ -96,25 +98,25 @@ static size_t mizt_desc_size(const mizu_tensor_desc *desc, mizt_calc *calc) {
     if (span > (uint64_t) INT64_MAX / item_size) return 0;
     span *= item_size;
   }
-  if (desc->data_bytes < 0 || (uint64_t) desc->data_bytes != span) return 0;
-
   const size_t array_end = MIZT_SHAPE_OFF + 16u * (size_t) desc->ndim;
   calc->data_offset = (array_end + 63u) & ~(size_t) 63u;
   if (span > SIZE_MAX - calc->data_offset) return 0;
   calc->total = calc->data_offset + (size_t) span;
+  calc->numel = (int64_t) numel;
+  calc->span = (int64_t) span;
   return calc->total;
 }
 
-size_t mizu_mizt_size(const mizu_tensor_desc *desc) {
+size_t mizu_mizt_size(const mizu_tensor_desc *desc, int64_t *data_bytes) {
   mizt_calc calc;
-  return mizt_desc_size(desc, &calc);
+  const size_t total = mizt_desc_size(desc, &calc);
+  if (total != 0 && data_bytes != NULL) *data_bytes = calc.span;
+  return total;
 }
 
-void *mizu_mizt_write(void *dst, const mizu_tensor_desc *desc) {
-  mizt_calc calc;
-  if (dst == NULL || mizt_desc_size(desc, &calc) == 0) return NULL;
-  unsigned char *base = dst;
-  memset(base, 0, calc.data_offset);
+static void *mizt_write(unsigned char *base, const mizu_tensor_desc *desc,
+                        const mizt_calc *calc) {
+  memset(base, 0, calc->data_offset);
 
   const uint32_t magic = MIZU_MAGIC_TENSOR;
   const uint32_t ndim = desc->ndim;
@@ -127,16 +129,21 @@ void *mizu_mizt_write(void *dst, const mizu_tensor_desc *desc) {
   memcpy(base + MIZT_DEVICE_ID_OFF, &desc->device_id, sizeof desc->device_id);
   memcpy(base + MIZT_NDIM_OFF, &ndim, sizeof ndim);
   memcpy(base + MIZT_FLAGS_OFF, &desc->flags, sizeof desc->flags);
-  memcpy(base + MIZT_DATA_BYTES_OFF, &desc->data_bytes,
-         sizeof desc->data_bytes);
+  memcpy(base + MIZT_DATA_BYTES_OFF, &calc->span, sizeof calc->span);
   base[MIZT_HOME_OFF] = desc->home;
   for (uint32_t i = 0; i < desc->ndim; i++) {
     const int64_t stride = desc->strides != NULL ? desc->strides[i]
-                                                 : calc.contiguous[i];
+                                                 : calc->contiguous[i];
     memcpy(base + MIZT_SHAPE_OFF + 8u * (size_t) i, &desc->shape[i], 8);
     memcpy(base + MIZT_SHAPE_OFF + 8u * ((size_t) desc->ndim + i), &stride, 8);
   }
-  return base + calc.data_offset;
+  return base + calc->data_offset;
+}
+
+void *mizu_mizt_write(void *dst, const mizu_tensor_desc *desc) {
+  mizt_calc calc;
+  if (dst == NULL || mizt_desc_size(desc, &calc) == 0) return NULL;
+  return mizt_write(dst, desc, &calc);
 }
 
 int mizu_mizt_check(const void *base, size_t size, mizu_mizt_geom *out) {
@@ -160,7 +167,8 @@ int mizu_mizt_check(const void *base, size_t size, mizu_mizt_geom *out) {
   memcpy(&desc.device_id, wire + MIZT_DEVICE_ID_OFF, sizeof desc.device_id);
   memcpy(&desc.ndim, wire + MIZT_NDIM_OFF, sizeof desc.ndim);
   memcpy(&desc.flags, wire + MIZT_FLAGS_OFF, sizeof desc.flags);
-  memcpy(&desc.data_bytes, wire + MIZT_DATA_BYTES_OFF, sizeof desc.data_bytes);
+  int64_t data_bytes;
+  memcpy(&data_bytes, wire + MIZT_DATA_BYTES_OFF, sizeof data_bytes);
   desc.home = wire[MIZT_HOME_OFF];
   if (desc.ndim > MIZT_NDIM_MAX) return -1;
   const size_t array_end = MIZT_SHAPE_OFF + 16u * (size_t) desc.ndim;
@@ -174,7 +182,9 @@ int mizu_mizt_check(const void *base, size_t size, mizu_mizt_geom *out) {
   desc.strides = geom.strides;
 
   mizt_calc calc;
-  if (mizt_desc_size(&desc, &calc) == 0 || calc.total > size) return -1;
+  if (mizt_desc_size(&desc, &calc) == 0 || calc.span != data_bytes ||
+      calc.total > size)
+    return -1;
   geom.code = desc.code;
   geom.bits = desc.bits;
   geom.lanes = desc.lanes;
@@ -185,15 +195,35 @@ int mizu_mizt_check(const void *base, size_t size, mizu_mizt_geom *out) {
   geom.home = desc.home;
   geom.contig = (uint8_t) calc.contig;
   geom.data = wire + calc.data_offset;
-  geom.data_bytes = desc.data_bytes;
+  geom.numel = calc.numel;
+  geom.data_bytes = calc.span;
   geom.total = calc.total;
+  *out = geom;
+  return 0;
+}
+
+int mizu_mizl_tensor(const void *base, size_t size, const mizu_mizl_entry *e,
+                     mizu_mizt_geom *out) {
+  if (base == NULL || e == NULL || out == NULL ||
+      e->sexptype != MIZU_TYPE_TENSOR || e->attrs_size != 0 ||
+      e->data_offset < 0 || (e->data_offset & 63) != 0 || e->data_size < 0 ||
+      (uint64_t) e->data_offset > (uint64_t) size ||
+      (uint64_t) e->data_size > (uint64_t) size - (uint64_t) e->data_offset)
+    return -1;
+  mizu_mizt_geom geom;
+  if (mizu_mizt_check((const unsigned char *) base + e->data_offset,
+                      (size_t) e->data_size, &geom) != 0 ||
+      geom.total != (size_t) e->data_size || geom.numel != e->length)
+    return -1;
   *out = geom;
   return 0;
 }
 
 mizu_status mizu_tensor_begin(mizu_handle *h, const mizu_tensor_desc *desc,
                               uint32_t peer_caps, mizu_slot_hdr *hdr,
-                              unsigned char *payload, void **data) {
+                              unsigned char *payload, mizu_shm **shm,
+                              void **data) {
+  *shm = NULL;
   *data = NULL;
   if ((peer_caps & MIZU_CAP_MIZT) == 0) {
     mizu_err_record(h, MIZU_ERRCAT_OTHER, "the peer lacks the tensor capability");
@@ -203,44 +233,20 @@ mizu_status mizu_tensor_begin(mizu_handle *h, const mizu_tensor_desc *desc,
     mizu_err_record(h, MIZU_ERRCAT_OTHER, "the spill churn signal is raised");
     return MIZU_ERR;
   }
-  const size_t total = mizu_mizt_size(desc);
-  if (total == 0) {
+  mizt_calc calc;
+  if (mizt_desc_size(desc, &calc) == 0) {
     mizu_err_record(h, MIZU_ERRCAT_OTHER, "invalid tensor descriptor");
     return MIZU_ERR;
   }
   mizu_stage_reap(h);
-  mizu_shm *shm;
-  if (mizu_stage_spill_get_zc(h, total, &shm) != MIZU_OK) return MIZU_ERR;
-  void *dst = mizu_mizt_write(shm->addr, desc);
-  if (dst == NULL) {
-    mizu_stage_rollback(h);
-    mizu_err_record(h, MIZU_ERRCAT_OTHER, "invalid tensor descriptor");
+  mizu_shm *region;
+  if (mizu_stage_spill_get_zc(h, calc.total, &region) != MIZU_OK)
     return MIZU_ERR;
-  }
+  *data = mizt_write(region->addr, desc, &calc);
   hdr->kind = MIZU_KIND_SHM_VEC;
-  hdr->len = (uint32_t) shm->name_len;
-  hdr->aux = mizu_aux_shm_vec(MIZU_TYPE_TENSOR, (uint64_t) total);
-  memcpy(payload, shm->name, shm->name_len);
-  *data = dst;
-  return MIZU_OK;
-}
-
-mizu_status mizu_tensor_commit(mizu_handle *h, void *data) {
-  mizu_shm *shm = h->fl.staging;
-  uint32_t magic = 0;
-  if (shm != NULL) memcpy(&magic, shm->addr, sizeof magic);
-  const uintptr_t addr = shm != NULL ? (uintptr_t) shm->addr : 0;
-  const uintptr_t ptr = (uintptr_t) data;
-  const int in_region = shm != NULL && ptr >= addr && ptr - addr <= shm->size &&
-                        ptr - addr >= MIZU_HEADER_SIZE;
-  if (shm == NULL || data == NULL || magic != MIZU_MAGIC_TENSOR ||
-      (h->fl.staging_kind != MIZU_KEEP_FREE &&
-       h->fl.staging_kind != MIZU_KEEP_PIN) ||
-      !in_region) {
-    mizu_err_record(h, MIZU_ERRCAT_OTHER,
-                    "tensor commit does not match the live checkout");
-    return MIZU_ERR;
-  }
-  mizu_stage_retain_zc(h, shm);
+  hdr->len = (uint32_t) region->name_len;
+  hdr->aux = mizu_aux_shm_vec(MIZU_TYPE_TENSOR, (uint64_t) calc.total);
+  memcpy(payload, region->name, region->name_len);
+  *shm = region;
   return MIZU_OK;
 }

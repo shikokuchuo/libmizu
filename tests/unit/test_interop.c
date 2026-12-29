@@ -115,9 +115,6 @@ static size_t reemit(const unsigned char *in, size_t n, unsigned char *out,
       break;
     case MIZU_IX_TENSOR:
       out[off++] = MIZU_IX_TAG_TENSOR;
-      memcpy(out + off, &it.count, 8);
-      memset(out + off + 8, 0, 8);
-      off += 16;
       memcpy(out + off, it.ptr, (size_t) it.count);
       off += (size_t) it.count;
       break;
@@ -530,7 +527,7 @@ static void trunc_tests(void) {
   assert(mizu_ix_next(&cur, &it) == MIZU_ERR);
   assert(strstr(mizu_last_error_message(), "invalid UTF-8") != NULL);
 
-  /* a task tag cut short, a ref with no length byte, a tensor preamble cut */
+  /* a task tag cut short, a ref with no length byte, a tensor header cut */
   unsigned char tensor[] = { 'I', 0x01, 0x14, 0 };
   assert(mizu_ix_open(&cur, tensor, sizeof tensor) == MIZU_OK);
   assert(mizu_ix_next(&cur, &it) == MIZU_ERR);

@@ -1,8 +1,9 @@
 /* Fuzz tier: the MIZL directory parser (mizu_mizl_check + mizu_mizl_elem +
-   mizu_mizl_table).
+   mizu_mizl_table + mizu_mizl_tensor).
    A producer dying mid-layout-write leaves a torn directory; every entry
    check — alignment and extent, the attrs tail, the listed tag, the
-   remote leaf's span bounds and claim rows — must fail cleanly.
+   remote leaf's span bounds and claim rows, a tensor leaf's embedded
+   layout — must fail cleanly.
    libFuzzer harness; run as short fixed-seed ASan+UBSan bursts via
    `make test-fuzz`. */
 
@@ -22,7 +23,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   if (mizu_mizl_check(data, size, &n, &aoff, &asz, valid) != 0)
     return 0;
   mizu_mizl_entry e;
-  for (int64_t i = 0; i < n; i++)
-    (void) mizu_mizl_elem(data, size, i, &e);
+  mizu_mizt_geom geom;
+  for (int64_t i = 0; i < n; i++) {
+    if (mizu_mizl_elem(data, size, i, &e) != 0 ||
+        mizu_mizl_tensor(data, size, &e, &geom) != 0 || geom.data_bytes == 0)
+      continue;
+    volatile uint8_t first = geom.data[0];
+    volatile uint8_t last = geom.data[geom.data_bytes - 1];
+    (void) first;
+    (void) last;
+  }
   return 0;
 }

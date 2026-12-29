@@ -9,65 +9,54 @@ unchanged.
 
 ## [Unreleased]
 
+### ABI
+
+- `MIZU_ABI_VERSION` advances to 2, so peers built against an earlier release
+  fail at attach. Shared references in list layouts require it.
+
 ### Added
 
-- Dense CPU tensors can cross in the MIZT region layout and the 0x14
-  interchange leaf under `MIZU_CAP_MIZT` (bit 11), without changing the ABI.
-  Tensor views support synchronized in-place writes; other layout views stay
-  read-only.
-- MIZL layouts can preserve shared references between leaves. Existing layouts
-  remain readable. `MIZU_ABI_VERSION` advances to 2, so mixed-version peers
-  fail at attach.
+- Dense CPU tensors can cross between peers that advertise `MIZU_CAP_MIZT`,
+  on their own, inside a list layout and inside an interchange stream. Tensor
+  views can be written in place, with synchronization left to the caller;
+  other layout views stay read-only.
+- List layouts can preserve shared references between leaves. Existing layouts
+  remain readable.
 - Arrow `date64` columns now cross as `Date` when every non-null value is a
-  whole day. Non-midnight values decline as `MIZU_ERRCAT_NOT_PORTABLE` without
-  changing the wire format or ABI.
-- `MIZU_CAP_LABELED_FACTOR` (bit 10) preserves names on factors without
-  changing wire layouts or the ABI. Sends to peers without the capability
-  decline rather than dropping the names.
-- `MIZU_CAP_LABELED_STR` (bit 9) preserves labels on character vectors and
-  matrices without changing wire layouts or the ABI. Sends to peers without
-  the capability decline rather than dropping metadata.
-- The binding-author API adds `MIZU_PYMIZU_BUNDLE_MAGIC` (`'Q'`) and
-  `MIZU_PYMIZU_PICKLE_MAGIC` (`0x80`) for pymizu's protocol-5 bundles
-  (form 0 only) and standard pickle payloads.
-- `mizu_stage_bytes` (binding-author tier): reserve a writable INLINE,
-  ARENA or SHM_RAW destination for a nonempty byte stream.
-- `mizu_stage_spill_get_zc` (binding-author tier): get an SHM_VEC region and
-  clear its reserved header band.
+  whole day. Non-midnight values decline as `MIZU_ERRCAT_NOT_PORTABLE`.
+- `MIZU_CAP_LABELED_FACTOR` preserves names on factors. Sends to peers
+  without the capability decline rather than dropping the names.
+- `MIZU_CAP_LABELED_STR` preserves labels on character vectors and matrices.
+  Sends to peers without the capability decline rather than dropping
+  metadata.
+- `MIZU_PYMIZU_BUNDLE_MAGIC` and `MIZU_PYMIZU_PICKLE_MAGIC` (binding-author
+  tier): first-byte tags for pymizu's pickle payloads.
+- `mizu_stage_bytes` (binding-author tier): reserve a writable destination
+  for a nonempty byte stream.
+- `mizu_stage_spill_get_zc` (binding-author tier): check out a region for a
+  zero-copy layout.
 - `mizu_pool_submit_batch_abandon_wake` (binding-author tier): wake workers
   after a binding abandons a batch submit and keeps the accepted tasks.
 - `mizu_arrow_open_lazy`, `mizu_arrow_validate` and `mizu_arrow_size_floor`
   (binding-author tier): open an Arrow frame without walking its string
-  columns, so a column registered as a remote leaf is never walked.
+  columns.
 - `mizu_arrow_write` (binding-author tier): write an Arrow frame's region
   layout into caller memory, for a region the binding creates outside a stage
   callback.
-- Core test builds now enable file/line debug assertions through `MIZU_DEBUG`.
-- A new human-readable ABI manifest checks wire layouts and constants against
-  the v0.1.0 baseline. CI rejects changed or removed entries. Compatible
-  additions require a reviewed compatibility record.
-- The binding-author tier adds named MIZH/MIZS/MIZL field and directory
-  offsets, MIZS geometry and MIZL entry macros, aux packing, task-stream peek
-  offsets and kinds, and morsel CLAIM-word helpers. These additive source-level
-  helpers are carried by the next ext-tier minor release: they add
-  no exported symbols, change no wire bytes, and do not bump
-  `MIZU_ABI_VERSION`. The new `mizu_entity`, `MIZU_TASK_RS_BITS`, and
-  result-state width names stay in `mizu.h` because they describe its existing
-  public channel and task/result-slot wire structures.
+- `mizu_valid_kind`, `mizu_arrow_dict_index`, `mizu_stream_is_r_private`,
+  `mizu_ix_runner_gen_pack` and `mizu_ix_runner_gen_unpack` (binding-author
+  tier).
+- The binding-author tier adds names for layout field offsets and geometry,
+  aux packing, task-stream fields, morsel geometry, Arrow data and
+  interchange attributes.
 - `mizu.h` now provides stable names for additional wire constants, including
   states, flags, limits, and `NA_real_` bit patterns.
-- The next ext-tier minor release adds names for existing constants and the
-  `mizu_ix_runner_gen_pack` / `mizu_ix_runner_gen_unpack` helpers. Both helpers
-  have C inline and exported forms.
-- The next ext-tier minor release adds `mizu_arrow_dict_index` and
-  `mizu_stream_is_r_private` inline helpers. It also adds named constants and
-  types for morsel geometry, Arrow data, R serialization, and interchange
-  attributes.
-- Add `mizu_valid_kind()` to classify MIZH/MIZL validity pairs, with inline and
-  exported binding-author forms.
 
 ### Changed
 
+- `mizu_stage_retain` and `mizu_stage_retain_zc` (binding-author tier) now
+  return `mizu_status`. A retain that does not match the current checkout
+  fails with `MIZU_ERR`.
 - Faster `mizu_pool_collect_any()` when any task has finished and
   `mizu_pool_collect_all()` when every task has finished.
 - Faster `mizu_na_build()` validity bitmap construction.
@@ -75,24 +64,23 @@ unchanged.
   on macOS.
 - `mizu_shm_open_view()` and its flags form now fail when the payload tail
   cannot be made read-only, rather than returning a writable view.
-- `mizu_pool_map_caps()` now includes a live-worker count, so map setup no
-  longer needs a full pool snapshot.
-- `mizu_channel_ready_set()` now clears the peer's bootstrap drop view after
-  the peer consumes it.
+- `mizu_pool_map_caps()` now includes a live-worker count.
+- `mizu_channel_ready_set()` now releases the peer's bootstrap drop once the
+  peer has consumed it.
 - The binding-author recovery API is now `mizu_pool_exec_recovery_mark()`,
   `mizu_pool_exec_recovery_sink()` and `mizu_pool_exec_recovery_active()`.
   Nonlocal-exit recovery requires `MIZU_BINDING_EXEC_UNWIND` and outermost
   `catching = 0` execution. The binding must publish exactly one outcome before
-  worker-loop reentry. Debug builds reject an unrecovered mark at reentry.
+  worker-loop reentry.
 - Faster inline Arrow frame writes, especially for string and dictionary
   columns and wide frames.
-- Faster Arrow validation and keeperless pool result publication.
+- Faster Arrow validation and pool result publication.
 - Faster `mizu_pool_submit()` and `mizu_result_publish()` for self-contained
   payloads.
 - `mizu_morsel_lost`, `mizu_arrow_write_ix` and `mizu_arrow_write_ix_col`
   (binding-author tier) now validate their output capacities before writing.
 - `mizu_arrow_col_utf8` (binding-author tier) also concatenates a null-free
-  `large_utf8` column, narrowing its offsets, where it declined before.
+  `large_utf8` column, where it declined before.
 - `mizu_arrow_root_blob` now also applies to `mizu_arrow_write_ix`, preserving
   custom frame metadata on inline writes. The whole-frame row limit is
   unchanged.
@@ -103,24 +91,15 @@ unchanged.
   for the same batch.
 - Single-task `mizu_pool_task_notify()` announcements and built-in bytes
   payload reads have lower overhead.
-- Release libraries no longer contain the deterministic pool-stop test hook
-  or the test-only Arrow row-count helper. Test and release builds now use
-  separate objects, while benchmarks remain release-only.
-- Controlled Linux builds supply `_GNU_SOURCE` uniformly. The four-file
-  amalgamation remains self-contained and still needs no consumer defines.
-- Channel, pool, layout and interchange wire constants and struct offsets now
-  have compile-time pins in both release and debug builds. Header readers and
-  the Arrow writer use the same direct offset and geometry macros, with no new
-  run-time checks or indirect calls on their hot paths.
+- Release libraries no longer contain test-only hooks.
 - Mixing files from different four-file amalgamations now fails at compile
-  time with a digest mismatch. `make test-amalgamation` checks deliberate stale
-  mixtures as well as the public, header-inline and exported-ext consumers.
+  time.
 
 ### Removed
 
-- The next binding-author minor release removes `mizu_rng_jump` and
-  `mizu_handle_spill_info`. Use `mizu_channel_info_get()` or
-  `mizu_pool_dump_get()` to read spill information.
+- `mizu_rng_jump` and `mizu_handle_spill_info` (binding-author tier). Use
+  `mizu_channel_info_get()` or `mizu_pool_dump_get()` to read spill
+  information.
 
 ### Fixed
 

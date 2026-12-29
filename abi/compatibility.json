@@ -35,7 +35,7 @@
     },
     {
       "owner": "libmizu ABI maintainer",
-      "rationale": "Add capability-gated MIZT tensor carriers and the binding-author view-protection state for writable tensor mappings.",
+      "rationale": "Add capability-gated MIZT tensor carriers, including the MIZL tensor leaf under wire type 34, and the binding-author view-protection state for writable tensor mappings.",
       "classification": "additive/backward-compatible",
       "keys": [
         "constant:MIZU_MAGIC_TENSOR",

@@ -53,9 +53,9 @@ platform (a foreign platform's file is empty).
   `mizu_stage_raw_spill`).
 - The map morsel-claim protocol (`morsel.c` — `mizu_morsel_*`).
 - The MIZT tensor layout and stager (`tensor.c` — the checked descriptor
-  geometry, `mizu_mizt_size` / `_write` / `_check`, and the two-phase
-  `mizu_tensor_begin` / `_commit` over one ZC checkout, packed sub-layouts
-  included).
+  geometry, `mizu_mizt_size` / `_write` / `_check`, the MIZL tensor leaf's
+  validator `mizu_mizl_tensor`, and `mizu_tensor_begin` over one ZC
+  checkout, committed by `mizu_stage_retain_zc`).
 - The 'I' interchange cursor (`interop.c` — the validating pull cursor
   `mizu_ix_open` / `_next` / `_end`, ext tier, plus the exported-only
   task-stream decode shim `mizu_ixt_open` / `_want_code` / `_want_list` /
@@ -122,7 +122,8 @@ and adding one is explicitly no ABI bump — writers gate every gated emission
 on the peer's bit (decline, never strip) and pre-cap readers fail loud. The
 'I' interchange stream (`MIZU_INTEROP_MAGIC` 0x49) joins the first-byte codec
 registry readers dispatch on; the err tag 0x11, task tag 0x12, ref leaf 0x13,
-tensor leaf 0x14, and MIZL remote leaf (directory tag 33) formats are normative
+tensor leaf 0x14, MIZL remote leaf (directory tag 33) and MIZL tensor leaf
+(directory tag 34) formats are normative
 in DESIGN.md's interchange codec section, as are the MIZH/MIZS/MIZL/MIZT layout
 headers (also documented in `mizu.h`) and the validity-as-data section semantics. The
 outermost-MIZL shared-reference table locator and opaque record are normative

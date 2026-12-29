@@ -227,32 +227,34 @@ mizu_status mizu_stage_spill_get_zc(mizu_handle *h, size_t n, mizu_shm **out) {
   return MIZU_OK;
 }
 
-/* A mismatch or repeated retain is a binding bug: ignored in release, so
-   the checkout rolls back instead of corrupting a table slot or loan. */
-void mizu_stage_retain(mizu_handle *h, mizu_shm *region) {
-  MIZU_ASSERT(region == h->fl.staging);
-  MIZU_ASSERT(h->fl.staging_kind == MIZU_KEEP_FREE ||
-              h->fl.staging_kind == MIZU_KEEP_PIN);
-  if (region != h->fl.staging ||
-      (h->fl.staging_kind != MIZU_KEEP_FREE &&
-       h->fl.staging_kind != MIZU_KEEP_PIN))
-    return;
-  h->fl.staging_kind = MIZU_KEEP_SPILL;
+/* A mismatched or repeated retain changes nothing, so the checkout rolls
+   back instead of corrupting a table slot or loan. Binding code that ran
+   between the checkout and the retain can cause one by re-entering a
+   staging verb on the handle. */
+static mizu_status stage_retain_live(mizu_handle *h, const mizu_shm *region) {
+  if (region != NULL && region == h->fl.staging &&
+      (h->fl.staging_kind == MIZU_KEEP_FREE ||
+       h->fl.staging_kind == MIZU_KEEP_PIN))
+    return MIZU_OK;
+  mizu_err_record(h, MIZU_ERRCAT_OTHER,
+                  "retain does not match the live staging checkout");
+  return MIZU_ERR;
 }
 
-void mizu_stage_retain_zc(mizu_handle *h, mizu_shm *region) {
-  MIZU_ASSERT(region == h->fl.staging);
-  MIZU_ASSERT(h->fl.staging_kind == MIZU_KEEP_FREE ||
-              h->fl.staging_kind == MIZU_KEEP_PIN);
-  if (region != h->fl.staging ||
-      (h->fl.staging_kind != MIZU_KEEP_FREE &&
-       h->fl.staging_kind != MIZU_KEEP_PIN))
-    return;
+mizu_status mizu_stage_retain(mizu_handle *h, mizu_shm *region) {
+  if (stage_retain_live(h, region) != MIZU_OK) return MIZU_ERR;
+  h->fl.staging_kind = MIZU_KEEP_SPILL;
+  return MIZU_OK;
+}
+
+mizu_status mizu_stage_retain_zc(mizu_handle *h, mizu_shm *region) {
+  if (stage_retain_live(h, region) != MIZU_OK) return MIZU_ERR;
   /* The producer loan: the refcount field's only initialization and its
      own reference — a recycled region carries a stale count and flags. */
   atomic_store_explicit(mizu_zc_rc(region->addr), 1, memory_order_relaxed);
   atomic_store_explicit(mizu_zc_flags_(region->addr), 0, memory_order_relaxed);
   h->fl.staging_kind = MIZU_KEEP_ZC;
+  return MIZU_OK;
 }
 
 void mizu_stage_pin(mizu_handle *h, void *pin) {

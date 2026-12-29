@@ -1,5 +1,5 @@
-/* Unit tier: MIZT geometry, the interchange tensor leaf, and two-phase
-   region staging. Assert-based; run via `make test`. */
+/* Unit tier: MIZT geometry, the interchange tensor leaf, the MIZL tensor
+   leaf, and region staging. Assert-based; run via `make test`. */
 
 #include <assert.h>
 #include <stdint.h>
@@ -22,7 +22,7 @@ static void put64(unsigned char *base, size_t off, int64_t value) {
 }
 
 static mizu_tensor_desc f32_desc(const int64_t *shape, const int64_t *strides,
-                                 uint32_t ndim, int64_t data_bytes) {
+                                 uint32_t ndim) {
   mizu_tensor_desc desc;
   memset(&desc, 0, sizeof desc);
   desc.code = MIZU_DL_FLOAT;
@@ -33,19 +33,20 @@ static mizu_tensor_desc f32_desc(const int64_t *shape, const int64_t *strides,
   desc.home = 1;
   desc.shape = shape;
   desc.strides = strides;
-  desc.data_bytes = data_bytes;
   return desc;
 }
 
 static void golden_tests(unsigned char *golden) {
   const int64_t shape[] = { 2, 3 };
-  const mizu_tensor_desc desc = f32_desc(shape, NULL, 2, 24);
+  const mizu_tensor_desc desc = f32_desc(shape, NULL, 2);
   assert(MIZU_MAGIC_TENSOR == 0x4D495A54u);
-  assert(MIZU_TYPE_TENSOR == 33 && MIZU_IX_TAG_TENSOR == 0x14);
+  assert(MIZU_TYPE_TENSOR == 34 && MIZU_IX_TAG_TENSOR == 0x14);
   assert(MIZU_CAP_MIZT == (1u << 11));
   assert(mizu_type_elt_size(MIZU_TYPE_TENSOR) == 0);
   assert(mizu_ix_tag_of(MIZU_TYPE_TENSOR) == MIZU_IX_TAG_NIL);
-  assert(mizu_mizt_size(&desc) == 152);
+  int64_t span = -1;
+  assert(mizu_mizt_size(&desc, &span) == 152 && span == 24);
+  assert(mizu_mizt_size(&desc, NULL) == 152);
 
   memset(golden, 0xA5, 152);
   void *data = mizu_mizt_write(golden, &desc);
@@ -76,7 +77,8 @@ static void golden_tests(unsigned char *golden) {
   assert(geom.ndim == 2 && geom.flags == 0 && geom.home == 1 && geom.contig == 1);
   assert(geom.shape[0] == 2 && geom.shape[1] == 3);
   assert(geom.strides[0] == 3 && geom.strides[1] == 1);
-  assert(geom.data == golden + 128 && geom.data_bytes == 24 && geom.total == 152);
+  assert(geom.data == golden + 128 && geom.numel == 6 &&
+         geom.data_bytes == 24 && geom.total == 152);
 
   unsigned char misaligned[153];
   memcpy(misaligned + 1, golden, 152);
@@ -86,36 +88,38 @@ static void golden_tests(unsigned char *golden) {
 }
 
 static void shape_tests(void) {
-  const mizu_tensor_desc scalar = f32_desc(NULL, NULL, 0, 4);
+  const mizu_tensor_desc scalar = f32_desc(NULL, NULL, 0);
   unsigned char buf[256];
-  assert(mizu_mizt_size(&scalar) == 68);
+  int64_t span = -1;
+  assert(mizu_mizt_size(&scalar, &span) == 68 && span == 4);
   assert(mizu_mizt_write(buf, &scalar) == buf + 64);
   mizu_mizt_geom geom;
   assert(mizu_mizt_check(buf, 68, &geom) == 0);
-  assert(geom.ndim == 0 && geom.contig == 1 && geom.data_bytes == 4);
+  assert(geom.ndim == 0 && geom.contig == 1 && geom.numel == 1 &&
+         geom.data_bytes == 4);
 
   const int64_t shape[] = { 2, 3 };
   const int64_t strides[] = { 6, 2 };
-  const mizu_tensor_desc strided = f32_desc(shape, strides, 2, 44);
-  assert(mizu_mizt_size(&strided) == 172);
+  const mizu_tensor_desc strided = f32_desc(shape, strides, 2);
+  assert(mizu_mizt_size(&strided, &span) == 172 && span == 44);
   assert(mizu_mizt_write(buf, &strided) == buf + 128);
   assert(mizu_mizt_check(buf, 172, &geom) == 0);
   assert(geom.contig == 0 && geom.strides[0] == 6 && geom.strides[1] == 2);
   assert(geom.data_bytes == 44);
 
   const int64_t broadcast_strides[] = { 0, 0 };
-  const mizu_tensor_desc broadcast = f32_desc(shape, broadcast_strides, 2, 4);
-  assert(mizu_mizt_size(&broadcast) == 132);
+  const mizu_tensor_desc broadcast = f32_desc(shape, broadcast_strides, 2);
+  assert(mizu_mizt_size(&broadcast, &span) == 132 && span == 4);
   assert(mizu_mizt_write(buf, &broadcast) == buf + 128);
   assert(mizu_mizt_check(buf, 132, &geom) == 0);
-  assert(geom.contig == 0 && geom.data_bytes == 4);
+  assert(geom.contig == 0 && geom.numel == 6 && geom.data_bytes == 4);
 
   const int64_t empty_shape[] = { 2, 0, 3 };
-  const mizu_tensor_desc empty = f32_desc(empty_shape, NULL, 3, 0);
-  assert(mizu_mizt_size(&empty) == 128);
+  const mizu_tensor_desc empty = f32_desc(empty_shape, NULL, 3);
+  assert(mizu_mizt_size(&empty, &span) == 128 && span == 0);
   assert(mizu_mizt_write(buf, &empty) == buf + 128);
   assert(mizu_mizt_check(buf, 128, &geom) == 0);
-  assert(geom.contig == 1 && geom.data_bytes == 0);
+  assert(geom.contig == 1 && geom.numel == 0 && geom.data_bytes == 0);
   assert(geom.strides[0] == 0 && geom.strides[1] == 3 && geom.strides[2] == 1);
 
   const uint8_t valid[][2] = {
@@ -129,57 +133,52 @@ static void shape_tests(void) {
     mizu_tensor_desc desc = scalar;
     desc.code = valid[i][0];
     desc.bits = valid[i][1];
-    desc.data_bytes = desc.bits / 8;
-    assert(mizu_mizt_size(&desc) == 64 + desc.bits / 8);
+    assert(mizu_mizt_size(&desc, &span) == 64 + desc.bits / 8 &&
+           span == desc.bits / 8);
     assert(mizu_mizt_write(buf, &desc) == buf + 64);
-    assert(mizu_mizt_check(buf, mizu_mizt_size(&desc), &geom) == 0);
+    assert(mizu_mizt_check(buf, mizu_mizt_size(&desc, NULL), &geom) == 0);
   }
 }
 
 static void descriptor_reject_tests(void) {
   const int64_t shape[] = { 2, 3 };
-  const mizu_tensor_desc good = f32_desc(shape, NULL, 2, 24);
+  const mizu_tensor_desc good = f32_desc(shape, NULL, 2);
   mizu_tensor_desc bad = good;
   unsigned char buf[152];
-  assert(mizu_mizt_size(NULL) == 0);
+  int64_t span = -7;
+  assert(mizu_mizt_size(NULL, &span) == 0 && span == -7);
   assert(mizu_mizt_write(NULL, &good) == NULL);
 
   bad.lanes = 2;
-  assert(mizu_mizt_size(&bad) == 0);
+  assert(mizu_mizt_size(&bad, &span) == 0);
   bad = good;
   bad.device_type = MIZU_DL_CUDA;
-  assert(mizu_mizt_size(&bad) == 0);
+  assert(mizu_mizt_size(&bad, &span) == 0);
   bad = good;
   bad.device_id = 1;
-  assert(mizu_mizt_size(&bad) == 0);
+  assert(mizu_mizt_size(&bad, &span) == 0);
   bad = good;
   bad.ndim = 65;
-  assert(mizu_mizt_size(&bad) == 0);
+  assert(mizu_mizt_size(&bad, &span) == 0);
   bad = good;
   bad.flags = 1;
-  assert(mizu_mizt_size(&bad) == 0);
+  assert(mizu_mizt_size(&bad, &span) == 0);
   bad = good;
   bad.home = 3;
-  assert(mizu_mizt_size(&bad) == 0);
+  assert(mizu_mizt_size(&bad, &span) == 0);
   memset(buf, 0xA5, sizeof buf);
   assert(mizu_mizt_write(buf, &bad) == NULL);
   for (size_t i = 0; i < sizeof buf; i++) assert(buf[i] == 0xA5);
   bad = good;
   bad.shape = NULL;
-  assert(mizu_mizt_size(&bad) == 0);
-  bad = good;
-  bad.data_bytes = 20;
-  assert(mizu_mizt_size(&bad) == 0);
-  bad = good;
-  bad.data_bytes = -1;
-  assert(mizu_mizt_size(&bad) == 0);
+  assert(mizu_mizt_size(&bad, &span) == 0);
 
   const int64_t negative_shape[] = { -1, 3 };
-  bad = f32_desc(negative_shape, NULL, 2, 0);
-  assert(mizu_mizt_size(&bad) == 0);
+  bad = f32_desc(negative_shape, NULL, 2);
+  assert(mizu_mizt_size(&bad, &span) == 0);
   const int64_t negative_strides[] = { 3, -1 };
-  bad = f32_desc(shape, negative_strides, 2, 0);
-  assert(mizu_mizt_size(&bad) == 0);
+  bad = f32_desc(shape, negative_strides, 2);
+  assert(mizu_mizt_size(&bad, &span) == 0);
 
   const uint8_t invalid[][2] = {
     { 3, 8 }, { MIZU_DL_INT, 12 }, { MIZU_DL_UINT, 0 },
@@ -187,29 +186,30 @@ static void descriptor_reject_tests(void) {
     { MIZU_DL_COMPLEX, 32 }, { MIZU_DL_BOOL, 16 }
   };
   for (size_t i = 0; i < sizeof invalid / sizeof *invalid; i++) {
-    bad = f32_desc(NULL, NULL, 0, 0);
+    bad = f32_desc(NULL, NULL, 0);
     bad.code = invalid[i][0];
     bad.bits = invalid[i][1];
-    assert(mizu_mizt_size(&bad) == 0);
+    assert(mizu_mizt_size(&bad, &span) == 0);
   }
+  assert(span == -7);
 
   const int64_t numel_overflow[] = { INT64_MAX, 2 };
-  bad = f32_desc(numel_overflow, NULL, 2, 0);
-  assert(mizu_mizt_size(&bad) == 0);
+  bad = f32_desc(numel_overflow, NULL, 2);
+  assert(mizu_mizt_size(&bad, &span) == 0);
   const int64_t huge[] = { INT64_MAX };
   const int64_t zero_stride[] = { 0 };
-  bad = f32_desc(huge, zero_stride, 1, 4);
-  assert(mizu_mizt_size(&bad) == 0);
+  bad = f32_desc(huge, zero_stride, 1);
+  assert(mizu_mizt_size(&bad, &span) == 0);
   const int64_t span_shape[] = { INT64_MAX, 1 };
   const int64_t span_strides[] = { 3, 0 };
-  bad = f32_desc(span_shape, span_strides, 2, 0);
+  bad = f32_desc(span_shape, span_strides, 2);
   bad.code = MIZU_DL_BOOL;
   bad.bits = 8;
-  assert(mizu_mizt_size(&bad) == 0);
+  assert(mizu_mizt_size(&bad, &span) == 0);
   const int64_t two[] = { 2 };
   const int64_t huge_stride[] = { INT64_MAX };
-  bad = f32_desc(two, huge_stride, 1, 0);
-  assert(mizu_mizt_size(&bad) == 0);
+  bad = f32_desc(two, huge_stride, 1);
+  assert(mizu_mizt_size(&bad, &span) == 0);
 }
 
 static void expect_wire_reject(const unsigned char *good, size_t size,
@@ -271,58 +271,131 @@ static size_t make_stream(unsigned char *stream, const unsigned char *layout,
   stream[0] = MIZU_INTEROP_MAGIC;
   stream[1] = MIZU_IX_VERSION;
   stream[2] = MIZU_IX_TAG_TENSOR;
-  put64(stream, 3, (int64_t) layout_size);
-  put64(stream, 11, 0);
-  memcpy(stream + 19, layout, layout_size);
-  return 19 + layout_size;
+  memcpy(stream + 3, layout, layout_size);
+  return 3 + layout_size;
 }
 
 static void stream_tests(const unsigned char *golden) {
-  unsigned char raw[19 + 153 + 8];
+  unsigned char raw[3 + 153 + 8];
   const size_t lead = (8 - ((uintptr_t) raw & 7)) & 7;
   unsigned char *stream = raw + lead;
   assert(((uintptr_t) stream & 7) == 0);
   size_t size = make_stream(stream, golden, 152);
-  assert(((uintptr_t) (stream + 19) & 7) != 0);
+  assert(((uintptr_t) (stream + 3) & 7) != 0);
 
   mizu_ix cur;
   mizu_ix_item item;
   assert(mizu_ix_open(&cur, stream, size) == MIZU_OK);
   assert(mizu_ix_next(&cur, &item) == MIZU_OK);
   assert(item.kind == MIZU_IX_TENSOR && item.type == MIZU_TYPE_TENSOR);
-  assert(item.ptr == stream + 19 && item.count == 152);
+  assert(item.ptr == stream + 3 && item.count == 152);
   mizu_mizt_geom geom;
   assert(mizu_mizt_check(item.ptr, (size_t) item.count, &geom) == 0);
   assert(geom.total == 152);
   assert(mizu_ix_end(&cur) == MIZU_OK);
 
-  size = make_stream(stream, golden, 152);
-  put64(stream, 11, 1);
-  assert(mizu_ix_open(&cur, stream, size) == MIZU_OK);
+  stream[size] = 0;
+  assert(mizu_ix_open(&cur, stream, size + 1) == MIZU_OK);
+  assert(mizu_ix_next(&cur, &item) == MIZU_OK && item.count == 152);
+  assert(mizu_ix_end(&cur) == MIZU_ERR);
+
+  assert(mizu_ix_open(&cur, stream, size - 1) == MIZU_OK);
+  assert(mizu_ix_next(&cur, &item) == MIZU_ERR);
+
+  assert(mizu_ix_open(&cur, stream, 3 + 63) == MIZU_OK);
+  assert(mizu_ix_next(&cur, &item) == MIZU_ERR);
+
+  assert(mizu_ix_open(&cur, stream, 3) == MIZU_OK);
   assert(mizu_ix_next(&cur, &item) == MIZU_ERR);
 
   size = make_stream(stream, golden, 152);
-  put64(stream, 3, 153);
-  stream[size++] = 0;
+  stream[3 + 41] = 1;
   assert(mizu_ix_open(&cur, stream, size) == MIZU_OK);
-  assert(mizu_ix_next(&cur, &item) == MIZU_ERR);
-
-  size = make_stream(stream, golden, 152);
-  put64(stream, 3, 154);
-  assert(mizu_ix_open(&cur, stream, size) == MIZU_OK);
-  assert(mizu_ix_next(&cur, &item) == MIZU_ERR);
-
-  size = make_stream(stream, golden, 152);
-  stream[19 + 41] = 1;
-  assert(mizu_ix_open(&cur, stream, size) == MIZU_OK);
-  assert(mizu_ix_next(&cur, &item) == MIZU_ERR);
-
-  size = make_stream(stream, golden, 152);
-  assert(mizu_ix_open(&cur, stream, 18) == MIZU_OK);
   assert(mizu_ix_next(&cur, &item) == MIZU_ERR);
 }
 
-enum { STAGE_NORMAL, STAGE_BAD_POINTER, STAGE_ROLLBACK, STAGE_PACK };
+static void put_entry(unsigned char *list, int64_t i, int64_t data_offset,
+                      int64_t data_size, int32_t sexptype, int32_t attrs_size,
+                      int64_t length) {
+  unsigned char *dir = list + MIZU_MIZL_ENTRY_OFF(i);
+  put64(dir, MIZU_MIZL_DATA_OFFSET_OFF, data_offset);
+  put64(dir, MIZU_MIZL_DATA_SIZE_OFF, data_size);
+  put32(dir, MIZU_MIZL_SEXPTYPE_OFF, (uint32_t) sexptype);
+  put32(dir, MIZU_MIZL_ENTRY_ATTRS_SIZE_OFF, (uint32_t) attrs_size);
+  put64(dir, MIZU_MIZL_LENGTH_OFF, length);
+}
+
+enum { LIST_SIZE = 388, LIST_A = 128, LIST_B = 320 };
+
+static void make_list(unsigned char *list, const unsigned char *golden) {
+  memset(list, 0, LIST_SIZE);
+  put32(list, 0, MIZU_MAGIC_LIST);
+  put32(list, MIZU_MIZL_COUNT_OFF, 2);
+  memcpy(list + LIST_A, golden, 152);
+  const mizu_tensor_desc scalar = f32_desc(NULL, NULL, 0);
+  assert(mizu_mizt_write(list + LIST_B, &scalar) == list + LIST_B + 64);
+  put_entry(list, 0, LIST_A, 152, MIZU_TYPE_TENSOR, 0, 6);
+  put_entry(list, 1, LIST_B, 68, MIZU_TYPE_TENSOR, 0, 1);
+}
+
+static void expect_leaf_reject(const unsigned char *golden, int64_t data_offset,
+                               int64_t data_size, int32_t sexptype,
+                               int32_t attrs_size, int64_t length,
+                               int entry_ok) {
+  unsigned char list[LIST_SIZE];
+  make_list(list, golden);
+  put_entry(list, 0, data_offset, data_size, sexptype, attrs_size, length);
+  mizu_mizl_entry entry;
+  mizu_mizt_geom geom;
+  if (mizu_mizl_elem(list, sizeof list, 0, &entry) != 0) {
+    assert(!entry_ok);
+    return;
+  }
+  assert(entry_ok);
+  assert(mizu_mizl_tensor(list, sizeof list, &entry, &geom) != 0);
+}
+
+static void list_leaf_tests(const unsigned char *golden) {
+  unsigned char list[LIST_SIZE];
+  make_list(list, golden);
+  int64_t n, attrs_off, attrs_size, valid[2];
+  assert(mizu_mizl_check(list, sizeof list, &n, &attrs_off, &attrs_size,
+                         valid) == 0 && n == 2);
+  mizu_mizl_entry entry;
+  mizu_mizt_geom geom;
+  assert(mizu_mizl_elem(list, sizeof list, 0, &entry) == 0);
+  assert(entry.sexptype == MIZU_TYPE_TENSOR && entry.valid[0] == 0 &&
+         entry.valid[1] == 0);
+  assert(mizu_mizl_tensor(list, sizeof list, &entry, &geom) == 0);
+  assert(geom.total == 152 && geom.numel == 6 && geom.data == list + 256);
+  assert(mizu_mizl_elem(list, sizeof list, 1, &entry) == 0);
+  assert(mizu_mizl_tensor(list, sizeof list, &entry, &geom) == 0);
+  assert(geom.total == 68 && geom.numel == 1 &&
+         geom.data == list + LIST_B + 64);
+
+  assert(mizu_mizl_tensor(NULL, sizeof list, &entry, &geom) != 0);
+  assert(mizu_mizl_tensor(list, sizeof list, NULL, &geom) != 0);
+  assert(mizu_mizl_tensor(list, sizeof list, &entry, NULL) != 0);
+  assert(mizu_mizl_tensor(list, LIST_B + 67, &entry, &geom) != 0);
+
+  expect_leaf_reject(golden, LIST_A, 152,
+                     MIZU_TYPE_TENSOR | (int32_t) MIZU_MIZL_S4, 0, 6, 0);
+  expect_leaf_reject(golden, LIST_A, 152, MIZU_TYPE_TENSOR, 8, 6, 0);
+  expect_leaf_reject(golden, LIST_A, 152, MIZU_TYPE_TENSOR, 0, -1, 0);
+  expect_leaf_reject(golden, LIST_A, 63, MIZU_TYPE_TENSOR, 0, 6, 0);
+  expect_leaf_reject(golden, LIST_A, 151, MIZU_TYPE_TENSOR, 0, 6, 1);
+  expect_leaf_reject(golden, LIST_A, 192, MIZU_TYPE_TENSOR, 0, 6, 1);
+  expect_leaf_reject(golden, LIST_A, 152, MIZU_TYPE_TENSOR, 0, 5, 1);
+  expect_leaf_reject(golden, 192, 152, MIZU_TYPE_TENSOR, 0, 6, 1);
+  expect_leaf_reject(golden, LIST_A, 152, MIZU_TYPE_RAW, 0, 6, 1);
+
+  make_list(list, golden);
+  list[LIST_A + 5] = 8;
+  assert(mizu_mizl_elem(list, sizeof list, 0, &entry) == 0);
+  assert(mizu_mizl_tensor(list, sizeof list, &entry, &geom) != 0);
+}
+
+enum { STAGE_NORMAL, STAGE_WRONG_REGION, STAGE_ROLLBACK, STAGE_TWICE };
 static mizu_tensor_desc stage_desc;
 static uint32_t stage_caps;
 static int stage_mode;
@@ -335,43 +408,36 @@ static int tensor_stage_fn(void *obj, mizu_slot_hdr *hdr, uint8_t *payload,
   (void) obj;
   (void) inline_max;
   (void) ctx;
-  if (stage_mode == STAGE_PACK) {
-    mizu_shm *shm;
-    stage_rc = mizu_stage_spill_get_zc(h, 260, &shm);
-    if (stage_rc != MIZU_OK) return 1;
-    unsigned char *base = mizu_shm_addr(shm);
-    void *first = mizu_mizt_write(base, &stage_desc);
-    assert(first == base + 128);
-    memset(first, 0x5A, 24);
-    const mizu_tensor_desc scalar = f32_desc(NULL, NULL, 0, 4);
-    void *second = mizu_mizt_write(base + 192, &scalar);
-    assert(second == base + 256);
-    memset(second, 0xA5, 4);
-    stage_rc = mizu_tensor_commit(h, second);
-    if (stage_rc != MIZU_OK) return 1;
-    hdr->kind = MIZU_KIND_SHM_VEC;
-    hdr->len = (uint32_t) shm->name_len;
-    hdr->aux = mizu_aux_shm_vec(MIZU_TYPE_TENSOR, 260);
-    memcpy(payload, shm->name, shm->name_len);
-  } else {
-    void *data;
-    stage_rc = mizu_tensor_begin(h, &stage_desc, stage_caps, hdr, payload, &data);
-    if (stage_rc != MIZU_OK) return 1;
-    if (stage_mode == STAGE_BAD_POINTER) {
-      stage_rc = mizu_tensor_commit(h, (void *) (uintptr_t) 1);
-      assert(stage_rc == MIZU_ERR);
-      return 1;
-    }
-    if (stage_mode == STAGE_ROLLBACK) {
-      mizu_stage_rollback(h);
-      stage_rc = mizu_tensor_commit(h, data);
-      assert(stage_rc == MIZU_ERR);
-      return 1;
-    }
-    for (int64_t i = 0; i < stage_desc.data_bytes; i++)
-      ((unsigned char *) data)[i] = (unsigned char) i;
-    stage_rc = mizu_tensor_commit(h, data);
-    if (stage_rc != MIZU_OK) return 1;
+  mizu_shm *shm;
+  void *data;
+  stage_rc = mizu_tensor_begin(h, &stage_desc, stage_caps, hdr, payload, &shm,
+                               &data);
+  if (stage_rc != MIZU_OK) {
+    assert(shm == NULL && data == NULL);
+    return 1;
+  }
+  assert(data == (unsigned char *) mizu_shm_addr(shm) + 128);
+  if (stage_mode == STAGE_WRONG_REGION) {
+    stage_rc = mizu_stage_retain_zc(h, NULL);
+    assert(stage_rc == MIZU_ERR && mizu_zc_refcount(shm) == 0);
+    return 1;
+  }
+  if (stage_mode == STAGE_ROLLBACK) {
+    mizu_stage_rollback(h);
+    stage_rc = mizu_stage_retain_zc(h, shm);
+    assert(stage_rc == MIZU_ERR);
+    return 1;
+  }
+  int64_t span;
+  assert(mizu_mizt_size(&stage_desc, &span) != 0);
+  for (int64_t i = 0; i < span; i++)
+    ((unsigned char *) data)[i] = (unsigned char) i;
+  stage_rc = mizu_stage_retain_zc(h, shm);
+  if (stage_rc != MIZU_OK) return 1;
+  if (stage_mode == STAGE_TWICE) {
+    stage_rc = mizu_stage_retain_zc(h, shm);
+    assert(stage_rc == MIZU_ERR && mizu_zc_refcount(shm) == 1);
+    return 1;
   }
   stage_hdr = *hdr;
   memcpy(stage_name, payload, hdr->len);
@@ -407,7 +473,7 @@ static void staging_tests(void) {
   assert(mizu_channel_ready_wait(host, 5000) == MIZU_OK);
 
   const int64_t shape[] = { 2, 3 };
-  stage_desc = f32_desc(shape, NULL, 2, 24);
+  stage_desc = f32_desc(shape, NULL, 2);
   stage_mode = STAGE_NORMAL;
   stage_caps = 0;
   assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_ERR);
@@ -441,7 +507,10 @@ static void staging_tests(void) {
   mizu_shm_close(view, 0);
   consume_bytes(peer);
 
-  stage_mode = STAGE_BAD_POINTER;
+  stage_mode = STAGE_WRONG_REGION;
+  assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_ERR);
+  assert(stage_rc == MIZU_ERR && mizu_handle_keep_out(mizu_handle_of(host)) == 0);
+  stage_mode = STAGE_TWICE;
   assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_ERR);
   assert(stage_rc == MIZU_ERR && mizu_handle_keep_out(mizu_handle_of(host)) == 0);
   stage_mode = STAGE_ROLLBACK;
@@ -449,24 +518,6 @@ static void staging_tests(void) {
   assert(stage_rc == MIZU_ERR && mizu_handle_keep_out(mizu_handle_of(host)) == 0);
   stage_mode = STAGE_NORMAL;
   assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_OK);
-  consume_bytes(peer);
-
-  stage_mode = STAGE_PACK;
-  assert(mizu_channel_send(host, &(mizu_bytes) { NULL, 0 }) == MIZU_OK);
-  assert(stage_rc == MIZU_OK && mizu_aux_hi(stage_hdr.aux) == 260);
-  region_name(name);
-  view = NULL;
-  assert(mizu_shm_open_view(&view, name) == MIZU_OK);
-  unsigned char *base = mizu_shm_addr(view);
-  assert(mizu_mizt_check(base, mizu_shm_size(view), &geom) == 0);
-  assert(geom.total == 152 && geom.data == base + 128);
-  for (size_t i = 0; i < 24; i++) assert(geom.data[i] == 0x5A);
-  assert(mizu_mizt_check(base + 192, mizu_shm_size(view) - 192, &geom) == 0);
-  assert(geom.total == 68 && geom.data == base + 256);
-  for (size_t i = 0; i < 4; i++) assert(geom.data[i] == 0xA5);
-  assert(mizu_mizt_check(base + 192, 67, &geom) != 0);
-  mizu_zc_unref(view);
-  mizu_shm_close(view, 0);
   consume_bytes(peer);
 
   mizu_channel_destroy(host);
@@ -480,6 +531,7 @@ int main(void) {
   descriptor_reject_tests();
   wire_reject_tests(golden);
   stream_tests(golden);
+  list_leaf_tests(golden);
   staging_tests();
   printf("test_tensor: OK\n");
   return 0;

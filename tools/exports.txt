@@ -104,6 +104,7 @@ mizu_mizh_write
 mizu_mizl_check
 mizu_mizl_elem
 mizu_mizl_table
+mizu_mizl_tensor
 mizu_mizs_check
 mizu_mizs_geometry
 mizu_mizt_check
@@ -206,7 +207,6 @@ mizu_stage_spill_get
 mizu_stage_spill_get_zc
 mizu_store_na_real
 mizu_tensor_begin
-mizu_tensor_commit
 mizu_timeout_ms
 mizu_tune
 mizu_type_elt_size

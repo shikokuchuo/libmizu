@@ -199,8 +199,8 @@ MIZU_STATIC_ASSERT(MIZU_LANG_NONE == 0 && MIZU_LANG_BYTES == 1 &&
 #define MIZU_CAP_LABELED_FACTOR (1u << 10) /**< reads named factors: the
    factor attr shape with an added names strv of the value's length — on
    the 'I' inline form and a layout attribute blob */
-#define MIZU_CAP_MIZT (1u << 11) /**< reads MIZT tensor regions and 0x14
-   tensor leaves */
+#define MIZU_CAP_MIZT (1u << 11) /**< reads MIZT tensor regions, 0x14
+   tensor leaves and MIZL tensor leaves (directory tag 34) */
 
 /** The identity word: the language in bits 0-7, the 32-bit capability mask
    in bits 32-63, bits 8-31 reserved: written zero and ignored by readers
@@ -467,7 +467,10 @@ MIZU_API uint64_t mizu_pool_worker_ident(const mizu_pool *);
      zero-copy refcount protocol (the producer-loan store happens here)
      and lends to the ledger while views are outstanding. `region` must
      be the current, not-yet-retained checkout; retain exactly once per
-     checkout.
+     checkout. Anything else returns MIZU_ERR and changes nothing, so the
+     checkout rolls back: a stager that runs binding code between the
+     checkout and the retain checks the status and publishes nothing on
+     MIZU_ERR.
    - pin: attach an opaque token to the staging entry, handed to the
      drop hook at the entry's release (a binding pins the staged object,
      whose serialized stream may carry hook-emitted identifiers).
@@ -483,8 +486,8 @@ MIZU_API mizu_status mizu_stage_spill_get(mizu_handle *, size_t n,
                                        mizu_shm **out);
 MIZU_API mizu_status mizu_stage_spill_get_zc(mizu_handle *, size_t n,
                                           mizu_shm **out);
-MIZU_API void mizu_stage_retain(mizu_handle *, mizu_shm *region);
-MIZU_API void mizu_stage_retain_zc(mizu_handle *, mizu_shm *region);
+MIZU_API mizu_status mizu_stage_retain(mizu_handle *, mizu_shm *region);
+MIZU_API mizu_status mizu_stage_retain_zc(mizu_handle *, mizu_shm *region);
 MIZU_API void mizu_stage_pin(mizu_handle *, void *pin);
 MIZU_API void mizu_stage_reap(mizu_handle *);
 MIZU_API void mizu_stage_rollback(mizu_handle *);
@@ -691,9 +694,9 @@ MIZU_STATIC_ASSERT(MIZU_DL_INT == 0 && MIZU_DL_UINT == 1 &&
                    "DLPack vocabulary keeps its stable numeric values");
 
 /** A tensor description for the MIZT writer. strides == NULL selects the
-   C-contiguous values. data_bytes is the strided span, which the writer
-   independently derives and checks. home is 0 (unspecified), 1 (torch), or
-   2 (numpy); it guides the consumer's home choice, never transport admission. */
+   C-contiguous values. The writer derives the strided span from the shape,
+   strides and dtype. home is 0 (unspecified), 1 (torch), or 2 (numpy); it
+   guides the consumer's home choice, never transport admission. */
 typedef struct mizu_tensor_desc_s {
   uint8_t code, bits;
   uint16_t lanes;
@@ -703,13 +706,11 @@ typedef struct mizu_tensor_desc_s {
   uint8_t home;
   const int64_t *shape;
   const int64_t *strides;
-  int64_t data_bytes;
 } mizu_tensor_desc;
 
 /** Validated MIZT geometry with aligned, owned shape and stride arrays. data
    may be unaligned for the stream carrier. total can be smaller than the input
-   region size: later 64-byte-aligned MIZT layouts belong to a binding's packed
-   region and share the base layout's zc refcount. */
+   size: a spill region is a size class, not an exact fit. */
 typedef struct mizu_mizt_geom_s {
   uint8_t code, bits;
   uint16_t lanes;
@@ -718,28 +719,31 @@ typedef struct mizu_mizt_geom_s {
   uint8_t home, contig;
   int64_t shape[64], strides[64];
   const uint8_t *data;
+  int64_t numel;
   int64_t data_bytes;
   size_t total;
 } mizu_mizt_geom;
 
 /** Return the exact MIZT layout size, or 0 for an invalid descriptor or
-   overflow. mizu_mizt_write validates before writing, emits the header and
-   arrays, and returns the data pointer (NULL on rejection); the caller fills
-   exactly desc->data_bytes bytes there. mizu_mizt_check returns 0 / -1 and
-   accepts trailing packed-region bytes. All wire accesses are memcpy-based. */
-MIZU_API size_t mizu_mizt_size(const mizu_tensor_desc *);
+   overflow; a non-NULL data_bytes receives the strided span on success.
+   mizu_mizt_write validates before writing, emits the header and arrays, and
+   returns the data pointer (NULL on rejection); the caller fills exactly the
+   span there. mizu_mizt_check returns 0 / -1, writes *out on success alone,
+   and accepts bytes past the layout's total. All wire accesses are
+   memcpy-based. */
+MIZU_API size_t mizu_mizt_size(const mizu_tensor_desc *, int64_t *data_bytes);
 MIZU_API void *mizu_mizt_write(void *dst, const mizu_tensor_desc *);
 MIZU_API int mizu_mizt_check(const void *base, size_t size, mizu_mizt_geom *out);
 
-/** Region-carrier staging: capability and churn gates, one ZC checkout, and a
-   SHM_VEC stamp. begin returns the uncommitted data destination; the binding
-   fills it and calls commit. A mid-stage failure uses mizu_stage_rollback.
-   commit validates the live checkout and data pointer before the producer-loan
-   store, including a sub-layout in a pack-sized checkout. */
+/** Region-carrier staging: capability and churn gates, one ZC checkout, the
+   layout write and a SHM_VEC stamp. begin returns the uncommitted checkout
+   and its data destination; the binding fills the span and commits with
+   mizu_stage_retain_zc, checking its status. A mid-stage failure uses
+   mizu_stage_rollback. */
 MIZU_API mizu_status mizu_tensor_begin(mizu_handle *, const mizu_tensor_desc *,
                                       uint32_t peer_caps, mizu_slot_hdr *hdr,
-                                      unsigned char *payload, void **data);
-MIZU_API mizu_status mizu_tensor_commit(mizu_handle *, void *data);
+                                      unsigned char *payload, mizu_shm **shm,
+                                      void **data);
 
 // Parker (wait_*.c) ---------------------------------------------------------------
 
@@ -1387,6 +1391,13 @@ MIZU_STATIC_ASSERT(offsetof(mizu_mizl_entry, data_offset) ==
                    offsetof(mizu_mizl_entry, valid) == MIZU_MIZL_ENTRY_SIZE,
                    "mizu_mizl_entry prefixes the wire directory entry");
 
+/** An MIZL tensor leaf's one validator (tensor.c): the entry, as
+   mizu_mizl_elem filled it from the node at base, must carry the tensor
+   tag, and its span must hold one MIZT layout whose total equals data_size
+   and whose element count equals length. 0 / -1; *out on success alone. */
+MIZU_API int mizu_mizl_tensor(const void *base, size_t size,
+                              const mizu_mizl_entry *, mizu_mizt_geom *out);
+
 MIZU_EXT_INLINE mizu_mizs_geom mizu_ext_mizs_geometry_impl(int64_t n) {
   mizu_mizs_geom g;
   g.validity = 0;
@@ -1483,7 +1494,8 @@ MIZU_EXT_INLINE int mizu_ext_atomic_tag_ok(int32_t tag) {
 
 /** A directory entry's sexptype: MIZU_MIZL_S4 masked off, the remainder a
    listed tag: 0 (a serialized leaf), the atomic tags, STR, VEC, INT64,
-   and the remote leaf (33). Anything else unlisted rejects. */
+   the remote leaf (33) and the tensor leaf (34). Anything else unlisted
+   rejects. */
 MIZU_EXT_INLINE int mizu_ext_mizl_tag_ok(int32_t sexptype) {
   const int32_t tag = sexptype & ~(int32_t) MIZU_MIZL_S4;
   switch (tag) {
@@ -1491,6 +1503,7 @@ MIZU_EXT_INLINE int mizu_ext_mizl_tag_ok(int32_t sexptype) {
   case MIZU_TYPE_STR:
   case MIZU_TYPE_VEC:
   case MIZU_MIZL_TAG_REMOTE:
+  case MIZU_TYPE_TENSOR:
     return 1;
   default:
     return mizu_ext_atomic_tag_ok(tag);
@@ -1566,8 +1579,10 @@ MIZU_EXT_INLINE void mizu_ext_na_store(int type, void *dst, uint64_t i) {
    sections for STR, the element extent for an atomic leaf. A remote leaf
    (tag 33) skips the attrs-tail and body checks: the span is the
    identifier (1–255 bytes), and length / attrs_size describe the
-   referenced column as resolved; the S4 bit rejects. Fills *e except the
-   valid pair. */
+   referenced column as resolved; the S4 bit rejects. A tensor leaf (tag
+   34) checks the entry's shape alone (no S4 bit, no attrs tail, a span
+   that holds a layout header); mizu_mizl_tensor validates the layout.
+   Fills *e except the valid pair. */
 MIZU_EXT_INLINE int mizu_ext_mizl_ent(const void *base, size_t size,
                                      int64_t i, mizu_mizl_entry *e) {
   const unsigned char *dir = (const unsigned char *) base + MIZU_MIZL_ENTRY_OFF(i);
@@ -1584,6 +1599,12 @@ MIZU_EXT_INLINE int mizu_ext_mizl_ent(const void *base, size_t size,
   if (tag == MIZU_MIZL_TAG_REMOTE) {  /* the span is the identifier */
     if ((e->sexptype & (int32_t) MIZU_MIZL_S4) != 0 || e->length < 0 ||
         e->data_size < 1 || e->data_size > MIZU_REF_ID_MAX)
+      return -1;
+    return 0;
+  }
+  if (tag == MIZU_TYPE_TENSOR) {
+    if ((e->sexptype & (int32_t) MIZU_MIZL_S4) != 0 || e->attrs_size != 0 ||
+        e->length < 0 || e->data_size < MIZU_HEADER_SIZE)
       return -1;
     return 0;
   }

@@ -49,7 +49,6 @@ static void write_scalar_tensor(mizu_shm *shm) {
   desc.bits = 32;
   desc.lanes = 1;
   desc.device_type = MIZU_DL_CPU;
-  desc.data_bytes = 4;
   unsigned char *data = mizu_mizt_write(mizu_shm_addr(shm), &desc);
   assert(data != NULL);
   memset(data, 0xA5, 4);

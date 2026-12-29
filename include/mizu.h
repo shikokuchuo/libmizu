@@ -375,12 +375,13 @@ typedef enum mizu_type_e {
   MIZU_TYPE_VEC = 19,         /**< list tree (MIZL layout) */
   MIZU_TYPE_RAW = 24,         /**< bytes */
   MIZU_TYPE_INT64 = 32,       /**< int64; INT64_MIN is the missing sentinel */
-  MIZU_TYPE_TENSOR = 33       /**< dense tensor (MIZT layout) */
+  MIZU_TYPE_TENSOR = 34       /**< dense tensor (MIZT layout); 33 is the MIZL
+                                   directory's remote leaf, never a wire type */
 } mizu_type;
 
 MIZU_STATIC_ASSERT(MIZU_TYPE_STR == 16 && MIZU_TYPE_VEC == 19 &&
                    MIZU_TYPE_RAW == 24 && MIZU_TYPE_INT64 == 32 &&
-                   MIZU_TYPE_TENSOR == 33,
+                   MIZU_TYPE_TENSOR == 34,
                    "wire type tags keep their allocated values");
 
 /** The missing-value sentinels of the atomic wire types (the R ABI fixes
@@ -487,15 +488,17 @@ MIZU_API size_t mizu_type_elt_size(int type);
    (STRSXP), a nested MIZL (VECSXP) or a serialized stream (sexptype 0); the
    leaf's attrs blob is the last attrs_size bytes of data_size. Bit 30 of the
    entry's sexptype is the leaf's S4 bit; the remainder is a listed tag: 0
-   (serialized), the atomic tags, STR, VEC, and 32 (MIZU_TYPE_INT64 is legal on
-   MIZL leaves). Directory tag 33 is a remote leaf in this separate namespace:
-   the column lives in another region and
+   (serialized), the atomic tags, STR, VEC, 32 (MIZU_TYPE_INT64 is legal on
+   MIZL leaves) and 34 (MIZU_TYPE_TENSOR). A tensor leaf's data is one complete
+   MIZT layout: data_size is its exact total, attrs_size is 0, length is its
+   element count, the S4 bit is never set, the validity pair is {0,0}, and the
+   layout's own [24-31] bytes are zero (the region's count is the root's).
+   Directory tag 33 is a remote leaf: the column lives in another region and
    crosses by reference. data_offset / data_size hold the identifier span (the
    region name, optionally name[i,j,...] with 1-based decimal indices, 1-255
    bytes); length and attrs_size describe the referenced column as resolved, the
    S4 bit is never set, and the validity pair is a {0,0} / {0,-1} claim alone
    (DESIGN.md's remote-leaf rules are normative). */
-
 #define MIZU_MIZL_S4        0x40000000
 #define MIZU_MIZL_TAG_REMOTE 33
 #define MIZU_REF_ID_MAX      255
@@ -508,8 +511,9 @@ MIZU_STATIC_ASSERT(MIZU_MIZL_TAG_REMOTE == 33 &&
                    MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_STR &&
                    MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_VEC &&
                    MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_RAW &&
-                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_INT64,
-                   "the remote-leaf tag collides with no vector mizu_type");
+                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_INT64 &&
+                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_TENSOR,
+                   "the remote-leaf tag collides with no mizu_type");
 MIZU_STATIC_ASSERT(MIZU_REF_ID_MAX == 255 && MIZU_REF_ID_MAX <= UINT8_MAX,
                    "a reference identifier length fits its u8 wire field");
 
@@ -522,8 +526,8 @@ MIZU_STATIC_ASSERT(MIZU_REF_ID_MAX == 255 && MIZU_REF_ID_MAX <= UINT8_MAX,
    span i64, [40] producer home u8 (0 unspecified, 1 torch, 2 numpy), [41-63]
    reserved zero. Shape and stride i64 arrays follow at 64 and 64 + 8 * ndim;
    data begins at align64(64 + 16 * ndim). Strides are element units and
-   nonnegative. Bytes past the layout's exact total may hold further aligned
-   MIZT layouts in a binding-owned packed region (DESIGN.md is normative). */
+   nonnegative. The layout stands at a region's base, or as an MIZL tensor
+   leaf's data (DESIGN.md is normative). */
 #define MIZU_MAGIC_TENSOR 0x4D495A54u
 #define MIZU_HEADER_SIZE  64
 

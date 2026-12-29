@@ -135,8 +135,8 @@ int main(void) {
   refs += sink((mizu_any_fn) &mizu_mizt_size);
   refs += sink((mizu_any_fn) &mizu_mizt_write);
   refs += sink((mizu_any_fn) &mizu_mizt_check);
+  refs += sink((mizu_any_fn) &mizu_mizl_tensor);
   refs += sink((mizu_any_fn) &mizu_tensor_begin);
-  refs += sink((mizu_any_fn) &mizu_tensor_commit);
   refs += sink((mizu_any_fn) &mizu_na_build);
   refs += sink((mizu_any_fn) &mizu_na_apply);
 
@@ -261,7 +261,7 @@ int main(void) {
          MIZU_VALIDITY_NA_FREE == 2);
   assert(MIZU_IDENT_LANG(MIZU_IDENT(MIZU_LANG_R, 7)) == MIZU_LANG_R &&
          MIZU_IDENT_CAPS(MIZU_IDENT(MIZU_LANG_R, 7)) == 7);
-  assert(MIZU_MAGIC_TENSOR == 0x4D495A54u && MIZU_TYPE_TENSOR == 33 &&
+  assert(MIZU_MAGIC_TENSOR == 0x4D495A54u && MIZU_TYPE_TENSOR == 34 &&
          MIZU_CAP_MIZT == (1u << 11) && MIZU_IX_TAG_TENSOR == 0x14);
   assert(MIZU_DL_INT == 0 && MIZU_DL_UINT == 1 && MIZU_DL_FLOAT == 2 &&
          MIZU_DL_BFLOAT == 4 && MIZU_DL_COMPLEX == 5 && MIZU_DL_BOOL == 6 &&
@@ -352,16 +352,17 @@ int main(void) {
     desc.lanes = 1;
     desc.device_type = MIZU_DL_CPU;
     desc.home = 1;
-    desc.data_bytes = 4;
     unsigned char mizt[68];
-    assert(mizu_mizt_size(&desc) == sizeof mizt);
+    int64_t span = 0;
+    assert(mizu_mizt_size(&desc, &span) == sizeof mizt && span == 4);
     void *data = mizu_mizt_write(mizt, &desc);
     assert(data == mizt + 64);
     memset(data, 0xA5, 4);
     mizu_mizt_geom geom;
     assert(mizu_mizt_check(mizt, sizeof mizt, &geom) == 0);
-    assert(geom.ndim == 0 && geom.contig == 1 && geom.data_bytes == 4 &&
-           geom.total == sizeof mizt && geom.data == data);
+    assert(geom.ndim == 0 && geom.contig == 1 && geom.numel == 1 &&
+           geom.data_bytes == 4 && geom.total == sizeof mizt &&
+           geom.data == data);
   }
 
   {
