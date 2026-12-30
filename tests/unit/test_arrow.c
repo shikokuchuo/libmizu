@@ -3291,6 +3291,92 @@ static void test_write_caller_area(void) {
   mizu_channel_destroy(peer);
 }
 
+/* A frame written at an aligned offset inside a larger recycled region is
+   byte-identical to a standalone write and a complete list-layout node. */
+static void test_write_inner_node(void) {
+  frame_a f;
+  mk_frame_a(&f);
+
+  ArrowSchema ct, cd, cl, root;
+  ArrowSchema *kids[2] = { &ct, &cd };
+  mk_schema(&ct, "tsn:UTC", "t", NULL, 0, NULL, 0);
+  mk_schema(&cl, "u", NULL, NULL, 0, NULL, 0);
+  mk_schema(&cd, "i", "d", NULL, 0, &cl, 0);
+  mk_schema(&root, "+s", NULL, kids, 2, NULL, 0);
+  const int64_t ts[3] = { 1700000000000000001, 0, -1 };
+  const int32_t codes[3] = { 1, 0, 1 }, loffs[3] = { 0, 2, 3 };
+  const uint8_t bm = 0x05;
+  const void *tb[2] = { &bm, ts };
+  const void *db[2] = { NULL, codes };
+  const void *lb[3] = { NULL, loffs, "aab" };
+  ArrowArray at, ad, al, batch;
+  ArrowArray *bk[2] = { &at, &ad };
+  mk_array(&at, 3, 1, 0, 2, tb, NULL, NULL);
+  mk_array(&al, 2, 0, 0, 3, lb, NULL, NULL);
+  mk_array(&ad, 3, 0, 0, 2, db, NULL, &al);
+  mk_array(&batch, 3, 0, 0, 1, NULL, bk, NULL);
+  batch.n_children = 2;
+  const ArrowArray *batches[1] = { &batch };
+
+  mizu_arrow *a[2] = { NULL, NULL };
+  assert(mizu_arrow_open(&a[0], &f.root, f.batches, 1, 0) == MIZU_OK);
+  assert(mizu_arrow_open(&a[1], &root, batches, 1, MIZU_CAP_MIZL_TSN) ==
+         MIZU_OK);
+  size_t off[2], len[2];
+  size_t total = MIZU_ALIGN64(MIZU_MIZL_ENTRY_OFF(2));
+  for (int i = 0; i < 2; i++) {
+    off[i] = total;
+    len[i] = mizu_arrow_size(a[i]);
+    total += MIZU_ALIGN64(len[i]) + 64;   /* a guard line behind each node */
+  }
+  uint8_t *outer = malloc(total);
+  assert(outer != NULL);
+  memset(outer, 0xA5, total);
+  memset(outer, 0, MIZU_ALIGN64(MIZU_MIZL_ENTRY_OFF(2)));
+
+  const uint32_t magic = MIZU_MAGIC_LIST;
+  const int32_t n = 2, tag = MIZU_TYPE_VEC;
+  const int64_t ncols = 2;
+  memcpy(outer, &magic, 4);
+  memcpy(outer + MIZU_MIZL_COUNT_OFF, &n, 4);
+  for (int i = 0; i < 2; i++) {
+    const int64_t ent[2] = { (int64_t) off[i], (int64_t) len[i] };
+    uint8_t *e = outer + MIZU_MIZL_ENTRY_OFF(i);
+    memcpy(e + MIZU_MIZL_DATA_OFFSET_OFF, ent, sizeof ent);
+    memcpy(e + MIZU_MIZL_SEXPTYPE_OFF, &tag, 4);
+    memcpy(e + MIZU_MIZL_LENGTH_OFF, &ncols, 8);
+    mizu_arrow_warn warn;
+    mizu_arrow_write(a[i], outer + off[i], &warn);
+    uint8_t *alone = malloc(len[i]);
+    assert(alone != NULL);
+    memset(alone, 0xA5, len[i]);
+    mizu_arrow_write(a[i], alone, &warn);
+    assert(memcmp(outer + off[i], alone, len[i]) == 0);
+    free(alone);
+  }
+
+  int64_t aoff, asz, valid[2];
+  assert(frame_check(outer, total, &aoff, &asz, valid) == 2);
+  for (int i = 0; i < 2; i++) {
+    mizu_mizl_entry e;
+    assert(mizu_mizl_elem(outer, total, i, &e) == 0);
+    assert(e.sexptype == MIZU_TYPE_VEC && e.attrs_size == 0);
+    const uint8_t *node = outer + e.data_offset;
+    assert(frame_check(node, (size_t) e.data_size, &aoff, &asz, valid) ==
+           ncols);
+    blob_check(node + aoff, (size_t) asz);
+    for (int64_t j = 0; j < ncols; j++) {
+      mizu_mizl_entry leaf;
+      assert(mizu_mizl_elem(node, (size_t) e.data_size, j, &leaf) == 0);
+      assert(leaf.length == 3);
+    }
+    for (size_t g = len[i]; g < MIZU_ALIGN64(len[i]) + 64; g++)
+      assert(outer[off[i] + g] == 0xA5);
+    mizu_arrow_close(a[i]);
+  }
+  free(outer);
+}
+
 static void test_col_info(void) {
   ArrowSchema lv, cd, ct, root;
   ArrowSchema *kids[2] = { &cd, &ct };
@@ -4098,6 +4184,7 @@ int main(void) {
   test_override_after_size();
   test_stage();
   test_write_caller_area();
+  test_write_inner_node();
   test_col_info();
   test_col_writers();
   test_col_concat();

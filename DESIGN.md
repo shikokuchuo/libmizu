@@ -604,7 +604,7 @@ Then the reap, the spill checkout, the layout write, the SHM_VEC stamp and the z
 A non-OK return claims nothing, so the binding's copy tiers take the gate's decline and the spill status alike.
 The two bindings' previously separate conjunction and churn rules have their one home here.
 
-`mizu_arrow_write` is the same layout write into caller memory, for a binding's own standalone region outside a `stage` hook.
+`mizu_arrow_write` is the same layout write into caller memory, for a binding's own standalone region outside a `stage` hook, or for one node of a larger region at a 64-byte-aligned offset: every offset it writes is relative to its base.
 It runs no gate and touches no handle: the caller sizes the destination with `mizu_arrow_size`, owns the region and its peers, and stores its producer loan after the call, because the write clears the reserved band first.
 Outside that band its bytes equal the staged region's.
 
