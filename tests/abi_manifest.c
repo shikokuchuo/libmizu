@@ -399,6 +399,7 @@ int main(int argc, char **argv) {
            mizu_aux_rawspill_pool(MIZU_TYPE_INT64, 27));
   GEOMETRY("mizu_aux_shm_vec(MIZU_TYPE_INT64,27)",
            mizu_aux_shm_vec(MIZU_TYPE_INT64, 27));
+  GEOMETRY("MIZU_AUX_REF_HOME(0x1FF)", MIZU_AUX_REF_HOME(0x1FF));
 
   HEX(MIZU_MORSEL_MAGIC);
   UINT(MIZU_MORSEL_CANCEL_OFF);

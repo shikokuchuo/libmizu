@@ -309,7 +309,9 @@ MIZU_STATIC_ASSERT(MIZU_OFF_HP_TAIL == 256 && MIZU_OFF_PH_HEAD == 320 &&
      length, payload = name; aux = layout type tag | exact used bytes
      << 8); the consumer wraps a zero-copy view.
    - REF: the /mizu_ identifier of an object already in shm (payload =
-     identifier; aux = 0).
+     identifier). The low aux byte is the sender's home for a tensor
+     (a mizu_tensor_home; 0 keeps the home the layout records) and is 0
+     for every other object; the other aux bits are written 0 and ignored.
    - NIL: an immediate empty value; no bytes move.
    - STR1: a length-1 string (bytes in the payload, aux the encoding;
      MIZU_STR1_NA marks the missing string). */

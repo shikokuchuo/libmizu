@@ -197,6 +197,8 @@ int main(void) {
   assert(!mizu_keeperless(MIZU_KIND_SHM_RAW, MIZU_AUX_F_KEEPERLESS));
   assert(!mizu_keeperless(MIZU_KIND_SHM_VEC, MIZU_AUX_F_KEEPERLESS));
   assert(!mizu_keeperless(MIZU_KIND_RAWSPILL, MIZU_AUX_F_KEEPERLESS));
+  /* a REF's torch home is the claim's bit */
+  assert(!mizu_keeperless(MIZU_KIND_REF, MIZU_TENSOR_HOME_TORCH));
 
   mizu_shm *a = mizu_spill_region_get(&h.fl, 100);
   assert(a != NULL && a->size == MIZU_SPILL_FL_FLOOR);

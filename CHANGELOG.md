@@ -20,6 +20,8 @@ unchanged.
   on their own, inside a list layout and inside an interchange stream. Tensor
   views can be written in place, with synchronization left to the caller;
   other layout views stay read-only.
+- `MIZU_AUX_REF_HOME` (binding-author tier): a tensor sent on by reference
+  keeps the type its latest sender held, not the type first sent.
 - List layouts can preserve shared references between leaves. Existing layouts
   remain readable.
 - Arrow `date64` columns now cross as `Date` when every non-null value is a

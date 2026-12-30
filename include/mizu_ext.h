@@ -1363,6 +1363,18 @@ MIZU_STATIC_ASSERT(MIZU_AUX_HI_SHIFT == 8 && MIZU_AUX_TYPE_MASK == UINT64_C(0xFF
                      (UINT64_C(32) | (UINT64_C(27) << 8)),
                    "aux packs a wire type below the high field");
 
+/** The tensor home a REF slot's aux carries: 0 keeps the home the MIZT layout
+   records, else a mizu_tensor_home that overrides it for this receive. Written
+   nonzero only for a tensor and a peer with MIZU_CAP_MIZT; a reader rejects a
+   value past the last home, and a nonzero one on any other object. */
+#define MIZU_AUX_REF_HOME(aux) ((uint8_t) ((aux) & MIZU_AUX_TYPE_MASK))
+
+MIZU_STATIC_ASSERT(MIZU_TENSOR_HOME_NUMPY <= MIZU_AUX_TYPE_MASK &&
+                   MIZU_AUX_REF_HOME(MIZU_TENSOR_HOME_NUMPY) ==
+                     MIZU_TENSOR_HOME_NUMPY &&
+                   MIZU_AUX_REF_HOME(UINT64_C(0xFFFFFFFFFFFFFF00)) == 0,
+                   "a REF slot's home is the low aux byte alone");
+
 /** The small pure helpers over mizu.h's wire-format conventions, dual form
    like the zc accessors above (see the banner): the timeout unit
    conversion, the NA_real_ store (for a binding filling converted output

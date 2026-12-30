@@ -94,6 +94,7 @@ The tiers:
 - `SHM_VEC`: a spill region that holds an MIZH/MIZS/MIZL/MIZT layout object.
   The consumer wraps a zero-copy view.
 - `REF`: the `/mizu_` identifier of an object already in shared memory.
+  For a tensor the low aux byte is the sender's home (MIZT dense tensors); it is zero for every other object.
 
 The core moves opaque frames.
 The tier contents are the binding's.
@@ -122,7 +123,7 @@ A future SEXPTYPE joins the wire only by an explicit allocation in `mizu.h`, as 
 `MIZU_AUX_F_KEEPERLESS` (`UINT64_C(1)`) is bit 0 of the INLINE aux word: a stager-authored claim that staging this frame committed no retain-table entry.
 The core reads the claim and does not verify it; clear is always correct (at worst a spurious keeper-sweep wake).
 A wrongly set bit defers reclaim and never frees early: the keeper drop is recorded unconditionally at collect, and only the cross-process wake is gated.
-Only INLINE has a free aux bit (ARENA: chunk offset; SHM_RAW: stream length; RAWVEC/RAWSPILL: type tags; SHM_VEC: layout tag + used bytes; REF is keeper-ful by definition; NIL/RAWVEC/STR1 are kind-statics), so the claim is INLINE-only and every other kind tests keeper-ful unless immediate.
+Only INLINE has a free aux bit (ARENA: chunk offset; SHM_RAW: stream length; RAWVEC/RAWSPILL: type tags; SHM_VEC: layout tag + used bytes; REF: a tensor home, and keeper-ful by definition; NIL/RAWVEC/STR1 are kind-statics), so the claim is INLINE-only and every other kind tests keeper-ful unless immediate.
 The channel's reap gate is a pinned-keeper counter and is untouched; the claim benefits pool collect only.
 
 ## Interchange codec
@@ -789,6 +790,8 @@ Shape and stride i64 arrays follow at 64 and `64 + 8 * ndim`, with strides alway
 `mizu_mizt_check` is the sole reader validator. It accepts lanes 1, int/uint widths 8/16/32/64, float widths 16/32/64, bfloat 16, complex widths 64/128, bool 8, CPU device 0, ndim at most 64, flags 0 and home 0/1/2. It rejects every other dtype or device, negative shapes or strides, nonzero reserved bytes, arithmetic overflow, and a data-byte field that differs from the derived span. Its aligned owned geometry reports the element count and whether the strides equal the C-contiguous values. A writer's descriptor carries no span: `mizu_mizt_size` derives the span and the element count and reports both, so the arithmetic has one implementation. It ignores [24-31], accepts `total <= size`, and never exposes an unaligned wire array as a typed pointer.
 
 One capability, `MIZU_CAP_MIZT` (bit 11), gates every carrier: the region, the stream leaf and the MIZL tensor leaf below. A region carries the layout at its base with aux `mizu_aux_shm_vec(MIZU_TYPE_TENSOR, total)` and relays whole by REF. The 0x14 stream leaf carries the layout alone: the layout is self-delimiting, so the cursor validates it against the bytes that remain, reports its total as the item's byte count and advances by it. Stream header and array reads use `memcpy`, since the tag provides no alignment guarantee, and a tensor adapter copies stream data to aligned owned storage before exposing it. All three additions are capability-gated, so `MIZU_ABI_VERSION` and the `'I'` version stay unchanged.
+
+The producer home describes the object that was sent, not the bytes, so a relay can change it: a process that receives a torch tensor may send the same memory on as a numpy array. A top-level REF to a tensor therefore carries the sender's home in the low byte of its aux (`MIZU_AUX_REF_HOME`): 0 keeps the home the layout records, and any other value is a `mizu_tensor_home` that overrides it for that receive. The region is never rewritten, since other holders share it. The other aux bits are written zero and ignored. A writer sets the byte only for a tensor and a peer with `MIZU_CAP_MIZT`; a reader rejects a value past the last home, and a nonzero byte when the identifier names anything but a tensor. The 0x13 ref leaf and the MIZL remote leaf have no home field, so a tensor reached through one keeps the home its layout records.
 
 `mizu_tensor_begin` checks the peer bit and churn, reaps, takes one ZC spill checkout, writes the layout and stamps SHM_VEC. The binding fills the returned data span and commits with `mizu_stage_retain_zc` on the returned checkout. A failure between the two rolls back through the ordinary staging discipline.
 
