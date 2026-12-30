@@ -7,7 +7,6 @@
 
 #include "internal.h"
 
-#define MIZT_NDIM_MAX 64u
 #define MIZT_CODE_OFF 4u
 #define MIZT_BITS_OFF 5u
 #define MIZT_LANES_OFF 6u
@@ -20,21 +19,13 @@
 #define MIZT_RESERVED_OFF 41u
 #define MIZT_SHAPE_OFF 64u
 
-MIZU_STATIC_ASSERT(MIZT_NDIM_MAX ==
-                     sizeof ((mizu_mizt_geom *) 0)->shape /
-                       sizeof ((mizu_mizt_geom *) 0)->shape[0] &&
-                   MIZT_NDIM_MAX ==
-                     sizeof ((mizu_mizt_geom *) 0)->strides /
-                       sizeof ((mizu_mizt_geom *) 0)->strides[0],
-                   "MIZT geometry holds the maximum dimension count");
-
 typedef struct mizt_calc_s {
   size_t data_offset;
   size_t total;
   int64_t numel;
   int64_t span;
   int contig;
-  int64_t contiguous[MIZT_NDIM_MAX];
+  int64_t contiguous[MIZU_TENSOR_NDIM_MAX];
 } mizt_calc;
 
 static int mizt_item_size(uint8_t code, uint8_t bits, size_t *item_size) {
@@ -64,9 +55,9 @@ static int mizt_item_size(uint8_t code, uint8_t bits, size_t *item_size) {
 
 static size_t mizt_desc_size(const mizu_tensor_desc *desc, mizt_calc *calc) {
   size_t item_size;
-  if (desc == NULL || desc->lanes != 1 || desc->ndim > MIZT_NDIM_MAX ||
+  if (desc == NULL || desc->lanes != 1 || desc->ndim > MIZU_TENSOR_NDIM_MAX ||
       desc->device_type != MIZU_DL_CPU || desc->device_id != 0 ||
-      desc->flags != 0 || desc->home > 2 ||
+      desc->flags != 0 || desc->home > MIZU_TENSOR_HOME_NUMPY ||
       (desc->ndim != 0 && desc->shape == NULL) ||
       !mizt_item_size(desc->code, desc->bits, &item_size))
     return 0;
@@ -107,10 +98,12 @@ static size_t mizt_desc_size(const mizu_tensor_desc *desc, mizt_calc *calc) {
   return calc->total;
 }
 
-size_t mizu_mizt_size(const mizu_tensor_desc *desc, int64_t *data_bytes) {
+size_t mizu_mizt_size(const mizu_tensor_desc *desc, int64_t *data_bytes,
+                      int64_t *numel) {
   mizt_calc calc;
   const size_t total = mizt_desc_size(desc, &calc);
   if (total != 0 && data_bytes != NULL) *data_bytes = calc.span;
+  if (total != 0 && numel != NULL) *numel = calc.numel;
   return total;
 }
 
@@ -170,7 +163,7 @@ int mizu_mizt_check(const void *base, size_t size, mizu_mizt_geom *out) {
   int64_t data_bytes;
   memcpy(&data_bytes, wire + MIZT_DATA_BYTES_OFF, sizeof data_bytes);
   desc.home = wire[MIZT_HOME_OFF];
-  if (desc.ndim > MIZT_NDIM_MAX) return -1;
+  if (desc.ndim > MIZU_TENSOR_NDIM_MAX) return -1;
   const size_t array_end = MIZT_SHAPE_OFF + 16u * (size_t) desc.ndim;
   if (array_end > size) return -1;
   for (uint32_t i = 0; i < desc.ndim; i++) {

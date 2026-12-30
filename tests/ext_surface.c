@@ -354,7 +354,7 @@ int main(void) {
     desc.home = 1;
     unsigned char mizt[68];
     int64_t span = 0;
-    assert(mizu_mizt_size(&desc, &span) == sizeof mizt && span == 4);
+    assert(mizu_mizt_size(&desc, &span, NULL) == sizeof mizt && span == 4);
     void *data = mizu_mizt_write(mizt, &desc);
     assert(data == mizt + 64);
     memset(data, 0xA5, 4);

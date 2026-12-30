@@ -693,10 +693,24 @@ MIZU_STATIC_ASSERT(MIZU_DL_INT == 0 && MIZU_DL_UINT == 1 &&
                    MIZU_DL_CPU == 1 && MIZU_DL_CUDA == 2,
                    "DLPack vocabulary keeps its stable numeric values");
 
+/** The most dimensions an MIZT layout carries. */
+#define MIZU_TENSOR_NDIM_MAX 64u
+
+/** The producer home hint: it guides the consumer's home choice, never
+   transport admission. */
+typedef enum mizu_tensor_home_e {
+  MIZU_TENSOR_HOME_NONE = 0,
+  MIZU_TENSOR_HOME_TORCH = 1,
+  MIZU_TENSOR_HOME_NUMPY = 2
+} mizu_tensor_home;
+
+MIZU_STATIC_ASSERT(MIZU_TENSOR_HOME_NONE == 0 && MIZU_TENSOR_HOME_TORCH == 1 &&
+                   MIZU_TENSOR_HOME_NUMPY == 2,
+                   "tensor home hints keep their wire values");
+
 /** A tensor description for the MIZT writer. strides == NULL selects the
    C-contiguous values. The writer derives the strided span from the shape,
-   strides and dtype. home is 0 (unspecified), 1 (torch), or 2 (numpy); it
-   guides the consumer's home choice, never transport admission. */
+   strides and dtype. home is a mizu_tensor_home. */
 typedef struct mizu_tensor_desc_s {
   uint8_t code, bits;
   uint16_t lanes;
@@ -717,7 +731,7 @@ typedef struct mizu_mizt_geom_s {
   int32_t device_type, device_id;
   uint32_t ndim, flags;
   uint8_t home, contig;
-  int64_t shape[64], strides[64];
+  int64_t shape[MIZU_TENSOR_NDIM_MAX], strides[MIZU_TENSOR_NDIM_MAX];
   const uint8_t *data;
   int64_t numel;
   int64_t data_bytes;
@@ -725,13 +739,15 @@ typedef struct mizu_mizt_geom_s {
 } mizu_mizt_geom;
 
 /** Return the exact MIZT layout size, or 0 for an invalid descriptor or
-   overflow; a non-NULL data_bytes receives the strided span on success.
+   overflow; on success a non-NULL data_bytes receives the strided span and a
+   non-NULL numel the element count.
    mizu_mizt_write validates before writing, emits the header and arrays, and
    returns the data pointer (NULL on rejection); the caller fills exactly the
    span there. mizu_mizt_check returns 0 / -1, writes *out on success alone,
    and accepts bytes past the layout's total. All wire accesses are
    memcpy-based. */
-MIZU_API size_t mizu_mizt_size(const mizu_tensor_desc *, int64_t *data_bytes);
+MIZU_API size_t mizu_mizt_size(const mizu_tensor_desc *, int64_t *data_bytes,
+                               int64_t *numel);
 MIZU_API void *mizu_mizt_write(void *dst, const mizu_tensor_desc *);
 MIZU_API int mizu_mizt_check(const void *base, size_t size, mizu_mizt_geom *out);
 
