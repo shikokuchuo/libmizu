@@ -73,6 +73,8 @@ The handle, not the word, knows which transition an arm is (the word's observed 
 A terminal that publishes nothing still wakes an armed consumer.
 The channel's watch chains the peer's death watch onto the same callback, and the close paths signal the endpoint alongside the parker unpark.
 The pool watch chains the owner's death the same way: a worker death is failed into result publishes by the reaper, which reach the armed submitter through the ordinary `waiter_slot` path, but an owner lost together with all its workers has nobody left to broadcast.
+So the arm and the task announce themselves attempt the orphan teardown once `owner_dead` is set, ahead of the caller's terminal re-check: the winner of the owner lock has cancelled every live slot by the time the verb returns, and a loser's announces are signalled by the winner's broadcast.
+The guarantee covers tasks published before that broadcast. A submit that passed its shutdown gate earlier and publishes later leaves a live slot no one cancels while the winner's handle stays open.
 The watch itself is a persistent registration on the death-listener machinery (Linux's epoll thread, macOS dispatch sources, Windows thread-pool waits), firing a pure-C callback off-thread. POSIX watches own a duplicate endpoint descriptor, so endpoint close and watch teardown have independent descriptor lifetimes; stop still synchronizes with an in-flight callback. A hard kill leaves the POSIX socket path behind, which the survivor cleanup unlinks with the dead side's `.live.*` files (the reaper's exact region grammar never unlinks suffixed names, and unlink-before-bind absorbs any residue).
 On Linux the listener snapshots the fired watches under its registry mutex and invokes the callbacks unlocked: a callback may stop watches (its own included) without deadlock, and a slow callback serializes nothing; a callback landing after a concurrent stop is the absorbed-stale-signal case the drains are built for, and stop waits out an in-flight callback before returning, so teardown keeps its "nothing touches the watch after stop" guarantee.
 
@@ -685,6 +687,7 @@ Four of them carry the correctness guarantees:
   `mizu_pool_exec_recovery_active()` reads the mark without consuming it so a trace callback can lift and restore it around a non-task call.
   Nested `catching != 0` help and inline execution retain the ordinary containment contract even on an opted-in worker and never replace the outermost recovery identity.
 - `check` runs at abandon-safe points only, once per spin or park iteration.
+  The worker loop polls after each task, after an empty spin ahead of the park announce, and after each park. An interrupt landing between the announce and the kernel wait is seen only at the next wake.
   A nonzero return unwinds the verb as `MIZU_ERR` with `MIZU_ERRCAT_INTERRUPTED` and consumes nothing.
 
 A forked child holds a copy of its parent's handles: every verb on one fails `MIZU_ERR`, and the teardown splits along the same line.

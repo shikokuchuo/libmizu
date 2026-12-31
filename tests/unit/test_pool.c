@@ -4071,8 +4071,14 @@ static void test_cancel_strand_leave(void) {
   puts("ok cancel_strand_leave");
 }
 
+static uint64_t worker_parks(mizu_pool *p) {
+  static mizu_pool_dump d = { .size = sizeof(mizu_pool_dump) };
+  assert(mizu_pool_dump_get(p, &d) == MIZU_OK);
+  return (uint64_t) d.workers[0].parks;
+}
+
 /* The interrupt hook in the worker loop: at the back-edge check after a
-   task, and from inside the step's park wake. */
+   task, between the empty spin and the park, and at the park wake. */
 static void test_worker_run_interrupt(void) {
   mizu_binding b, wb;
   make_binding(&b, 0);
@@ -4096,8 +4102,18 @@ static void test_worker_run_interrupt(void) {
   assert(mizu_pool_errcat(wk) == MIZU_ERRCAT_INTERRUPTED);
   collect_bytes(ctrl, &t, "x", 1);   /* the task itself completed */
 
-  intr_armed = 1;   /* now from inside the step's park wake */
+  const uint64_t parks = worker_parks(ctrl);
+  intr_armed = 1;   /* before the park: nothing announced, nothing slept */
+  assert(mizu_pool_step(wk, 2000) == MIZU_STEP_SHUTDOWN);
+  assert(mizu_pool_errcat(wk) == MIZU_ERRCAT_INTERRUPTED);
+  assert(worker_parks(ctrl) == parks);
+  mizu_pool_info info = { .size = sizeof(mizu_pool_info) };
+  assert(mizu_pool_info_get(ctrl, &info) == MIZU_OK);
+  assert(info.parked_mask == 0);
+
+  intr_armed = 2;   /* past the pre-park check, at the park wake */
   assert(mizu_pool_step(wk, 100) == MIZU_STEP_SHUTDOWN);
+  assert(worker_parks(ctrl) == parks + 1);
   assert(strstr(mizu_pool_error(wk), "interrupted") != NULL);
   assert(mizu_pool_leave(wk) == MIZU_OK);
   mizu_pool_destroy(wk);

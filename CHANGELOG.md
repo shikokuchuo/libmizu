@@ -107,6 +107,13 @@ unchanged.
 
 ### Fixed
 
+- An event-driven consumer (`mizu_pool_notify_arm()`,
+  `mizu_pool_task_notify()`) on an attached handle no longer waits
+  indefinitely for its tasks when the pool's owner dies and no worker is left.
+  The tasks are cancelled.
+- `mizu_pool_worker_run()` and `mizu_pool_step()` no longer sleep through an
+  interrupt that arrives just after a task finishes, while the worker is going
+  idle.
 - `mizu_pool_help_once()` no longer leaves submitted work pending indefinitely
   when the helping worker dies and another worker remains alive.
 - Channel, pool and morsel validators now reject oversized geometries

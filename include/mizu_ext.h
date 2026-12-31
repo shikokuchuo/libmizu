@@ -875,7 +875,12 @@ MIZU_API void mizu_death_listener_teardown(void);
    death the same way: a worker death is failed into result publishes by
    the reaper, which reach the armed submitter through the ordinary
    waiter_slot path, but an owner lost together with all its workers has
-   nobody left to broadcast.
+   nobody left to broadcast. Once the owner's death is known, an arm or an
+   announce (on != 0) cancels the pool's outstanding tasks before it
+   returns, or leaves that to the participant already doing so, whose
+   cancels signal the announces: the caller's re-check or the next wake
+   finds every task published before that cancel terminal. A submit racing
+   the cancel can publish after it, and that task may never settle.
    mizu_channel_notify_arm(on != 0) sets MIZU_WAIT_NOTIFY in the side's
    parked word and reports in *avail_out (may be NULL) whether a
    zero-timeout recv would not time out: data in the ring, or the

@@ -24,6 +24,7 @@ int main(void) {
 #else
 
 #include <signal.h>
+#include <stdatomic.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -432,6 +433,79 @@ static void test_owner_death(void) {
   puts("ok owner_death");
 }
 
+static _Atomic int drain_fires;
+
+static void drain_cb(void *ctx) {
+  (void) ctx;
+  atomic_fetch_add(&drain_fires, 1);
+}
+
+static int wait_drain_fire(void) {
+  for (int i = 0; i < 1000; i++) {
+    if (atomic_load(&drain_fires) > 0) return 1;
+    sleep_ms(10);
+  }
+  return 0;
+}
+
+/* Owns a workerless pool until killed. */
+static pid_t spawn_owner(void) {
+  int tok[2];
+  assert(pipe(tok) == 0);
+  fflush(stdout);
+  pid_t pid = fork();
+  assert(pid >= 0);
+  if (pid == 0) {
+    close(tok[0]);
+    make_pool(1, 2);
+    if (write(tok[1], child_token, sizeof child_token) !=
+        (ssize_t) sizeof child_token)
+      _exit(5);
+    for (;;) pause();
+  }
+  close(tok[1]);
+  assert(read(tok[0], child_token, sizeof child_token) ==
+         (ssize_t) sizeof child_token);
+  close(tok[0]);
+  return pid;
+}
+
+/* An owner killed with no worker alive: the armed submitter is the only
+   participant left to cancel its own tasks. One arm call suffices for a
+   task announced before the death, one announce for a task after it. */
+static void test_owner_death_notify(int announce_first) {
+  pid_t owner = spawn_owner();
+  mizu_binding b;
+  mizu_binding_bytes(&b);
+  mizu_pool *p;
+  assert(mizu_pool_attach(&p, child_token, &b) == MIZU_OK);
+  mizu_bytes tb = { (void *) "x", 1 };
+  mizu_task t;
+  assert(mizu_pool_submit(p, &tb, &t, 1000) == MIZU_OK);
+  atomic_store(&drain_fires, 0);
+  if (announce_first)
+    assert(mizu_pool_task_notify(p, &t, 1, 1) == MIZU_OK);
+  assert(mizu_pool_notify_arm(p, 1) == MIZU_OK);
+  assert(mizu_pool_notify_watch(p, drain_cb, NULL) == MIZU_OK);
+
+  assert(kill(owner, SIGKILL) == 0);
+  assert(wait_signalled(owner) == SIGKILL);
+  assert(wait_drain_fire());
+  assert(mizu_pool_task_state(p, &t) == MIZU_RS_PENDING);
+  if (announce_first)
+    assert(mizu_pool_notify_arm(p, 1) == MIZU_OK);
+  else
+    assert(mizu_pool_task_notify(p, &t, 1, 1) == MIZU_OK);
+  assert(mizu_pool_task_state(p, &t) == MIZU_RS_CANCEL);
+
+  void *obj = NULL;
+  assert(mizu_pool_collect(p, &t, &obj, 0) == MIZU_ERR);
+  assert(mizu_pool_notify_unwatch(p) == MIZU_OK);
+  mizu_pool_destroy(p);
+  puts(announce_first ? "ok owner_death_notify (armed)"
+                      : "ok owner_death_notify (late announce)");
+}
+
 /* Submitter death: the worker's CANCEL-consume probes and reaps the dead
    submitter in-line, freeing its registry slot for a fresh attach. */
 static void test_submitter_death(void) {
@@ -766,6 +840,8 @@ int main(void) {
   test_idle_death_force();
   test_orphan_deque_drain();
   test_owner_death();
+  test_owner_death_notify(1);
+  test_owner_death_notify(0);
   test_submitter_death();
   test_stop_live_workers();
   test_lame_duck();
