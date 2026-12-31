@@ -118,8 +118,8 @@ struct mizu_pool_s {
      sub_keepers the worker's nested-submit task table (rs_count,
      allocated on first nested submit). */
   mizu_keeper *keepers;
-  uint32_t keepers_n;
   mizu_keeper *sub_keepers;
+  uint32_t keepers_n;
   uint32_t sub_keepers_n;
   /* rel_pending: one bit per task-table slot, set by any thread that moves
      a slot terminal -> FREE or live -> CANCEL without touching the free
