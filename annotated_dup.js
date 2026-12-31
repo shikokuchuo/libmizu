@@ -16,6 +16,7 @@ var annotated_dup =
     [ "mizu_ix_s", "structmizu__ix__s.html", "structmizu__ix__s" ],
     [ "mizu_mizl_entry_s", "structmizu__mizl__entry__s.html", "structmizu__mizl__entry__s" ],
     [ "mizu_mizs_geom_s", "structmizu__mizs__geom__s.html", null ],
+    [ "mizu_mizt_geom_s", "structmizu__mizt__geom__s.html", null ],
     [ "mizu_morsel_hdr_s", "structmizu__morsel__hdr__s.html", "structmizu__morsel__hdr__s" ],
     [ "mizu_morsel_sizer_s", "structmizu__morsel__sizer__s.html", "structmizu__morsel__sizer__s" ],
     [ "mizu_morsel_span_s", "structmizu__morsel__span__s.html", null ],
@@ -35,6 +36,7 @@ var annotated_dup =
     [ "mizu_sub_slot_s", "structmizu__sub__slot__s.html", "structmizu__sub__slot__s" ],
     [ "mizu_sub_stat_s", "structmizu__sub__stat__s.html", "structmizu__sub__stat__s" ],
     [ "mizu_task_s", "structmizu__task__s.html", null ],
+    [ "mizu_tensor_desc_s", "structmizu__tensor__desc__s.html", null ],
     [ "mizu_wk_slot_s", "structmizu__wk__slot__s.html", "structmizu__wk__slot__s" ],
     [ "mizu_worker_stat_s", "structmizu__worker__stat__s.html", null ]
 ];

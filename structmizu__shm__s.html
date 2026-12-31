@@ -117,6 +117,12 @@ unsigned int&#160;</td><td class="memItemRight" valign="bottom"><b>pid</b></td><
 <tr class="memitem:a3bde27f739fb8d9ed2b2dc4771722932" id="r_a3bde27f739fb8d9ed2b2dc4771722932"><td class="memItemLeft" align="right" valign="top"><a id="a3bde27f739fb8d9ed2b2dc4771722932" name="a3bde27f739fb8d9ed2b2dc4771722932"></a>
 uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>collapsed</b></td></tr>
 <tr class="memdesc:a3bde27f739fb8d9ed2b2dc4771722932"><td class="mdescLeft">&#160;</td><td class="mdescRight">Linux: whole 2 MiB extents of addr are huge (set by a successful MADV_COLLAPSE; one-way latch — a shared mapping's folios are never split by mizu). <br /></td></tr>
+<tr class="memitem:a262962ecac4126682b17910a468c9aa8" id="r_a262962ecac4126682b17910a468c9aa8"><td class="memItemLeft" align="right" valign="top"><a id="a262962ecac4126682b17910a468c9aa8" name="a262962ecac4126682b17910a468c9aa8"></a>
+uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>view_rw</b></td></tr>
+<tr class="memdesc:a262962ecac4126682b17910a468c9aa8"><td class="mdescLeft">&#160;</td><td class="mdescRight">view-opened mapping's tail is writable; sticky across cached region reuse <br /></td></tr>
+<tr class="memitem:a4b9dd7578be0fb60eb54db3a479ae8d4" id="r_a4b9dd7578be0fb60eb54db3a479ae8d4"><td class="memItemLeft" align="right" valign="top"><a id="a4b9dd7578be0fb60eb54db3a479ae8d4" name="a4b9dd7578be0fb60eb54db3a479ae8d4"></a>
+uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>refs</b></td></tr>
+<tr class="memdesc:a4b9dd7578be0fb60eb54db3a479ae8d4"><td class="mdescLeft">&#160;</td><td class="mdescRight">holders of this process's mapping; heap handles only (mizu_shm_retain) <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>The public opaque type in <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a>; defined here for bindings (the core's control-region mappings embed one in the handle structs). </p>

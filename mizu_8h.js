@@ -42,6 +42,7 @@ var mizu_8h =
     [ "MIZU_MAGIC_VEC", "mizu_8h.html#a147dc0fc80cd4ff31141916ba8762d7a", null ],
     [ "MIZU_MAGIC_STR", "mizu_8h.html#a29833809fd3aeb95a2b1465213221d10", null ],
     [ "MIZU_MAGIC_LIST", "mizu_8h.html#a73807af1283ace67eeb7e92f8c02cb81", null ],
+    [ "MIZU_MAGIC_TENSOR", "mizu_8h.html#a712b61adc9dad9f2246ba54bb3497991", null ],
     [ "MIZU_NAME_MAX", "mizu_8h.html#a54fd42dcb32593c11edb4373fb784159", null ],
     [ "MIZU_POOL_MAGIC", "mizu_8h.html#af6e5f6208d976425a468daa84212298c", null ],
     [ "MIZU_MAX_WORKERS", "mizu_8h.html#af131fb86cf4d98956e2979247a514bc1", null ],
@@ -91,7 +92,8 @@ var mizu_8h =
       [ "MIZU_TYPE_STR", "mizu_8h.html#a0ef55225735b8e86f3edaae38da674c1a79c46d12d774c26ae91dc0e4aa7badf4", null ],
       [ "MIZU_TYPE_VEC", "mizu_8h.html#a0ef55225735b8e86f3edaae38da674c1a92afdb7a395ed4a44c9ad40aaf1005b8", null ],
       [ "MIZU_TYPE_RAW", "mizu_8h.html#a0ef55225735b8e86f3edaae38da674c1a11f695b444f78ec34332c341a8d61620", null ],
-      [ "MIZU_TYPE_INT64", "mizu_8h.html#a0ef55225735b8e86f3edaae38da674c1a930e5d4bf9c75d00e983872aad881fcf", null ]
+      [ "MIZU_TYPE_INT64", "mizu_8h.html#a0ef55225735b8e86f3edaae38da674c1a930e5d4bf9c75d00e983872aad881fcf", null ],
+      [ "MIZU_TYPE_TENSOR", "mizu_8h.html#a0ef55225735b8e86f3edaae38da674c1a3fb965b5180208ebd5a98a4b45306236", null ]
     ] ],
     [ "mizu_rs_status_e", "mizu_8h.html#abf6c179b93aeeb3231d892bded1c0404", null ],
     [ "mizu_worker_exit_e", "mizu_8h.html#a3493c65ef390a9342732d9fceaf38174", null ],

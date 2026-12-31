@@ -245,7 +245,7 @@ me"; the publisher clears it as it signals, so one signal per idle transition); 
 <tr class="memitem:a4985327a9c479805eba966a120945cca" id="r_a4985327a9c479805eba966a120945cca"><td class="memItemLeft" align="right" valign="top"><a id="a4985327a9c479805eba966a120945cca" name="a4985327a9c479805eba966a120945cca"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_ZC_FLAG_REFHELD</b>&#160;&#160;&#160;1u</td></tr>
 <tr class="memitem:ad0bd485bb4cecc0b5baab440a26792ad" id="r_ad0bd485bb4cecc0b5baab440a26792ad"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad0bd485bb4cecc0b5baab440a26792ad">MIZU_HDR_FLAGS_OFF</a>&#160;&#160;&#160;((size_t) 32)</td></tr>
-<tr class="memdesc:ad0bd485bb4cecc0b5baab440a26792ad"><td class="mdescLeft">&#160;</td><td class="mdescRight">Region magics (first 4 bytes): atomic vector, string vector, list tree.  <br /></td></tr>
+<tr class="memdesc:ad0bd485bb4cecc0b5baab440a26792ad"><td class="mdescLeft">&#160;</td><td class="mdescRight">Region magics (first 4 bytes): atomic vector, string vector, list tree, dense tensor.  <br /></td></tr>
 <tr class="memitem:ad2e915dcc4fac5404d99e986e1d37376" id="r_ad2e915dcc4fac5404d99e986e1d37376"><td class="memItemLeft" align="right" valign="top"><a id="ad2e915dcc4fac5404d99e986e1d37376" name="ad2e915dcc4fac5404d99e986e1d37376"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_HDR_FLAG_S4</b>&#160;&#160;&#160;1u</td></tr>
 <tr class="memitem:a979e02fa738f92f395fe9f503d080a29" id="r_a979e02fa738f92f395fe9f503d080a29"><td class="memItemLeft" align="right" valign="top"><a id="a979e02fa738f92f395fe9f503d080a29" name="a979e02fa738f92f395fe9f503d080a29"></a>
@@ -279,6 +279,8 @@ me"; the publisher clears it as it signals, so one signal per idle transition); 
 <tr class="memitem:a73807af1283ace67eeb7e92f8c02cb81" id="r_a73807af1283ace67eeb7e92f8c02cb81"><td class="memItemLeft" align="right" valign="top"><a id="a73807af1283ace67eeb7e92f8c02cb81" name="a73807af1283ace67eeb7e92f8c02cb81"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_MAGIC_LIST</b>&#160;&#160;&#160;0x4D495A4Cu</td></tr>
 <tr class="memdesc:a73807af1283ace67eeb7e92f8c02cb81"><td class="mdescLeft">&#160;</td><td class="mdescRight">"MIZL" <br /></td></tr>
+<tr class="memitem:a712b61adc9dad9f2246ba54bb3497991" id="r_a712b61adc9dad9f2246ba54bb3497991"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a712b61adc9dad9f2246ba54bb3497991">MIZU_MAGIC_TENSOR</a>&#160;&#160;&#160;0x4D495A54u</td></tr>
+<tr class="memdesc:a712b61adc9dad9f2246ba54bb3497991"><td class="mdescLeft">&#160;</td><td class="mdescRight">MIZT (dense CPU tensor): [4] DLPack dtype code u8, [5] dtype bits u8, [6-7] lanes u16 (1), [8-11] device type i32 (CPU), [12-15] device id i32 (0), [16-19] ndim u32 (at most 64), [20-23] flags u32 (0), [32-39] strided data span i64, [40] producer home u8 (0 unspecified, 1 torch, 2 numpy), [41-63] reserved zero.  <br /></td></tr>
 <tr class="memitem:aff895eb9b6e6e3785a824e4486a3e524" id="r_aff895eb9b6e6e3785a824e4486a3e524"><td class="memItemLeft" align="right" valign="top"><a id="aff895eb9b6e6e3785a824e4486a3e524" name="aff895eb9b6e6e3785a824e4486a3e524"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_HEADER_SIZE</b>&#160;&#160;&#160;64</td></tr>
 <tr class="memitem:a54fd42dcb32593c11edb4373fb784159" id="r_a54fd42dcb32593c11edb4373fb784159"><td class="memItemLeft" align="right" valign="top"><a id="a54fd42dcb32593c11edb4373fb784159" name="a54fd42dcb32593c11edb4373fb784159"></a>
@@ -476,6 +478,8 @@ Enumerations</h2></td></tr>
 , <a class="el" href="#a0ef55225735b8e86f3edaae38da674c1a92afdb7a395ed4a44c9ad40aaf1005b8">MIZU_TYPE_VEC</a> = 19
 , <a class="el" href="#a0ef55225735b8e86f3edaae38da674c1a11f695b444f78ec34332c341a8d61620">MIZU_TYPE_RAW</a> = 24
 , <a class="el" href="#a0ef55225735b8e86f3edaae38da674c1a930e5d4bf9c75d00e983872aad881fcf">MIZU_TYPE_INT64</a> = 32
+, <br />
+&#160;&#160;<a class="el" href="#a0ef55225735b8e86f3edaae38da674c1a3fb965b5180208ebd5a98a4b45306236">MIZU_TYPE_TENSOR</a> = 34
 <br />
  }</td></tr>
 <tr class="memdesc:a0ef55225735b8e86f3edaae38da674c1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Wire type tags, fixed by the wire format (RAWVEC aux, MIZU* layout headers).  <a href="#a0ef55225735b8e86f3edaae38da674c1">More...</a><br /></td></tr>
@@ -559,6 +563,10 @@ size_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_type_elt_size<
 <a class="el" href="#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_shm_open_view</b> (mizu_shm **out, const char *name)</td></tr>
 <tr class="memitem:ae319a81985fd8c48f60d5632e1cdb1d9" id="r_ae319a81985fd8c48f60d5632e1cdb1d9"><td class="memItemLeft" align="right" valign="top"><a id="ae319a81985fd8c48f60d5632e1cdb1d9" name="ae319a81985fd8c48f60d5632e1cdb1d9"></a>
 <a class="el" href="#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_shm_open_view_flags</b> (mizu_shm **out, const char *name, uint32_t flags)</td></tr>
+<tr class="memitem:a8b248ee00eaabea540ae3326e3633540" id="r_a8b248ee00eaabea540ae3326e3633540"><td class="memItemLeft" align="right" valign="top"><a id="a8b248ee00eaabea540ae3326e3633540" name="a8b248ee00eaabea540ae3326e3633540"></a>
+<a class="el" href="#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_shm_view_rw</b> (mizu_shm *)</td></tr>
+<tr class="memitem:a23cfa2f89c060a0521277317de12b8ac" id="r_a23cfa2f89c060a0521277317de12b8ac"><td class="memItemLeft" align="right" valign="top"><a id="a23cfa2f89c060a0521277317de12b8ac" name="a23cfa2f89c060a0521277317de12b8ac"></a>
+void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_shm_retain</b> (mizu_shm *)</td></tr>
 <tr class="memitem:a98bc9fedbdfc54dca270acfab604761f" id="r_a98bc9fedbdfc54dca270acfab604761f"><td class="memItemLeft" align="right" valign="top"><a id="a98bc9fedbdfc54dca270acfab604761f" name="a98bc9fedbdfc54dca270acfab604761f"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_shm_close</b> (mizu_shm *, int unlink)</td></tr>
 <tr class="memitem:aac764347cd27bb1f96702db931371ffd" id="r_aac764347cd27bb1f96702db931371ffd"><td class="memItemLeft" align="right" valign="top"><a id="aac764347cd27bb1f96702db931371ffd" name="aac764347cd27bb1f96702db931371ffd"></a>
@@ -933,8 +941,8 @@ me"; the publisher clears it as it signals, so one signal per idle transition); 
       </table>
 </div><div class="memdoc">
 
-<p>Region magics (first 4 bytes): atomic vector, string vector, list tree. </p>
-<p>Every layout opens with a 64-byte header; bytes [24-63] were reserved (written zero). The zc protocol owns [24-31]; the format flags, validity section and root MIZL table locator own the assigned words below.</p>
+<p>Region magics (first 4 bytes): atomic vector, string vector, list tree, dense tensor. </p>
+<p>Every layout opens with a 64-byte header and the zc protocol owns [24-31]. MIZH / MIZS / MIZL share the format flags, validity words and root MIZL table locator below; MIZT assigns its own header fields after the zc word.</p>
 <p>Header bytes [32-35] are the format flags word. Bit 0 is the S4 object bit, which the layouts otherwise cannot carry. Bit 1 marks a shared-reference table on an outermost MIZL root; MIZH, MIZS and nested MIZL reject it. Every other bit is reserved zero. This is a format word, not a negotiation word: a reader rejects a set bit it does not know as a corrupt or newer region (the identity word's reserved bits are the opposite: ignored). </p>
 
 </div>
@@ -986,7 +994,24 @@ me"; the publisher clears it as it signals, so one signal per idle transition); 
 </div><div class="memdoc">
 
 <p>MIZH (atomic vector): [4-7] i32 wire type, [8-15] i64 element count, [16-23] i64 attrs blob size; bare element bytes at 64, the attrs blob trailing. </p>
-<p>MIZS (string vector): [4-7] i32 attrs blob size, [8-15] i64 string count, [16-23] i64 string-block byte size; the string block at 64, the attrs blob trailing it. The string block (also the form of an MIZL STRSXP leaf): a ceil(n / 8)-byte validity bitmap, (n + 1) i64 offsets, n encoding bytes (MIZU_CE_*), and the packed string bytes, each section 64-byte aligned from the block start. The first, second and fourth are Arrow large_utf8's three buffers verbatim; the encoding section is R's per-CHARSXP mark. MIZL (list tree): [4-7] i32 element count n, [8-15] i64 attrs blob offset, [16-23] i64 attrs blob size; then n 32-byte directory entries, each { i64 data_offset (64-byte aligned), i64 data_size, i32 sexptype, i32 attrs_size, i64 length }. The entry's data is the bare element bytes (an atomic leaf), a string block (STRSXP), a nested MIZL (VECSXP) or a serialized stream (sexptype 0); the leaf's attrs blob is the last attrs_size bytes of data_size. Bit 30 of the entry's sexptype is the leaf's S4 bit; the remainder is a listed tag: 0 (serialized), the atomic tags, STR, VEC, and 32 (MIZU_TYPE_INT64 is legal on MIZL leaves). Tag 33 is a remote leaf: the column lives in another region and crosses by reference. data_offset / data_size hold the identifier span (the region name, optionally name[i,j,...] with 1-based decimal indices, 1-255 bytes); length and attrs_size describe the referenced column as resolved, the S4 bit is never set, and the validity pair is a {0,0} / {0,-1} claim alone (DESIGN.md's remote-leaf rules are normative). </p>
+<p>MIZS (string vector): [4-7] i32 attrs blob size, [8-15] i64 string count, [16-23] i64 string-block byte size; the string block at 64, the attrs blob trailing it. The string block (also the form of an MIZL STRSXP leaf): a ceil(n / 8)-byte validity bitmap, (n + 1) i64 offsets, n encoding bytes (MIZU_CE_*), and the packed string bytes, each section 64-byte aligned from the block start. The first, second and fourth are Arrow large_utf8's three buffers verbatim; the encoding section is R's per-CHARSXP mark. MIZL (list tree): [4-7] i32 element count n, [8-15] i64 attrs blob offset, [16-23] i64 attrs blob size; then n 32-byte directory entries, each { i64 data_offset (64-byte aligned), i64 data_size, i32 sexptype, i32 attrs_size, i64 length }. The entry's data is the bare element bytes (an atomic leaf), a string block (STRSXP), a nested MIZL (VECSXP) or a serialized stream (sexptype 0); the leaf's attrs blob is the last attrs_size bytes of data_size. Bit 30 of the entry's sexptype is the leaf's S4 bit; the remainder is a listed tag: 0 (serialized), the atomic tags, STR, VEC, 32 (MIZU_TYPE_INT64 is legal on MIZL leaves) and 34 (MIZU_TYPE_TENSOR). A tensor leaf's data is one complete MIZT layout: data_size is its exact total, attrs_size is 0, length is its element count, the S4 bit is never set, the validity pair is {0,0}, and the layout's own [24-31] bytes are zero (the region's count is the root's). Directory tag 33 is a remote leaf: the column lives in another region and crosses by reference. data_offset / data_size hold the identifier span (the region name, optionally name[i,j,...] with 1-based decimal indices, 1-255 bytes); length and attrs_size describe the referenced column as resolved, the S4 bit is never set, and the validity pair is a {0,0} / {0,-1} claim alone (DESIGN.md's remote-leaf rules are normative). </p>
+
+</div>
+</div>
+<a id="a712b61adc9dad9f2246ba54bb3497991" name="a712b61adc9dad9f2246ba54bb3497991"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a712b61adc9dad9f2246ba54bb3497991">&#9670;&#160;</a></span>MIZU_MAGIC_TENSOR</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define MIZU_MAGIC_TENSOR&#160;&#160;&#160;0x4D495A54u</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>MIZT (dense CPU tensor): [4] DLPack dtype code u8, [5] dtype bits u8, [6-7] lanes u16 (1), [8-11] device type i32 (CPU), [12-15] device id i32 (0), [16-19] ndim u32 (at most 64), [20-23] flags u32 (0), [32-39] strided data span i64, [40] producer home u8 (0 unspecified, 1 torch, 2 numpy), [41-63] reserved zero. </p>
+<p>Shape and stride i64 arrays follow at 64 and 64 + 8 * ndim; data begins at align64(64 + 16 * ndim). Strides are element units and nonnegative. The layout stands at a region's base, or as an MIZL tensor leaf's data (DESIGN.md is normative). </p>
 
 </div>
 </div>
@@ -1037,7 +1062,7 @@ me"; the publisher clears it as it signals, so one signal per idle transition); 
 </div><div class="memdoc">
 
 <p>Heap-only (the stack form stays internal). </p>
-<p>create pre-faults on Linux. open maps read-only; open_rw maps writable (populate pre-faults); open_view is the zc consumer open: page 0 RW (the refcount word), the rest read-only. It performs the zc counted add itself, so a binding cannot hold a view mapping without the count — and it refuses a region that carries no layout magic (MIZH / MIZS / MIZL), so a control region named by a torn identifier never takes the add on its own bytes. open_view_flags is the flags form: MIZU_OPEN_VIEW_NOCOUNT skips the counted add and that gate (the caller validates the layout itself), and the caller then owns the mizu_zc_ref timing and must complete it before its consumer-done signal (a binding whose wrap can fail between map and count opens first and counts at wrap). Failure to protect the tail closes the mapping and returns MIZU_ERR before any counted add. Either form refuses a region smaller than the header band. close unmaps and frees the handle; unlink != 0 also removes the name. On failure these return MIZU_ERR with the category in the thread-local error slot. addr/size/name are borrowed reads, valid until close. caller performs the counted add itself </p>
+<p>create pre-faults on Linux. open maps read-only; open_rw maps writable (populate pre-faults); open_view is the zc consumer open: page 0 RW (the refcount word), the rest read-only except for MIZT, whose tensor consumers may mutate the data in place. It performs the zc counted add itself, so a binding cannot hold a view mapping without the count — and it refuses a region that carries no layout magic (MIZH / MIZS / MIZL / MIZT), so a control region named by a torn identifier never takes the add on its own bytes. open_view_flags is the flags form: MIZU_OPEN_VIEW_NOCOUNT skips the counted add and that gate (the caller validates the layout itself), and the caller then owns the mizu_zc_ref timing and must complete it before its consumer-done signal (a binding whose wrap can fail between map and count opens first and counts at wrap). Failure to protect the tail closes the mapping and returns MIZU_ERR before any counted add. Either form refuses a region smaller than the header band. mizu_shm_view_rw makes a view's tail writable, idempotently; tensor wrappers call it after validation because a cached mapping may have opened under an earlier, read-only layout. Writable tensor access requires external reader/writer synchronization. retain adds a holder to a handle that the caller opened or created: each holder calls close once, from any thread, and the last close unmaps and frees the handle. It keeps the mapping only: a holder that outlives a view also needs its own mizu_zc_ref, or the producer can reuse the region. close with unlink != 0 also removes the name, at once, whoever still holds the mapping (on Windows the name lives as long as the mapping). On failure these return MIZU_ERR with the category in the thread-local error slot. addr/size/name are borrowed reads, valid until close. caller performs the counted add itself </p>
 
 </div>
 </div>
@@ -1096,7 +1121,7 @@ me"; the publisher clears it as it signals, so one signal per idle transition); 
 <li>RAWVEC: bare bytes of an attribute-free atomic vector, slot-resident (len = byte count; aux = wire type tag).</li>
 <li>RAWSPILL: RAWVEC out of line. len is the byte count and aux &amp; 0xff the wire type tag in both framings. Channel: an arena chunk (aux = type, payload = uint64 offset). Pool: a spill region (aux = type | name length &lt;&lt; 8, payload = name).</li>
 <li>SHM_VEC: name of a region holding an MIZU* layout object (len = name length, payload = name; aux = layout type tag | exact used bytes &lt;&lt; 8); the consumer wraps a zero-copy view.</li>
-<li>REF: the /mizu_ identifier of an object already in shm (payload = identifier; aux = 0).</li>
+<li>REF: the /mizu_ identifier of an object already in shm (payload = identifier). The low aux byte is the sender's home for a tensor (a <a class="el" href="mizu__ext_8h.html#a1c2fea551a3c9ca27868d6d27c0b2371" title="The producer home hint: it guides the consumer&#39;s home choice, never transport admission.">mizu_tensor_home</a>; 0 keeps the home the layout records) and is 0 for every other object; the other aux bits are written 0 and ignored.</li>
 <li>NIL: an immediate empty value; no bytes move.</li>
 <li>STR1: a length-1 string (bytes in the payload, aux the encoding; MIZU_STR1_NA marks the missing string). </li>
 </ul>
@@ -1413,7 +1438,7 @@ me"; the publisher clears it as it signals, so one signal per idle transition); 
 <li>RAWVEC: bare bytes of an attribute-free atomic vector, slot-resident (len = byte count; aux = wire type tag).</li>
 <li>RAWSPILL: RAWVEC out of line. len is the byte count and aux &amp; 0xff the wire type tag in both framings. Channel: an arena chunk (aux = type, payload = uint64 offset). Pool: a spill region (aux = type | name length &lt;&lt; 8, payload = name).</li>
 <li>SHM_VEC: name of a region holding an MIZU* layout object (len = name length, payload = name; aux = layout type tag | exact used bytes &lt;&lt; 8); the consumer wraps a zero-copy view.</li>
-<li>REF: the /mizu_ identifier of an object already in shm (payload = identifier; aux = 0).</li>
+<li>REF: the /mizu_ identifier of an object already in shm (payload = identifier). The low aux byte is the sender's home for a tensor (a <a class="el" href="mizu__ext_8h.html#a1c2fea551a3c9ca27868d6d27c0b2371" title="The producer home hint: it guides the consumer&#39;s home choice, never transport admission.">mizu_tensor_home</a>; 0 keeps the home the layout records) and is 0 for every other object; the other aux bits are written 0 and ignored.</li>
 <li>NIL: an immediate empty value; no bytes move.</li>
 <li>STR1: a length-1 string (bytes in the payload, aux the encoding; MIZU_STR1_NA marks the missing string). </li>
 </ul>
@@ -1450,6 +1475,8 @@ me"; the publisher clears it as it signals, so one signal per idle transition); 
 <tr><td class="fieldname"><a id="a0ef55225735b8e86f3edaae38da674c1a11f695b444f78ec34332c341a8d61620" name="a0ef55225735b8e86f3edaae38da674c1a11f695b444f78ec34332c341a8d61620"></a>MIZU_TYPE_RAW&#160;</td><td class="fielddoc"><p>bytes </p>
 </td></tr>
 <tr><td class="fieldname"><a id="a0ef55225735b8e86f3edaae38da674c1a930e5d4bf9c75d00e983872aad881fcf" name="a0ef55225735b8e86f3edaae38da674c1a930e5d4bf9c75d00e983872aad881fcf"></a>MIZU_TYPE_INT64&#160;</td><td class="fielddoc"><p>int64; INT64_MIN is the missing sentinel </p>
+</td></tr>
+<tr><td class="fieldname"><a id="a0ef55225735b8e86f3edaae38da674c1a3fb965b5180208ebd5a98a4b45306236" name="a0ef55225735b8e86f3edaae38da674c1a3fb965b5180208ebd5a98a4b45306236"></a>MIZU_TYPE_TENSOR&#160;</td><td class="fielddoc"><p>dense tensor (MIZT layout); 33 is the MIZL directory's remote leaf, never a wire type </p>
 </td></tr>
 </table>
 

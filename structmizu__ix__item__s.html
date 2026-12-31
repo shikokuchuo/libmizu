@@ -103,7 +103,7 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>kind</b></td></tr
 <tr class="memdesc:a440d934b07c3bd79b0e1b408eedfd8a1"><td class="mdescLeft">&#160;</td><td class="mdescRight">MIZU_IX_*. <br /></td></tr>
 <tr class="memitem:a8c74298a41bb1a0051ed8f0b809a11de" id="r_a8c74298a41bb1a0051ed8f0b809a11de"><td class="memItemLeft" align="right" valign="top"><a id="a8c74298a41bb1a0051ed8f0b809a11de" name="a8c74298a41bb1a0051ed8f0b809a11de"></a>
 uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>type</b></td></tr>
-<tr class="memdesc:a8c74298a41bb1a0051ed8f0b809a11de"><td class="mdescLeft">&#160;</td><td class="mdescRight">VEC: the MIZU_TYPE_* wire type. <br /></td></tr>
+<tr class="memdesc:a8c74298a41bb1a0051ed8f0b809a11de"><td class="mdescLeft">&#160;</td><td class="mdescRight">VEC / TENSOR: the MIZU_TYPE_* wire type. <br /></td></tr>
 <tr class="memitem:aeb4fb917ef35e83dd34b049441266b24" id="r_aeb4fb917ef35e83dd34b049441266b24"><td class="memItemLeft" align="right" valign="top"><a id="aeb4fb917ef35e83dd34b049441266b24" name="aeb4fb917ef35e83dd34b049441266b24"></a>
 int&#160;</td><td class="memItemRight" valign="bottom"><b>na</b></td></tr>
 <tr class="memdesc:aeb4fb917ef35e83dd34b049441266b24"><td class="mdescLeft">&#160;</td><td class="mdescRight">STR1 / STR: the -1 (NA) form. <br /></td></tr>
@@ -112,13 +112,13 @@ int&#160;</td><td class="memItemRight" valign="bottom"><b>key</b></td></tr>
 <tr class="memdesc:a0eaa56afb62f0d2e823b3029b8c9f978"><td class="mdescLeft">&#160;</td><td class="mdescRight">STR: a dict key (an strv element has 0). <br /></td></tr>
 <tr class="memitem:ab63210023a4df67da9acc1ccea6fa22d" id="r_ab63210023a4df67da9acc1ccea6fa22d"><td class="memItemLeft" align="right" valign="top"><a id="ab63210023a4df67da9acc1ccea6fa22d" name="ab63210023a4df67da9acc1ccea6fa22d"></a>
 const unsigned char *&#160;</td><td class="memItemRight" valign="bottom"><b>ptr</b></td></tr>
-<tr class="memdesc:ab63210023a4df67da9acc1ccea6fa22d"><td class="mdescLeft">&#160;</td><td class="mdescRight">STR1 / STR / BYTES / VEC / REF: the data span. <br /></td></tr>
+<tr class="memdesc:ab63210023a4df67da9acc1ccea6fa22d"><td class="mdescLeft">&#160;</td><td class="mdescRight">STR1 / STR / BYTES / VEC / REF / TENSOR: the data span. <br /></td></tr>
 <tr class="memitem:a0be42ca8ee2de83afa2f4ff1a77fc052" id="r_a0be42ca8ee2de83afa2f4ff1a77fc052"><td class="memItemLeft" align="right" valign="top"><a id="a0be42ca8ee2de83afa2f4ff1a77fc052" name="a0be42ca8ee2de83afa2f4ff1a77fc052"></a>
 uint64_t&#160;</td><td class="memItemRight" valign="bottom"><b>len</b></td></tr>
 <tr class="memdesc:a0be42ca8ee2de83afa2f4ff1a77fc052"><td class="mdescLeft">&#160;</td><td class="mdescRight">STR1 / STR / REF: the span's byte length. <br /></td></tr>
 <tr class="memitem:aaf8fc14eeceaa8e8e1816a2a29557209" id="r_aaf8fc14eeceaa8e8e1816a2a29557209"><td class="memItemLeft" align="right" valign="top"><a id="aaf8fc14eeceaa8e8e1816a2a29557209" name="aaf8fc14eeceaa8e8e1816a2a29557209"></a>
 uint64_t&#160;</td><td class="memItemRight" valign="bottom"><b>count</b></td></tr>
-<tr class="memdesc:aaf8fc14eeceaa8e8e1816a2a29557209"><td class="mdescLeft">&#160;</td><td class="mdescRight">BYTES / VEC / STRV / LIST / DICT: the element (pair) count; TASK: the field arity. <br /></td></tr>
+<tr class="memdesc:aaf8fc14eeceaa8e8e1816a2a29557209"><td class="mdescLeft">&#160;</td><td class="mdescRight">BYTES / VEC / STRV / LIST / DICT: the element (pair) count; TASK: the field arity; TENSOR: the MIZT byte count. <br /></td></tr>
 <tr class="memitem:ad58b6274df8d4a6265b25ddfb69d42ab" id="r_ad58b6274df8d4a6265b25ddfb69d42ab"><td class="memItemLeft" align="right" valign="top"><a id="ad58b6274df8d4a6265b25ddfb69d42ab" name="ad58b6274df8d4a6265b25ddfb69d42ab"></a>
 uint64_t&#160;</td><td class="memItemRight" valign="bottom"><b>u64</b> [2]</td></tr>
 <tr class="memdesc:ad58b6274df8d4a6265b25ddfb69d42ab"><td class="mdescLeft">&#160;</td><td class="mdescRight">LGL: u64[0] in {0, 1, 2}; INT / REAL: u64[0]; CPLX: both; TASK: u64[0] = submitter identity. <br /></td></tr>

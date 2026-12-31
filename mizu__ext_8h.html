@@ -117,6 +117,10 @@ Data Structures</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">A byte buffer.  <a href="structmizu__bytes__s.html#details">More...</a><br /></td></tr>
 <tr class="memitem:mizu_5Fshm_5Fs" id="r_mizu_5Fshm_5Fs"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structmizu__shm__s.html">mizu_shm_s</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">The public opaque type in <a class="el" href="mizu_8h.html" title="libmizu public API: SPSC channels and work-stealing task pools between processes on one machine.">mizu.h</a>; defined here for bindings (the core's control-region mappings embed one in the handle structs).  <a href="structmizu__shm__s.html#details">More...</a><br /></td></tr>
+<tr class="memitem:mizu_5Ftensor_5Fdesc_5Fs" id="r_mizu_5Ftensor_5Fdesc_5Fs"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structmizu__tensor__desc__s.html">mizu_tensor_desc_s</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">A tensor description for the MIZT writer.  <a href="structmizu__tensor__desc__s.html#details">More...</a><br /></td></tr>
+<tr class="memitem:mizu_5Fmizt_5Fgeom_5Fs" id="r_mizu_5Fmizt_5Fgeom_5Fs"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structmizu__mizt__geom__s.html">mizu_mizt_geom_s</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Validated MIZT geometry with aligned, owned shape and stride arrays.  <a href="structmizu__mizt__geom__s.html#details">More...</a><br /></td></tr>
 <tr class="memitem:mizu_5Fparker_5Fs" id="r_mizu_5Fparker_5Fs"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structmizu__parker__s.html">mizu_parker_s</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">One parker per waiting entity: a 32-bit monotonic epoch word in the shared region plus, on Windows only, one named auto-reset event (the epoch compare is not atomic with the sleep there).  <a href="structmizu__parker__s.html#details">More...</a><br /></td></tr>
 <tr class="memitem:mizu_5Fpool_5Fsig_5Fs" id="r_mizu_5Fpool_5Fsig_5Fs"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structmizu__pool__sig__s.html">mizu_pool_sig_s</a></td></tr>
@@ -229,6 +233,9 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 <tr class="memitem:ab1e0d2d6a45724317af6531c22b9da47" id="r_ab1e0d2d6a45724317af6531c22b9da47"><td class="memItemLeft" align="right" valign="top"><a id="ab1e0d2d6a45724317af6531c22b9da47" name="ab1e0d2d6a45724317af6531c22b9da47"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_CAP_LABELED_FACTOR</b>&#160;&#160;&#160;(1u &lt;&lt; 10)</td></tr>
 <tr class="memdesc:ab1e0d2d6a45724317af6531c22b9da47"><td class="mdescLeft">&#160;</td><td class="mdescRight">reads named factors: the factor attr shape with an added names strv of the value's length — on the 'I' inline form and a layout attribute blob <br /></td></tr>
+<tr class="memitem:a4024ed7b1ffcf090783bc177dde243c9" id="r_a4024ed7b1ffcf090783bc177dde243c9"><td class="memItemLeft" align="right" valign="top"><a id="a4024ed7b1ffcf090783bc177dde243c9" name="a4024ed7b1ffcf090783bc177dde243c9"></a>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_CAP_MIZT</b>&#160;&#160;&#160;(1u &lt;&lt; 11)</td></tr>
+<tr class="memdesc:a4024ed7b1ffcf090783bc177dde243c9"><td class="mdescLeft">&#160;</td><td class="mdescRight">reads MIZT tensor regions, 0x14 tensor leaves and MIZL tensor leaves (directory tag 34) <br /></td></tr>
 <tr class="memitem:a5b840ab0de642c2462a22c967295f6e2" id="r_a5b840ab0de642c2462a22c967295f6e2"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5b840ab0de642c2462a22c967295f6e2">MIZU_IDENT</a>(lang,  caps)</td></tr>
 <tr class="memdesc:a5b840ab0de642c2462a22c967295f6e2"><td class="mdescLeft">&#160;</td><td class="mdescRight">The identity word: the language in bits 0-7, the 32-bit capability mask in bits 32-63, bits 8-31 reserved: written zero and ignored by readers (a negotiation word, so a later field needs no reader taught to skip it).  <br /></td></tr>
 <tr class="memitem:a57fb8d4e353789311a1add71ead7bd33" id="r_a57fb8d4e353789311a1add71ead7bd33"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a57fb8d4e353789311a1add71ead7bd33">MIZU_IDENT_LANG</a>(w)</td></tr>
@@ -241,6 +248,9 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_BINDING_EXEC_UNWIND</b>&#160;&#160;&#160;2u</td></tr>
 <tr class="memitem:ab155c6a7675f62866d1d73e32ed02c5f" id="r_ab155c6a7675f62866d1d73e32ed02c5f"><td class="memItemLeft" align="right" valign="top"><a id="ab155c6a7675f62866d1d73e32ed02c5f" name="ab155c6a7675f62866d1d73e32ed02c5f"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_BINDING_FLAGS_ALL</b>&#160;&#160;&#160;  (<a class="el" href="#aff1c67a263cde261afa7dbc198f68829">MIZU_BINDING_SPLIT_WAITER</a> | MIZU_BINDING_EXEC_UNWIND)</td></tr>
+<tr class="memitem:a72735b802016ff515cf0751b402d0133" id="r_a72735b802016ff515cf0751b402d0133"><td class="memItemLeft" align="right" valign="top"><a id="a72735b802016ff515cf0751b402d0133" name="a72735b802016ff515cf0751b402d0133"></a>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_TENSOR_NDIM_MAX</b>&#160;&#160;&#160;64u</td></tr>
+<tr class="memdesc:a72735b802016ff515cf0751b402d0133"><td class="mdescLeft">&#160;</td><td class="mdescRight">The most dimensions an MIZT layout carries. <br /></td></tr>
 <tr class="memitem:a66c1c190a71bfc27352ea371621715f8" id="r_a66c1c190a71bfc27352ea371621715f8"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a66c1c190a71bfc27352ea371621715f8">MIZU_MORSEL_CANCEL_OFF</a>&#160;&#160;&#160;((uint64_t) 0)</td></tr>
 <tr class="memdesc:a66c1c190a71bfc27352ea371621715f8"><td class="mdescLeft">&#160;</td><td class="mdescRight">A binding's parallel map rides one fresh region per map call: a 128-byte header, the language-specific descriptor stream, an optional bare-bytes x section, the morsel state, and an optional template output area.  <br /></td></tr>
 <tr class="memitem:a60abaaa67daf68c04337bdb00c100f34" id="r_a60abaaa67daf68c04337bdb00c100f34"><td class="memItemLeft" align="right" valign="top"><a id="a60abaaa67daf68c04337bdb00c100f34" name="a60abaaa67daf68c04337bdb00c100f34"></a>
@@ -313,6 +323,8 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 <tr class="memitem:af1fd78847e1d4cd30875be84a8f95436" id="r_af1fd78847e1d4cd30875be84a8f95436"><td class="memItemLeft" align="right" valign="top"><a id="af1fd78847e1d4cd30875be84a8f95436" name="af1fd78847e1d4cd30875be84a8f95436"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>MIZU_AUX_TYPE_MASK</b>&#160;&#160;&#160;((UINT64_C(1) &lt;&lt; MIZU_AUX_HI_SHIFT) - 1)</td></tr>
 <tr class="memitem:ab65cd61346363f0fd9b126f59f397bce" id="r_ab65cd61346363f0fd9b126f59f397bce"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab65cd61346363f0fd9b126f59f397bce">MIZU_AUX_PACK</a>(type,  hi)</td></tr>
+<tr class="memitem:a46d7e3a78e0c75c0651214d43b66a0db" id="r_a46d7e3a78e0c75c0651214d43b66a0db"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a46d7e3a78e0c75c0651214d43b66a0db">MIZU_AUX_REF_HOME</a>(aux)</td></tr>
+<tr class="memdesc:a46d7e3a78e0c75c0651214d43b66a0db"><td class="mdescLeft">&#160;</td><td class="mdescRight">The tensor home a REF slot's aux carries: 0 keeps the home the MIZT layout records, else a <a class="el" href="#a1c2fea551a3c9ca27868d6d27c0b2371" title="The producer home hint: it guides the consumer&#39;s home choice, never transport admission.">mizu_tensor_home</a> that overrides it for this receive.  <br /></td></tr>
 <tr class="memitem:a7a9d19674d7dec2a199202563bd2dabb" id="r_a7a9d19674d7dec2a199202563bd2dabb"><td class="memItemLeft" align="right" valign="top">#define&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7a9d19674d7dec2a199202563bd2dabb">MIZU_IX_VERSION</a>&#160;&#160;&#160;0x01u</td></tr>
 <tr class="memdesc:a7a9d19674d7dec2a199202563bd2dabb"><td class="mdescLeft">&#160;</td><td class="mdescRight">The byte-level half of DESIGN.md's Interchange codec section: a validating pull cursor (mizu_ix_open / mizu_ix_next / mizu_ix_end, in src/interop.c) and the dual-form emit helpers below, shared by every binding so the wire grammar has exactly one implementation.  <br /></td></tr>
 <tr class="memitem:a9b25a869ac6d02723cf1e4f2930fda12" id="r_a9b25a869ac6d02723cf1e4f2930fda12"><td class="memItemLeft" align="right" valign="top"><a id="a9b25a869ac6d02723cf1e4f2930fda12" name="a9b25a869ac6d02723cf1e4f2930fda12"></a>
@@ -407,6 +419,17 @@ typedef void(*&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_drop_f
 typedef struct <a class="el" href="structmizu__binding__s.html">mizu_binding_s</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_binding</b></td></tr>
 <tr class="memitem:ac1540e12c395259c1813e676d941d7cb" id="r_ac1540e12c395259c1813e676d941d7cb"><td class="memItemLeft" align="right" valign="top">typedef struct <a class="el" href="structmizu__bytes__s.html">mizu_bytes_s</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac1540e12c395259c1813e676d941d7cb">mizu_bytes</a></td></tr>
 <tr class="memdesc:ac1540e12c395259c1813e676d941d7cb"><td class="mdescLeft">&#160;</td><td class="mdescRight">A byte buffer.  <br /></td></tr>
+<tr class="memitem:a80fe8fe145a27497085cda2ec6f1422a" id="r_a80fe8fe145a27497085cda2ec6f1422a"><td class="memItemLeft" align="right" valign="top">typedef enum <a class="el" href="#a2d943fea96f0df9b741182ff1b58c414">mizu_dl_dtype_code_e</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a80fe8fe145a27497085cda2ec6f1422a">mizu_dl_dtype_code</a></td></tr>
+<tr class="memdesc:a80fe8fe145a27497085cda2ec6f1422a"><td class="mdescLeft">&#160;</td><td class="mdescRight">DLPack's stable numeric dtype and device vocabularies, vendored without a dlpack.h dependency.  <br /></td></tr>
+<tr class="memitem:aa5b617fb3e944fe99af0eb5fe8889385" id="r_aa5b617fb3e944fe99af0eb5fe8889385"><td class="memItemLeft" align="right" valign="top"><a id="aa5b617fb3e944fe99af0eb5fe8889385" name="aa5b617fb3e944fe99af0eb5fe8889385"></a>
+typedef enum mizu_dl_device_type_e&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_dl_device_type</b></td></tr>
+<tr class="memitem:a1c2fea551a3c9ca27868d6d27c0b2371" id="r_a1c2fea551a3c9ca27868d6d27c0b2371"><td class="memItemLeft" align="right" valign="top"><a id="a1c2fea551a3c9ca27868d6d27c0b2371" name="a1c2fea551a3c9ca27868d6d27c0b2371"></a>
+typedef enum <a class="el" href="#a7a6490d500e35b61dc8733d5646633ee">mizu_tensor_home_e</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_tensor_home</b></td></tr>
+<tr class="memdesc:a1c2fea551a3c9ca27868d6d27c0b2371"><td class="mdescLeft">&#160;</td><td class="mdescRight">The producer home hint: it guides the consumer's home choice, never transport admission. <br /></td></tr>
+<tr class="memitem:ab359f599430e029c6060f5e0d420c072" id="r_ab359f599430e029c6060f5e0d420c072"><td class="memItemLeft" align="right" valign="top">typedef struct <a class="el" href="structmizu__tensor__desc__s.html">mizu_tensor_desc_s</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab359f599430e029c6060f5e0d420c072">mizu_tensor_desc</a></td></tr>
+<tr class="memdesc:ab359f599430e029c6060f5e0d420c072"><td class="mdescLeft">&#160;</td><td class="mdescRight">A tensor description for the MIZT writer.  <br /></td></tr>
+<tr class="memitem:a15bd5b541852fad37226f0958d6be0a6" id="r_a15bd5b541852fad37226f0958d6be0a6"><td class="memItemLeft" align="right" valign="top">typedef struct <a class="el" href="structmizu__mizt__geom__s.html">mizu_mizt_geom_s</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a15bd5b541852fad37226f0958d6be0a6">mizu_mizt_geom</a></td></tr>
+<tr class="memdesc:a15bd5b541852fad37226f0958d6be0a6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Validated MIZT geometry with aligned, owned shape and stride arrays.  <br /></td></tr>
 <tr class="memitem:ad8c63afb3c4ef1e5381b8501f8d44a1b" id="r_ad8c63afb3c4ef1e5381b8501f8d44a1b"><td class="memItemLeft" align="right" valign="top">typedef struct <a class="el" href="structmizu__parker__s.html">mizu_parker_s</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad8c63afb3c4ef1e5381b8501f8d44a1b">mizu_parker</a></td></tr>
 <tr class="memdesc:ad8c63afb3c4ef1e5381b8501f8d44a1b"><td class="mdescLeft">&#160;</td><td class="mdescRight">One parker per waiting entity: a 32-bit monotonic epoch word in the shared region plus, on Windows only, one named auto-reset event (the epoch compare is not atomic with the sleep there).  <br /></td></tr>
 <tr class="memitem:a5d15941e7a41acbf1d0f920f0f156bda" id="r_a5d15941e7a41acbf1d0f920f0f156bda"><td class="memItemLeft" align="right" valign="top"><a id="a5d15941e7a41acbf1d0f920f0f156bda" name="a5d15941e7a41acbf1d0f920f0f156bda"></a>
@@ -460,6 +483,25 @@ Enumerations</h2></td></tr>
 , <b>MIZU_HTYPE_POOL</b> = 2
  }</td></tr>
 <tr class="memdesc:a78e15aec1a2098dc6f2dee7e024eac16"><td class="mdescLeft">&#160;</td><td class="mdescRight">Handle-kind discriminator.  <a href="#a78e15aec1a2098dc6f2dee7e024eac16">More...</a><br /></td></tr>
+<tr class="memitem:a2d943fea96f0df9b741182ff1b58c414" id="r_a2d943fea96f0df9b741182ff1b58c414"><td class="memItemLeft" align="right" valign="top">enum &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2d943fea96f0df9b741182ff1b58c414">mizu_dl_dtype_code_e</a> { <br />
+&#160;&#160;<b>MIZU_DL_INT</b> = 0
+, <b>MIZU_DL_UINT</b> = 1
+, <b>MIZU_DL_FLOAT</b> = 2
+, <b>MIZU_DL_BFLOAT</b> = 4
+, <br />
+&#160;&#160;<b>MIZU_DL_COMPLEX</b> = 5
+, <b>MIZU_DL_BOOL</b> = 6
+<br />
+ }</td></tr>
+<tr class="memdesc:a2d943fea96f0df9b741182ff1b58c414"><td class="mdescLeft">&#160;</td><td class="mdescRight">DLPack's stable numeric dtype and device vocabularies, vendored without a dlpack.h dependency.  <a href="#a2d943fea96f0df9b741182ff1b58c414">More...</a><br /></td></tr>
+<tr class="memitem:a050f5f4918595fd233aec21e9da9eb8a" id="r_a050f5f4918595fd233aec21e9da9eb8a"><td class="memItemLeft" align="right" valign="top"><a id="a050f5f4918595fd233aec21e9da9eb8a" name="a050f5f4918595fd233aec21e9da9eb8a"></a>enum &#160;</td><td class="memItemRight" valign="bottom"><b>mizu_dl_device_type_e</b> { <b>MIZU_DL_CPU</b> = 1
+, <b>MIZU_DL_CUDA</b> = 2
+ }</td></tr>
+<tr class="memitem:a7a6490d500e35b61dc8733d5646633ee" id="r_a7a6490d500e35b61dc8733d5646633ee"><td class="memItemLeft" align="right" valign="top"><a id="a7a6490d500e35b61dc8733d5646633ee" name="a7a6490d500e35b61dc8733d5646633ee"></a>enum &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7a6490d500e35b61dc8733d5646633ee">mizu_tensor_home_e</a> { <b>MIZU_TENSOR_HOME_NONE</b> = 0
+, <b>MIZU_TENSOR_HOME_TORCH</b> = 1
+, <b>MIZU_TENSOR_HOME_NUMPY</b> = 2
+ }</td></tr>
+<tr class="memdesc:a7a6490d500e35b61dc8733d5646633ee"><td class="mdescLeft">&#160;</td><td class="mdescRight">The producer home hint: it guides the consumer's home choice, never transport admission. <br /></td></tr>
 <tr class="memitem:ad5450bbf7d8c8f6057e76dfc44ae541b" id="r_ad5450bbf7d8c8f6057e76dfc44ae541b"><td class="memItemLeft" align="right" valign="top"><a id="ad5450bbf7d8c8f6057e76dfc44ae541b" name="ad5450bbf7d8c8f6057e76dfc44ae541b"></a>enum &#160;</td><td class="memItemRight" valign="bottom"><b>mizu_park_result_e</b> { <b>MIZU_PARK_WOKEN</b> = 0
 , <b>MIZU_PARK_TIMEOUT</b>
 , <b>MIZU_PARK_INTR</b>
@@ -505,6 +547,8 @@ Enumerations</h2></td></tr>
 , <b>MIZU_IX_TAG_ERR</b> = 0x11
 , <b>MIZU_IX_TAG_TASK</b> = 0x12
 , <b>MIZU_IX_TAG_REF</b> = 0x13
+, <br />
+&#160;&#160;<b>MIZU_IX_TAG_TENSOR</b> = 0x14
 <br />
  }</td></tr>
 <tr class="memdesc:a09cd785980ad25b106db4664d365dd2d"><td class="mdescLeft">&#160;</td><td class="mdescRight">The wire tags (DESIGN.md's tag table). <br /></td></tr>
@@ -533,6 +577,8 @@ Enumerations</h2></td></tr>
 , <a class="el" href="#aed2a35867b0efb23c718fcff6f1aa9eeab98f0e55a8428d0e8ef7d899882df668">MIZU_IX_ERR</a>
 , <a class="el" href="#aed2a35867b0efb23c718fcff6f1aa9eea5659885ed2ef4a89449e506dccafdb15">MIZU_IX_TASK</a>
 , <a class="el" href="#aed2a35867b0efb23c718fcff6f1aa9eeadb69c0f115861ccc8a5201faf1db6106">MIZU_IX_REF</a>
+, <br />
+&#160;&#160;<a class="el" href="#aed2a35867b0efb23c718fcff6f1aa9eeadd3b929d678c45de319cf54a588fa646">MIZU_IX_TENSOR</a>
 <br />
  }</td></tr>
 <tr class="memdesc:aed2a35867b0efb23c718fcff6f1aa9ee"><td class="mdescLeft">&#160;</td><td class="mdescRight">What mizu_ix_next yields.  <a href="#aed2a35867b0efb23c718fcff6f1aa9ee">More...</a><br /></td></tr>
@@ -592,10 +638,10 @@ uint64_t&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_pool_worker_
 <a class="el" href="mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_stage_spill_get</b> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *, size_t n, mizu_shm **out)</td></tr>
 <tr class="memitem:af611394f76818d83c0eb207850f9fe5e" id="r_af611394f76818d83c0eb207850f9fe5e"><td class="memItemLeft" align="right" valign="top"><a id="af611394f76818d83c0eb207850f9fe5e" name="af611394f76818d83c0eb207850f9fe5e"></a>
 <a class="el" href="mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_stage_spill_get_zc</b> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *, size_t n, mizu_shm **out)</td></tr>
-<tr class="memitem:a68f2d80d5aba7e06c314d776dbc9d5d0" id="r_a68f2d80d5aba7e06c314d776dbc9d5d0"><td class="memItemLeft" align="right" valign="top"><a id="a68f2d80d5aba7e06c314d776dbc9d5d0" name="a68f2d80d5aba7e06c314d776dbc9d5d0"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_stage_retain</b> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *, mizu_shm *region)</td></tr>
-<tr class="memitem:a74d05edb7134f78c24c195ff01e255a2" id="r_a74d05edb7134f78c24c195ff01e255a2"><td class="memItemLeft" align="right" valign="top"><a id="a74d05edb7134f78c24c195ff01e255a2" name="a74d05edb7134f78c24c195ff01e255a2"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_stage_retain_zc</b> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *, mizu_shm *region)</td></tr>
+<tr class="memitem:a7da6e30267d1fa142adc69d6622bf3d7" id="r_a7da6e30267d1fa142adc69d6622bf3d7"><td class="memItemLeft" align="right" valign="top"><a id="a7da6e30267d1fa142adc69d6622bf3d7" name="a7da6e30267d1fa142adc69d6622bf3d7"></a>
+<a class="el" href="mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_stage_retain</b> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *, mizu_shm *region)</td></tr>
+<tr class="memitem:ac17c9866df7ef02d2ad7f08d7353122d" id="r_ac17c9866df7ef02d2ad7f08d7353122d"><td class="memItemLeft" align="right" valign="top"><a id="ac17c9866df7ef02d2ad7f08d7353122d" name="ac17c9866df7ef02d2ad7f08d7353122d"></a>
+<a class="el" href="mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_stage_retain_zc</b> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *, mizu_shm *region)</td></tr>
 <tr class="memitem:afe541556f27efed92936ee7779c88da2" id="r_afe541556f27efed92936ee7779c88da2"><td class="memItemLeft" align="right" valign="top"><a id="afe541556f27efed92936ee7779c88da2" name="afe541556f27efed92936ee7779c88da2"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_stage_pin</b> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *, void *pin)</td></tr>
 <tr class="memitem:a4e274410756c6892d262b3c9fd57251d" id="r_a4e274410756c6892d262b3c9fd57251d"><td class="memItemLeft" align="right" valign="top"><a id="a4e274410756c6892d262b3c9fd57251d" name="a4e274410756c6892d262b3c9fd57251d"></a>
@@ -626,6 +672,14 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_result_publish_l
 <tr class="memdesc:a042a682dea0415ddb6fd1fc43deb19a8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Fill <span class="tt">binding</span> with the bytes binding: stage/read only; exec, check, park, sweep, drop are NULL (a bytes handle is a channel peer or a pool submitter, never a worker).  <br /></td></tr>
 <tr class="memitem:a029afc47ee00473fa8f6ecb2d472d7b5" id="r_a029afc47ee00473fa8f6ecb2d472d7b5"><td class="memItemLeft" align="right" valign="top"><a id="a029afc47ee00473fa8f6ecb2d472d7b5" name="a029afc47ee00473fa8f6ecb2d472d7b5"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_bytes_free</b> (<a class="el" href="#ac1540e12c395259c1813e676d941d7cb">mizu_bytes</a> *)</td></tr>
+<tr class="memitem:a7d313ab8b4e702773a44677f1278e0d1" id="r_a7d313ab8b4e702773a44677f1278e0d1"><td class="memItemLeft" align="right" valign="top">size_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7d313ab8b4e702773a44677f1278e0d1">mizu_mizt_size</a> (const <a class="el" href="#ab359f599430e029c6060f5e0d420c072">mizu_tensor_desc</a> *, int64_t *data_bytes, int64_t *numel)</td></tr>
+<tr class="memdesc:a7d313ab8b4e702773a44677f1278e0d1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Return the exact MIZT layout size, or 0 for an invalid descriptor or overflow; on success a non-NULL data_bytes receives the strided span and a non-NULL numel the element count.  <br /></td></tr>
+<tr class="memitem:a62fc4d496c305d256798591492311ef6" id="r_a62fc4d496c305d256798591492311ef6"><td class="memItemLeft" align="right" valign="top"><a id="a62fc4d496c305d256798591492311ef6" name="a62fc4d496c305d256798591492311ef6"></a>
+void *&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_mizt_write</b> (void *dst, const <a class="el" href="#ab359f599430e029c6060f5e0d420c072">mizu_tensor_desc</a> *)</td></tr>
+<tr class="memitem:a7e5da9a1c4e838ebf5090b239dbab9ea" id="r_a7e5da9a1c4e838ebf5090b239dbab9ea"><td class="memItemLeft" align="right" valign="top"><a id="a7e5da9a1c4e838ebf5090b239dbab9ea" name="a7e5da9a1c4e838ebf5090b239dbab9ea"></a>
+int&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_mizt_check</b> (const void *base, size_t size, <a class="el" href="#a15bd5b541852fad37226f0958d6be0a6">mizu_mizt_geom</a> *out)</td></tr>
+<tr class="memitem:a97770d0285d657d8bec7776dec9e3151" id="r_a97770d0285d657d8bec7776dec9e3151"><td class="memItemLeft" align="right" valign="top"><a class="el" href="mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a97770d0285d657d8bec7776dec9e3151">mizu_tensor_begin</a> (<a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *, const <a class="el" href="#ab359f599430e029c6060f5e0d420c072">mizu_tensor_desc</a> *, uint32_t peer_caps, mizu_slot_hdr *hdr, unsigned char *payload, mizu_shm **shm, void **data)</td></tr>
+<tr class="memdesc:a97770d0285d657d8bec7776dec9e3151"><td class="mdescLeft">&#160;</td><td class="mdescRight">Region-carrier staging: capability and churn gates, one ZC checkout, the layout write and a SHM_VEC stamp.  <br /></td></tr>
 <tr class="memitem:ad1787f90b4496b19147b17905021fa57" id="r_ad1787f90b4496b19147b17905021fa57"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad1787f90b4496b19147b17905021fa57">mizu_parker_attach</a> (<a class="el" href="#ad8c63afb3c4ef1e5381b8501f8d44a1b">mizu_parker</a> *pk, uint32_t *epoch, const char *region_name, int entity, int create)</td></tr>
 <tr class="memdesc:ad1787f90b4496b19147b17905021fa57"><td class="mdescLeft">&#160;</td><td class="mdescRight">region_name/entity name the Windows event ("&lt;region&gt;.pk.&lt;entity&gt;"), created by the region's host (create = 1) and opened by name by attachers; unused on POSIX.  <br /></td></tr>
 <tr class="memitem:a5106cc50ec839803dd4146406001fa02" id="r_a5106cc50ec839803dd4146406001fa02"><td class="memItemLeft" align="right" valign="top"><a id="a5106cc50ec839803dd4146406001fa02" name="a5106cc50ec839803dd4146406001fa02"></a>
@@ -732,6 +786,8 @@ static uint32_t *&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext
 static uint32_t *&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_zc_rc</b> (void *base)</td></tr>
 <tr class="memitem:a4817ae82ba87d137e0ed706e166d3ab7" id="r_a4817ae82ba87d137e0ed706e166d3ab7"><td class="memItemLeft" align="right" valign="top"><a id="a4817ae82ba87d137e0ed706e166d3ab7" name="a4817ae82ba87d137e0ed706e166d3ab7"></a>
 static uint32_t *&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_zc_flags_</b> (void *base)</td></tr>
+<tr class="memitem:ab555a05068362e9368cfbd358792dd2f" id="r_ab555a05068362e9368cfbd358792dd2f"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab555a05068362e9368cfbd358792dd2f">mizu_mizl_tensor</a> (const void *base, size_t size, const <a class="el" href="#a37ab1b11a23a456df3a3658e1d4be0cc">mizu_mizl_entry</a> *, <a class="el" href="#a15bd5b541852fad37226f0958d6be0a6">mizu_mizt_geom</a> *out)</td></tr>
+<tr class="memdesc:ab555a05068362e9368cfbd358792dd2f"><td class="mdescLeft">&#160;</td><td class="mdescRight">An MIZL tensor leaf's one validator (tensor.c): the entry, as mizu_mizl_elem filled it from the node at base, must carry the tensor tag, and its span must hold one MIZT layout whose total equals data_size and whose element count equals length.  <br /></td></tr>
 <tr class="memitem:a1b2ac18ab3b87d4ef8de82b9bc74eb23" id="r_a1b2ac18ab3b87d4ef8de82b9bc74eb23"><td class="memItemLeft" align="right" valign="top"><a id="a1b2ac18ab3b87d4ef8de82b9bc74eb23" name="a1b2ac18ab3b87d4ef8de82b9bc74eb23"></a>
 static <a class="el" href="#ae287d9b0e3a25234c4c758fbe8255567">mizu_mizs_geom</a>&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_mizs_geometry_impl</b> (int64_t n)</td></tr>
 <tr class="memitem:a171bf92962ab51db0439d65e4d3b20d7" id="r_a171bf92962ab51db0439d65e4d3b20d7"><td class="memItemLeft" align="right" valign="top">static <a class="el" href="#ae287d9b0e3a25234c4c758fbe8255567">mizu_mizs_geom</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a171bf92962ab51db0439d65e4d3b20d7">mizu_mizs_geometry</a> (int64_t n)</td></tr>
@@ -751,7 +807,7 @@ static int&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_valid_
 static int&#160;</td><td class="memItemRight" valign="bottom"><b>mizu_ext_atomic_tag_ok</b> (int32_t tag)</td></tr>
 <tr class="memdesc:a9f8a6865ca3ed2e3b44b07fc8495b8f3"><td class="mdescLeft">&#160;</td><td class="mdescRight">The atomic subset of listed tags, shared by directory validation and NA-free remote claims so their type domains cannot drift apart. <br /></td></tr>
 <tr class="memitem:ae5c248d88ebff4cb558a4ac087d9fa1c" id="r_ae5c248d88ebff4cb558a4ac087d9fa1c"><td class="memItemLeft" align="right" valign="top">static int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae5c248d88ebff4cb558a4ac087d9fa1c">mizu_ext_mizl_tag_ok</a> (int32_t sexptype)</td></tr>
-<tr class="memdesc:ae5c248d88ebff4cb558a4ac087d9fa1c"><td class="mdescLeft">&#160;</td><td class="mdescRight">A directory entry's sexptype: MIZU_MIZL_S4 masked off, the remainder a listed tag: 0 (a serialized leaf), the atomic tags, STR, VEC, INT64, and the remote leaf (33).  <br /></td></tr>
+<tr class="memdesc:ae5c248d88ebff4cb558a4ac087d9fa1c"><td class="mdescLeft">&#160;</td><td class="mdescRight">A directory entry's sexptype: MIZU_MIZL_S4 masked off, the remainder a listed tag: 0 (a serialized leaf), the atomic tags, STR, VEC, INT64, the remote leaf (33) and the tensor leaf (34).  <br /></td></tr>
 <tr class="memitem:ae25036612b126dddcb89c48100437910" id="r_ae25036612b126dddcb89c48100437910"><td class="memItemLeft" align="right" valign="top">static int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae25036612b126dddcb89c48100437910">mizu_ext_na_real_bits</a> (uint64_t bits)</td></tr>
 <tr class="memdesc:ae25036612b126dddcb89c48100437910"><td class="mdescLeft">&#160;</td><td class="mdescRight">One per-element NA test per NA-capable wire type (anything else is never null): INT32_MIN for LGL and INT, INT64_MIN, and the NA_real_ payload discriminated from other NaNs: any NaN whose low word is 1954 (0x7A2), R's own ISNA test, so a writer's quiet-bit-clear NA_real_ (R's verbatim form) and the wire's quiet-bit-set twin both read as NA while a genuine NaN stays a value.  <br /></td></tr>
 <tr class="memitem:ab31fa6ac32ea44360f7d5d65151dd7c5" id="r_ab31fa6ac32ea44360f7d5d65151dd7c5"><td class="memItemLeft" align="right" valign="top"><a id="ab31fa6ac32ea44360f7d5d65151dd7c5" name="ab31fa6ac32ea44360f7d5d65151dd7c5"></a>
@@ -1269,7 +1325,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><div class="memdoc">
 <b>Value:</b><div class="fragment"><div class="line">  ((uint32_t) ((uint32_t) (gen) &lt;&lt; <a class="code hl_define" href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a> | \</div>
 <div class="line">               (uint32_t) (state)))</div>
-<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:954</div></div>
+<div class="ttc" id="amizu__ext_8h_html_ad57a477851efd5684de49e410e7a286f"><div class="ttname"><a href="#ad57a477851efd5684de49e410e7a286f">MIZU_MORSEL_STATE_BITS</a></div><div class="ttdeci">#define MIZU_MORSEL_STATE_BITS</div><div class="ttdoc">Generation comparisons mask to the CLAIM word&#39;s 30 bits (wrap takes 2^30 resets of one region: harmle...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:1056</div></div>
 </div><!-- fragment -->
 </div>
 </div>
@@ -1455,6 +1511,27 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><!-- fragment -->
 </div>
 </div>
+<a id="a46d7e3a78e0c75c0651214d43b66a0db" name="a46d7e3a78e0c75c0651214d43b66a0db"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a46d7e3a78e0c75c0651214d43b66a0db">&#9670;&#160;</a></span>MIZU_AUX_REF_HOME</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">#define MIZU_AUX_REF_HOME</td>
+          <td>(</td>
+          <td class="paramtype"></td>          <td class="paramname"><span class="paramname"><em>aux</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+<b>Value:</b><div class="fragment"><div class="line">((uint8_t) ((aux) &amp; MIZU_AUX_TYPE_MASK))</div>
+</div><!-- fragment -->
+<p>The tensor home a REF slot's aux carries: 0 keeps the home the MIZT layout records, else a <a class="el" href="#a1c2fea551a3c9ca27868d6d27c0b2371" title="The producer home hint: it guides the consumer&#39;s home choice, never transport admission.">mizu_tensor_home</a> that overrides it for this receive. </p>
+<p>Written nonzero only for a tensor and a peer with MIZU_CAP_MIZT; a reader rejects a value past the last home, and a nonzero one on any other object. </p>
+
+</div>
+</div>
 <a id="a7a9d19674d7dec2a199202563bd2dabb" name="a7a9d19674d7dec2a199202563bd2dabb"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a7a9d19674d7dec2a199202563bd2dabb">&#9670;&#160;</a></span>MIZU_IX_VERSION</h2>
 
@@ -1468,7 +1545,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><div class="memdoc">
 
 <p>The byte-level half of DESIGN.md's Interchange codec section: a validating pull cursor (mizu_ix_open / mizu_ix_next / mizu_ix_end, in src/interop.c) and the dual-form emit helpers below, shared by every binding so the wire grammar has exactly one implementation. </p>
-<p>The cursor owns bounds, the depth cap, UTF-8 validity, the container arity accounting (a task is one element of kind-determined arity), and the informative unknown-tag / unknown-version / unknown-kind declines, recording them in the thread-local error slot (mizu_last_error_message). A binding keeps only a builder, allocating a native object per item, and a value walk emitting through the put helpers; the golden corpus (tests/interop/) certifies the grammar once here. </p>
+<p>The cursor owns bounds, the depth cap, UTF-8 validity, MIZT geometry, the container arity accounting (a task is one element of kind-determined arity), and the informative unknown-tag / unknown-version / unknown-kind declines, recording them in the thread-local error slot (mizu_last_error_message). A binding keeps only a builder, allocating a native object per item, and a value walk emitting through the put helpers; the golden corpus (tests/interop/) certifies the grammar once here. </p>
 
 </div>
 </div>
@@ -1557,7 +1634,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
       </table>
 </div><div class="memdoc">
 <b>Value:</b><div class="fragment"><div class="line"><a class="code hl_define" href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a>(X)</div>
-<div class="ttc" id="amizu__ext_8h_html_a94a0a13283ae2dc7198b9486ed5e0b0a"><div class="ttname"><a href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a></div><div class="ttdeci">#define MIZU_IX_ATTR_LIST(X)</div><div class="ttdoc">The attribute vocabulary (DESIGN.md&#39;s byte-shape helper registry): the shape whitelist&#39;s wire strings...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:2232</div></div>
+<div class="ttc" id="amizu__ext_8h_html_a94a0a13283ae2dc7198b9486ed5e0b0a"><div class="ttname"><a href="#a94a0a13283ae2dc7198b9486ed5e0b0a">MIZU_IX_ATTR_LIST</a></div><div class="ttdeci">#define MIZU_IX_ATTR_LIST(X)</div><div class="ttdoc">The attribute vocabulary (DESIGN.md&#39;s byte-shape helper registry): the shape whitelist&#39;s wire strings...</div><div class="ttdef"><b>Definition</b> mizu_ext.h:2369</div></div>
 </div><!-- fragment -->
 </div>
 </div>
@@ -1707,6 +1784,57 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 
 <p>A byte buffer. </p>
 <p>Send: the consumer fills {data, len} and passes its address as the verb's obj. Recv: the binding returns a malloc'd <a class="el" href="#ac1540e12c395259c1813e676d941d7cb" title="A byte buffer.">mizu_bytes</a> (data rides the same allocation); release with mizu_bytes_free (an export rather than a documented free(), so a shared-library build never crosses allocator domains). Fixed layout, never extended. </p>
+
+</div>
+</div>
+<a id="a80fe8fe145a27497085cda2ec6f1422a" name="a80fe8fe145a27497085cda2ec6f1422a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a80fe8fe145a27497085cda2ec6f1422a">&#9670;&#160;</a></span>mizu_dl_dtype_code</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef enum <a class="el" href="#a2d943fea96f0df9b741182ff1b58c414">mizu_dl_dtype_code_e</a> <a class="el" href="#a80fe8fe145a27497085cda2ec6f1422a">mizu_dl_dtype_code</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>DLPack's stable numeric dtype and device vocabularies, vendored without a dlpack.h dependency. </p>
+<p>MIZT v1 admits scalar CPU values of the dtypes checked by mizu_mizt_check. </p>
+
+</div>
+</div>
+<a id="ab359f599430e029c6060f5e0d420c072" name="ab359f599430e029c6060f5e0d420c072"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab359f599430e029c6060f5e0d420c072">&#9670;&#160;</a></span>mizu_tensor_desc</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct <a class="el" href="structmizu__tensor__desc__s.html">mizu_tensor_desc_s</a> <a class="el" href="#ab359f599430e029c6060f5e0d420c072">mizu_tensor_desc</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>A tensor description for the MIZT writer. </p>
+<p>strides == NULL selects the C-contiguous values. The writer derives the strided span from the shape, strides and dtype. home is a <a class="el" href="#a1c2fea551a3c9ca27868d6d27c0b2371" title="The producer home hint: it guides the consumer&#39;s home choice, never transport admission.">mizu_tensor_home</a>. </p>
+
+</div>
+</div>
+<a id="a15bd5b541852fad37226f0958d6be0a6" name="a15bd5b541852fad37226f0958d6be0a6"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a15bd5b541852fad37226f0958d6be0a6">&#9670;&#160;</a></span>mizu_mizt_geom</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">typedef struct <a class="el" href="structmizu__mizt__geom__s.html">mizu_mizt_geom_s</a> <a class="el" href="#a15bd5b541852fad37226f0958d6be0a6">mizu_mizt_geom</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Validated MIZT geometry with aligned, owned shape and stride arrays. </p>
+<p>data may be unaligned for the stream carrier. total can be smaller than the input size: a spill region is a size class, not an exact fit. </p>
 
 </div>
 </div>
@@ -1932,6 +2060,23 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 
 </div>
 </div>
+<a id="a2d943fea96f0df9b741182ff1b58c414" name="a2d943fea96f0df9b741182ff1b58c414"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2d943fea96f0df9b741182ff1b58c414">&#9670;&#160;</a></span>mizu_dl_dtype_code_e</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">enum <a class="el" href="#a2d943fea96f0df9b741182ff1b58c414">mizu_dl_dtype_code_e</a></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>DLPack's stable numeric dtype and device vocabularies, vendored without a dlpack.h dependency. </p>
+<p>MIZT v1 admits scalar CPU values of the dtypes checked by mizu_mizt_check. </p>
+
+</div>
+</div>
 <a id="ada995db9ff11c07a9244a7f023c187d8" name="ada995db9ff11c07a9244a7f023c187d8"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ada995db9ff11c07a9244a7f023c187d8">&#9670;&#160;</a></span>mizu_live_probe_e</h2>
 
@@ -1962,7 +2107,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><div class="memdoc">
 
 <p>What mizu_ix_next yields. </p>
-<p>A scalar carries its value; STR1 (the 0x04 scalar) and STR (a bare string: an strv element or a dict key, key set to 1 for the latter) carry a UTF-8-validated span, na set on the -1 form (keys are never na); BYTES and VEC carry a (ptr, count) span already bounds-checked; STRV / LIST / DICT / ATTR are counted begins whose elements arrive as following items (a dict's keys as STR items); ERR carries its fields (top level only); TASK is a header item whose kind-determined arity (count) of fields arrive as ordinary items; REF carries the region identifier span (ptr, len), bounds-checked with the content opaque to the cursor (the resolver owns the identifier rules). </p>
+<p>A scalar carries its value; STR1 (the 0x04 scalar) and STR (a bare string: an strv element or a dict key, key set to 1 for the latter) carry a UTF-8-validated span, na set on the -1 form (keys are never na); BYTES and VEC carry a (ptr, count) span already bounds-checked; STRV / LIST / DICT / ATTR are counted begins whose elements arrive as following items (a dict's keys as STR items); ERR carries its fields (top level only); TASK is a header item whose kind-determined arity (count) of fields arrive as ordinary items; REF carries the region identifier span (ptr, len), bounds-checked with the content opaque to the cursor (the resolver owns the identifier rules); TENSOR carries a validated MIZT layout as a borrowed (ptr, count) byte span whose count equals the layout's total. </p>
 <table class="fieldtable">
 <tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="aed2a35867b0efb23c718fcff6f1aa9eeab0f41c9248f34f0b1579a7ac746ceb6a" name="aed2a35867b0efb23c718fcff6f1aa9eeab0f41c9248f34f0b1579a7ac746ceb6a"></a>MIZU_IX_LGL&#160;</td><td class="fielddoc"><p>u64[0]: 0, 1, or 2 (NA) </p>
 </td></tr>
@@ -1993,6 +2138,8 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 <tr><td class="fieldname"><a id="aed2a35867b0efb23c718fcff6f1aa9eea5659885ed2ef4a89449e506dccafdb15" name="aed2a35867b0efb23c718fcff6f1aa9eea5659885ed2ef4a89449e506dccafdb15"></a>MIZU_IX_TASK&#160;</td><td class="fielddoc"><p>header: count fields follow as ordinary items </p>
 </td></tr>
 <tr><td class="fieldname"><a id="aed2a35867b0efb23c718fcff6f1aa9eeadb69c0f115861ccc8a5201faf1db6106" name="aed2a35867b0efb23c718fcff6f1aa9eeadb69c0f115861ccc8a5201faf1db6106"></a>MIZU_IX_REF&#160;</td><td class="fielddoc"><p>the 0x13 region identifier span (ptr, len) </p>
+</td></tr>
+<tr><td class="fieldname"><a id="aed2a35867b0efb23c718fcff6f1aa9eeadd3b929d678c45de319cf54a588fa646" name="aed2a35867b0efb23c718fcff6f1aa9eeadd3b929d678c45de319cf54a588fa646"></a>MIZU_IX_TENSOR&#160;</td><td class="fielddoc"><p>the 0x14 validated MIZT byte span (ptr, count) </p>
 </td></tr>
 </table>
 
@@ -2178,7 +2325,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 <li>arena_alloc: reserve n bytes in the channel's spill arena; *off receives the chunk offset for the frame's aux. NULL when full/disabled. The arena base stays core-private.</li>
 <li>spill_get: check out a region of at least n bytes, recycled from the free list or created fresh. Uncommitted until retained (below) and the frame publishes: rolls back to the free list at the next verb entry or at destroy, so a mid-stage abandon never leaks.</li>
 <li>spill_get_zc: the SHM_VEC checkout, with the same lifetime and rollback contract. Requires n &gt;= MIZU_HEADER_SIZE in every build, returning MIZU_ERR with *out NULL and no checkout otherwise. On success, the whole reserved header band [MIZU_ZC_REFCOUNT_OFF, MIZU_HEADER_SIZE) is zeroed exactly once, before the layout write and retain_zc's producer-loan store. Staged layout writers use this instead of clearing the band themselves; generic SHM_RAW/RAWSPILL checkouts stay untouched.</li>
-<li>retain / retain_zc: commit the checkout's kind: SPILL surrenders to the free list at the consumer-done release point; ZC runs the zero-copy refcount protocol (the producer-loan store happens here) and lends to the ledger while views are outstanding. <span class="tt">region</span> must be the current, not-yet-retained checkout; retain exactly once per checkout.</li>
+<li>retain / retain_zc: commit the checkout's kind: SPILL surrenders to the free list at the consumer-done release point; ZC runs the zero-copy refcount protocol (the producer-loan store happens here) and lends to the ledger while views are outstanding. <span class="tt">region</span> must be the current, not-yet-retained checkout; retain exactly once per checkout. Anything else returns MIZU_ERR and changes nothing, so the checkout rolls back: a stager that runs binding code between the checkout and the retain checks the status and publishes nothing on MIZU_ERR.</li>
 <li>pin: attach an opaque token to the staging entry, handed to the drop hook at the entry's release (a binding pins the staged object, whose serialized stream may carry hook-emitted identifiers).</li>
 <li>reap: the channel's pre-spill consumer-done reap, so a checkout sees the freshest surrenders. A no-op on pool handles.</li>
 <li>rollback: discard the uncommitted checkout (the region rejoins the free list, a pin drops through the binding's hook), for a binding that abandons a stage after a retain and re-stages within the same stage_fn call; a fresh spill_get would otherwise orphan the abandoned region by overwriting the checkout. </li>
@@ -2339,6 +2486,84 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 
 <p>Fill <span class="tt">binding</span> with the bytes binding: stage/read only; exec, check, park, sweep, drop are NULL (a bytes handle is a channel peer or a pool submitter, never a worker). </p>
 <p>Stage rides the INLINE/ARENA/SHM_RAW tiers exactly as a serialize stream does; read copies out before consumer-done. The copy tiers of a foreign peer (RAWVEC/RAWSPILL/STR1) read as their bare bytes; the view tiers (SHM_VEC/REF) fail the read, since they are binding-owned. Pool collects surface non-OK outcomes only as the verb's <a class="el" href="mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578" title="The verb result.">mizu_status</a>; the binding builds no error object. This is the FFI zero-callback path, the reference stager for binding authors, and the C test tiers' stager. </p>
+
+</div>
+</div>
+<a id="a7d313ab8b4e702773a44677f1278e0d1" name="a7d313ab8b4e702773a44677f1278e0d1"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7d313ab8b4e702773a44677f1278e0d1">&#9670;&#160;</a></span>mizu_mizt_size()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">size_t mizu_mizt_size </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="#ab359f599430e029c6060f5e0d420c072">mizu_tensor_desc</a> *</td>          <td class="paramname"><span class="paramname"><em></em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int64_t *</td>          <td class="paramname"><span class="paramname"><em>data_bytes</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int64_t *</td>          <td class="paramname"><span class="paramname"><em>numel</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Return the exact MIZT layout size, or 0 for an invalid descriptor or overflow; on success a non-NULL data_bytes receives the strided span and a non-NULL numel the element count. </p>
+<p>mizu_mizt_write validates before writing, emits the header and arrays, and returns the data pointer (NULL on rejection); the caller fills exactly the span there. mizu_mizt_check returns 0 / -1, writes *out on success alone, and accepts bytes past the layout's total. All wire accesses are memcpy-based. </p>
+
+</div>
+</div>
+<a id="a97770d0285d657d8bec7776dec9e3151" name="a97770d0285d657d8bec7776dec9e3151"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a97770d0285d657d8bec7776dec9e3151">&#9670;&#160;</a></span>mizu_tensor_begin()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578">mizu_status</a> mizu_tensor_begin </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="#a7d50086f46e354f1678a0ea265d0883c">mizu_handle</a> *</td>          <td class="paramname"><span class="paramname"><em></em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="#ab359f599430e029c6060f5e0d420c072">mizu_tensor_desc</a> *</td>          <td class="paramname"><span class="paramname"><em></em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint32_t</td>          <td class="paramname"><span class="paramname"><em>peer_caps</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">mizu_slot_hdr *</td>          <td class="paramname"><span class="paramname"><em>hdr</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">unsigned char *</td>          <td class="paramname"><span class="paramname"><em>payload</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">mizu_shm **</td>          <td class="paramname"><span class="paramname"><em>shm</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void **</td>          <td class="paramname"><span class="paramname"><em>data</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Region-carrier staging: capability and churn gates, one ZC checkout, the layout write and a SHM_VEC stamp. </p>
+<p>begin returns the uncommitted checkout and its data destination; the binding fills the span and commits with mizu_stage_retain_zc, checking its status. A mid-stage failure uses mizu_stage_rollback. </p>
 
 </div>
 </div>
@@ -3046,6 +3271,40 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 
 </div>
 </div>
+<a id="ab555a05068362e9368cfbd358792dd2f" name="ab555a05068362e9368cfbd358792dd2f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab555a05068362e9368cfbd358792dd2f">&#9670;&#160;</a></span>mizu_mizl_tensor()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int mizu_mizl_tensor </td>
+          <td>(</td>
+          <td class="paramtype">const void *</td>          <td class="paramname"><span class="paramname"><em>base</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t</td>          <td class="paramname"><span class="paramname"><em>size</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="#a37ab1b11a23a456df3a3658e1d4be0cc">mizu_mizl_entry</a> *</td>          <td class="paramname"><span class="paramname"><em></em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="#a15bd5b541852fad37226f0958d6be0a6">mizu_mizt_geom</a> *</td>          <td class="paramname"><span class="paramname"><em>out</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>An MIZL tensor leaf's one validator (tensor.c): the entry, as mizu_mizl_elem filled it from the node at base, must carry the tensor tag, and its span must hold one MIZT layout whose total equals data_size and whose element count equals length. </p>
+<p>0 / -1; *out on success alone. </p>
+
+</div>
+</div>
 <a id="a171bf92962ab51db0439d65e4d3b20d7" name="a171bf92962ab51db0439d65e4d3b20d7"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a171bf92962ab51db0439d65e4d3b20d7">&#9670;&#160;</a></span>mizu_mizs_geometry()</h2>
 
@@ -3153,7 +3412,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </table>
 </div><div class="memdoc">
 
-<p>A directory entry's sexptype: MIZU_MIZL_S4 masked off, the remainder a listed tag: 0 (a serialized leaf), the atomic tags, STR, VEC, INT64, and the remote leaf (33). </p>
+<p>A directory entry's sexptype: MIZU_MIZL_S4 masked off, the remainder a listed tag: 0 (a serialized leaf), the atomic tags, STR, VEC, INT64, the remote leaf (33) and the tensor leaf (34). </p>
 <p>Anything else unlisted rejects. </p>
 
 </div>
@@ -3224,7 +3483,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><div class="memdoc">
 
 <p>One MIZL directory entry's checks, shared by mizu_mizl_check's pass and mizu_mizl_elem: alignment and extent, the attrs tail, the listed tag, and the length against the leaf kind: the string block's fixed sections for STR, the element extent for an atomic leaf. </p>
-<p>A remote leaf (tag 33) skips the attrs-tail and body checks: the span is the identifier (1–255 bytes), and length / attrs_size describe the referenced column as resolved; the S4 bit rejects. Fills *e except the valid pair. </p>
+<p>A remote leaf (tag 33) skips the attrs-tail and body checks: the span is the identifier (1–255 bytes), and length / attrs_size describe the referenced column as resolved; the S4 bit rejects. A tensor leaf (tag 34) checks the entry's shape alone (no S4 bit, no attrs tail, a span that holds a layout header); mizu_mizl_tensor validates the layout. Fills *e except the valid pair. </p>
 
 </div>
 </div>
@@ -3637,7 +3896,7 @@ MIZU_ZC_FLOOR); the channel's raw floor is higher (the arena copy has no region 
 </div><div class="memdoc">
 
 <p>Open a cursor over a whole stream: the magic and version checks, the unknown version taking the informative "the peer uses a newer format" decline. </p>
-<p>The stream is borrowed, never copied: buf must outlive the cursor, and item spans (<a class="el" href="structmizu__ix__item__s.html#ab63210023a4df67da9acc1ccea6fa22d" title="STR1 / STR / BYTES / VEC / REF: the data span.">mizu_ix_item.ptr</a>) point into it. MIZU_OK, or MIZU_ERR with the error in the TLS slot. </p>
+<p>The stream is borrowed, never copied: buf must outlive the cursor, and item spans (<a class="el" href="structmizu__ix__item__s.html#ab63210023a4df67da9acc1ccea6fa22d" title="STR1 / STR / BYTES / VEC / REF / TENSOR: the data span.">mizu_ix_item.ptr</a>) point into it. MIZU_OK, or MIZU_ERR with the error in the TLS slot. </p>
 
 </div>
 </div>

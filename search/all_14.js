@@ -3,7 +3,7 @@ var searchData=
   ['seam_0',['The binding seam',['../md_DESIGN.html#autotoc_md23',1,'']]],
   ['seq_1',['seq',['../structmizu__result__sink__s.html#a3527ef2307099b854b00acf7b2b8b6ed',1,'mizu_result_sink_s']]],
   ['shape_20helper_20registry_2',['The byte-shape helper registry',['../md_DESIGN.html#autotoc_md20',1,'']]],
-  ['shared_20reference_20tables_3',['Shared-reference tables',['../md_DESIGN.html#autotoc_md28',1,'']]],
+  ['shared_20reference_20tables_3',['Shared-reference tables',['../md_DESIGN.html#autotoc_md29',1,'']]],
   ['side_4',['side',['../structmizu__channel__info__s.html#a870c490f6370cd11325090b5ed525be9',1,'mizu_channel_info_s']]],
   ['size_5',['size',['../structmizu__read__ctx__s.html#aad00f63868e6adc4d94b633461673eb5',1,'mizu_read_ctx_s::size'],['../structmizu__binding__s.html#a4533ef2187f4d34429f94c2f94084a85',1,'mizu_binding_s::size']]],
   ['skip_6',['skip',['../structmizu__morsel__sizer__s.html#a9afe249133b65efc12244aa02fdb2aa1',1,'mizu_morsel_sizer_s']]],
