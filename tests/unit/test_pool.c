@@ -3339,7 +3339,9 @@ static void test_cross_thread_waits(void) {
   c.n = 1000;
   c.ts = ts5;
   /* paced submits on both tiers (ring and deque): publishes land in the
-     worker's spin, rescan, and parked windows alike */
+     worker's spin, rescan, and parked windows alike. A full deque runs its
+     task inline on the submitting thread, so the count starts first */
+  exec_calls = 0;
   assert(pthread_create(&th, NULL, paced_submit_main, &c) == 0);
   struct wait_ctx c6;
   memset(&c6, 0, sizeof c6);
@@ -3352,7 +3354,6 @@ static void test_cross_thread_waits(void) {
   memset(&w5, 0, sizeof w5);
   w5.p = wk;
   w5.n = 2000;
-  exec_calls = 0;
   step_n_main(&w5);
   assert(pthread_join(th, NULL) == 0);
   assert(pthread_join(th6, NULL) == 0);
