@@ -141,7 +141,7 @@ static void shape_tests(void) {
     mizu_tensor_desc desc = scalar;
     desc.code = valid[i][0];
     desc.bits = valid[i][1];
-    assert(mizu_mizt_size(&desc, &span, NULL) == 64 + desc.bits / 8 &&
+    assert(mizu_mizt_size(&desc, &span, NULL) == 64u + desc.bits / 8u &&
            span == desc.bits / 8);
     assert(mizu_mizt_write(buf, &desc) == buf + 64);
     assert(mizu_mizt_check(buf, mizu_mizt_size(&desc, NULL, NULL), &geom) == 0);

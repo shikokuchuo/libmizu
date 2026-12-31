@@ -28,6 +28,9 @@ static void expect_tail_store(mizu_shm *view, int succeeds) {
   pid_t pid = fork();
   assert(pid >= 0);
   if (pid == 0) {
+    /* a sanitizer's own handler turns the fault into a plain exit */
+    signal(SIGSEGV, SIG_DFL);
+    signal(SIGBUS, SIG_DFL);
     ((volatile unsigned char *) mizu_shm_addr(view))[mizu_shm_size(view) - 1] =
       0x5C;
     _exit(0);
@@ -37,7 +40,8 @@ static void expect_tail_store(mizu_shm *view, int succeeds) {
   if (succeeds) {
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
   } else {
-    assert(WIFSIGNALED(status));
+    assert(WIFSIGNALED(status) &&
+           (WTERMSIG(status) == SIGSEGV || WTERMSIG(status) == SIGBUS));
   }
 }
 #endif
