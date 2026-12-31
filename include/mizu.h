@@ -309,7 +309,9 @@ MIZU_STATIC_ASSERT(MIZU_OFF_HP_TAIL == 256 && MIZU_OFF_PH_HEAD == 320 &&
      length, payload = name; aux = layout type tag | exact used bytes
      << 8); the consumer wraps a zero-copy view.
    - REF: the /mizu_ identifier of an object already in shm (payload =
-     identifier; aux = 0).
+     identifier). The low aux byte is the sender's home for a tensor
+     (a mizu_tensor_home; 0 keeps the home the layout records) and is 0
+     for every other object; the other aux bits are written 0 and ignored.
    - NIL: an immediate empty value; no bytes move.
    - STR1: a length-1 string (bytes in the payload, aux the encoding;
      MIZU_STR1_NA marks the missing string). */
@@ -374,11 +376,14 @@ typedef enum mizu_type_e {
   MIZU_TYPE_STR = 16,         /**< string vector (MIZS layout) */
   MIZU_TYPE_VEC = 19,         /**< list tree (MIZL layout) */
   MIZU_TYPE_RAW = 24,         /**< bytes */
-  MIZU_TYPE_INT64 = 32        /**< int64; INT64_MIN is the missing sentinel */
+  MIZU_TYPE_INT64 = 32,       /**< int64; INT64_MIN is the missing sentinel */
+  MIZU_TYPE_TENSOR = 34       /**< dense tensor (MIZT layout); 33 is the MIZL
+                                   directory's remote leaf, never a wire type */
 } mizu_type;
 
 MIZU_STATIC_ASSERT(MIZU_TYPE_STR == 16 && MIZU_TYPE_VEC == 19 &&
-                   MIZU_TYPE_RAW == 24 && MIZU_TYPE_INT64 == 32,
+                   MIZU_TYPE_RAW == 24 && MIZU_TYPE_INT64 == 32 &&
+                   MIZU_TYPE_TENSOR == 34,
                    "wire type tags keep their allocated values");
 
 /** The missing-value sentinels of the atomic wire types (the R ABI fixes
@@ -418,12 +423,13 @@ MIZU_API size_t mizu_type_elt_size(int type);
 #define MIZU_ZC_FLAGS_OFF    ((size_t) 28)
 #define MIZU_ZC_FLAG_REFHELD 1u
 
-// Wire format: MIZH / MIZS / MIZL region layouts ---------------------------------
+// Wire format: MIZH / MIZS / MIZL / MIZT region layouts ---------------------------
 
-/** Region magics (first 4 bytes): atomic vector, string vector, list tree.
-   Every layout opens with a 64-byte header; bytes [24-63] were reserved
-   (written zero). The zc protocol owns [24-31]; the format flags, validity
-   section and root MIZL table locator own the assigned words below.
+/** Region magics (first 4 bytes): atomic vector, string vector, list tree,
+   dense tensor. Every layout opens with a 64-byte header and the zc protocol
+   owns [24-31]. MIZH / MIZS / MIZL share the format flags, validity words and
+   root MIZL table locator below; MIZT assigns its own header fields after the
+   zc word.
 
    Header bytes [32-35] are the format flags word. Bit 0 is the S4 object bit,
    which the layouts otherwise cannot carry. Bit 1 marks a shared-reference
@@ -484,8 +490,12 @@ MIZU_API size_t mizu_type_elt_size(int type);
    (STRSXP), a nested MIZL (VECSXP) or a serialized stream (sexptype 0); the
    leaf's attrs blob is the last attrs_size bytes of data_size. Bit 30 of the
    entry's sexptype is the leaf's S4 bit; the remainder is a listed tag: 0
-   (serialized), the atomic tags, STR, VEC, and 32 (MIZU_TYPE_INT64 is legal on
-   MIZL leaves). Tag 33 is a remote leaf: the column lives in another region and
+   (serialized), the atomic tags, STR, VEC, 32 (MIZU_TYPE_INT64 is legal on
+   MIZL leaves) and 34 (MIZU_TYPE_TENSOR). A tensor leaf's data is one complete
+   MIZT layout: data_size is its exact total, attrs_size is 0, length is its
+   element count, the S4 bit is never set, the validity pair is {0,0}, and the
+   layout's own [24-31] bytes are zero (the region's count is the root's).
+   Directory tag 33 is a remote leaf: the column lives in another region and
    crosses by reference. data_offset / data_size hold the identifier span (the
    region name, optionally name[i,j,...] with 1-based decimal indices, 1-255
    bytes); length and attrs_size describe the referenced column as resolved, the
@@ -503,15 +513,25 @@ MIZU_STATIC_ASSERT(MIZU_MIZL_TAG_REMOTE == 33 &&
                    MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_STR &&
                    MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_VEC &&
                    MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_RAW &&
-                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_INT64,
+                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_INT64 &&
+                   MIZU_MIZL_TAG_REMOTE != MIZU_TYPE_TENSOR,
                    "the remote-leaf tag collides with no mizu_type");
 MIZU_STATIC_ASSERT(MIZU_REF_ID_MAX == 255 && MIZU_REF_ID_MAX <= UINT8_MAX,
                    "a reference identifier length fits its u8 wire field");
 
-#define MIZU_MAGIC_VEC   0x4D495A48u  /**< "MIZH" */
-#define MIZU_MAGIC_STR   0x4D495A53u  /**< "MIZS" */
-#define MIZU_MAGIC_LIST  0x4D495A4Cu  /**< "MIZL" */
-#define MIZU_HEADER_SIZE 64
+#define MIZU_MAGIC_VEC    0x4D495A48u  /**< "MIZH" */
+#define MIZU_MAGIC_STR    0x4D495A53u  /**< "MIZS" */
+#define MIZU_MAGIC_LIST   0x4D495A4Cu  /**< "MIZL" */
+/** MIZT (dense CPU tensor): [4] DLPack dtype code u8, [5] dtype bits u8,
+   [6-7] lanes u16 (1), [8-11] device type i32 (CPU), [12-15] device id i32 (0),
+   [16-19] ndim u32 (at most 64), [20-23] flags u32 (0), [32-39] strided data
+   span i64, [40] producer home u8 (0 unspecified, 1 torch, 2 numpy), [41-63]
+   reserved zero. Shape and stride i64 arrays follow at 64 and 64 + 8 * ndim;
+   data begins at align64(64 + 16 * ndim). Strides are element units and
+   nonnegative. The layout stands at a region's base, or as an MIZL tensor
+   leaf's data (DESIGN.md is normative). */
+#define MIZU_MAGIC_TENSOR 0x4D495A54u
+#define MIZU_HEADER_SIZE  64
 
 MIZU_STATIC_ASSERT(MIZU_ZC_REFCOUNT_OFF == 24 && MIZU_ZC_FLAGS_OFF == 28 &&
                    MIZU_HDR_FLAGS_OFF == 32 && MIZU_HDR_VALID_OFF == 40 &&
@@ -786,21 +806,30 @@ MIZU_STATIC_ASSERT(MIZU_INJ_HEAD_OFF % 128 == 0 &&
 
 /** Heap-only (the stack form stays internal). create pre-faults on Linux. open
    maps read-only; open_rw maps writable (populate pre-faults); open_view is the
-   zc consumer open: page 0 RW (the refcount word), the rest read-only. It
-   performs the zc counted add itself, so a binding cannot hold a view mapping
-   without the count — and it refuses a region that carries no layout magic
-   (MIZH / MIZS / MIZL), so a control region named by a torn identifier never
-   takes the add on its own bytes. open_view_flags is the flags form:
+   zc consumer open: page 0 RW (the refcount word), the rest read-only except
+   for MIZT, whose tensor consumers may mutate the data in place. It performs
+   the zc counted add itself, so a binding cannot hold a view mapping without
+   the count — and it refuses a region that carries no layout magic
+   (MIZH / MIZS / MIZL / MIZT), so a control region named by a torn identifier
+   never takes the add on its own bytes. open_view_flags is the flags form:
    MIZU_OPEN_VIEW_NOCOUNT skips the counted add and that gate (the caller
    validates the layout itself), and the caller then owns the mizu_zc_ref
    timing and must complete it before its consumer-done signal (a binding
    whose wrap can fail between map and count opens first and counts at wrap).
    Failure to protect the tail closes the mapping and returns MIZU_ERR before
    any counted add. Either form refuses a region smaller than the header band.
-   close unmaps and
-   frees the handle; unlink != 0 also removes the name. On failure these return
-   MIZU_ERR with the category in the thread-local error slot. addr/size/name are
-   borrowed reads, valid until close. */
+   mizu_shm_view_rw makes a view's tail writable, idempotently; tensor wrappers
+   call it after validation because a cached mapping may have opened under an
+   earlier, read-only layout. Writable tensor access requires external
+   reader/writer synchronization. retain adds a holder to a handle that the
+   caller opened or created: each holder calls close once, from any thread, and
+   the last close unmaps and frees the handle. It keeps the mapping only: a
+   holder that outlives a view also needs its own mizu_zc_ref, or the producer
+   can reuse the region. close with unlink != 0 also removes the name, at once,
+   whoever still holds the mapping (on Windows the name lives as long as the
+   mapping). On failure these return MIZU_ERR with the category in
+   the thread-local error slot. addr/size/name are borrowed reads, valid until
+   close. */
 #define MIZU_OPEN_VIEW_NOCOUNT 1u /**< caller performs the counted add itself */
 MIZU_API mizu_status mizu_shm_create(mizu_shm **out, size_t size);
 MIZU_API mizu_status mizu_shm_open(mizu_shm **out, const char *name);
@@ -809,6 +838,8 @@ MIZU_API mizu_status mizu_shm_open_rw(mizu_shm **out, const char *name,
 MIZU_API mizu_status mizu_shm_open_view(mizu_shm **out, const char *name);
 MIZU_API mizu_status mizu_shm_open_view_flags(mizu_shm **out, const char *name,
                                            uint32_t flags);
+MIZU_API mizu_status mizu_shm_view_rw(mizu_shm *);
+MIZU_API void mizu_shm_retain(mizu_shm *);
 MIZU_API void mizu_shm_close(mizu_shm *, int unlink);
 MIZU_API void *mizu_shm_addr(mizu_shm *);
 MIZU_API size_t mizu_shm_size(const mizu_shm *);

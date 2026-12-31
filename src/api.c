@@ -44,6 +44,8 @@ size_t mizu_type_elt_size(int type) {
   case MIZU_TYPE_RAW: return 1;
   case MIZU_TYPE_INT64: return sizeof(int64_t);
   case MIZU_TYPE_CPLX: return 2 * sizeof(double);
+  /* Tensor element width belongs to its dtype, not the layout's wire type. */
+  case MIZU_TYPE_TENSOR:
   default:           return 0;
   }
 }

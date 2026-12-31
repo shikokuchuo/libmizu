@@ -32,6 +32,25 @@
       "keys": [
         "enum:MIZU_CAP_LABELED_FACTOR"
       ]
+    },
+    {
+      "owner": "libmizu ABI maintainer",
+      "rationale": "Add capability-gated MIZT tensor carriers, including the MIZL tensor leaf under wire type 34, and the binding-author view-protection state for writable tensor mappings.",
+      "classification": "additive/backward-compatible",
+      "keys": [
+        "constant:MIZU_MAGIC_TENSOR",
+        "enum:MIZU_TYPE_TENSOR",
+        "enum:MIZU_CAP_MIZT",
+        "enum:MIZU_IX_TAG_TENSOR",
+        "struct:mizu_shm",
+        "field:mizu_shm.addr",
+        "field:mizu_shm.size",
+        "field:mizu_shm.name",
+        "field:mizu_shm.name_len",
+        "field:mizu_shm.pid",
+        "field:mizu_shm.collapsed",
+        "field:mizu_shm.view_rw"
+      ]
     }
   ]
 }

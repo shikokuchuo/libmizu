@@ -75,11 +75,11 @@ int main(void) {
 
   /* mizu_ext_mizl_tag_ok: a serialized leaf (0) is a listed tag. */
   assert(mizu_ext_mizl_tag_ok(0) == 1);
-  for (int32_t tag = -1; tag <= MIZU_MIZL_TAG_REMOTE + 1; tag++) {
+  for (int32_t tag = -1; tag <= MIZU_TYPE_TENSOR + 1; tag++) {
     assert(mizu_ext_atomic_tag_ok(tag) == (mizu_type_elt_size(tag) != 0));
     const int listed = tag == 0 || mizu_ext_atomic_tag_ok(tag) ||
       tag == MIZU_TYPE_STR || tag == MIZU_TYPE_VEC ||
-      tag == MIZU_MIZL_TAG_REMOTE;
+      tag == MIZU_MIZL_TAG_REMOTE || tag == MIZU_TYPE_TENSOR;
     assert(mizu_ext_mizl_tag_ok(tag) == listed);
     assert(mizu_ext_mizl_tag_ok(tag | (int32_t) MIZU_MIZL_S4) == listed);
   }

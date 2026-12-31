@@ -13,8 +13,8 @@ Each shared hot word owns a full cache line, so writes from the producer and the
 The layout is fixed: growth adds capability without moving anything.
 `MIZU_ABI_VERSION` gates mixed builds.
 Peers validate it at attach, before any thread reads or writes a shared atomic.
-Bump it on each wire-format change.
-Wire type tags (`mizu_type_e`) sit in the same contract: int64 rides tag 32 (outside SEXPTYPE space), with INT64_MIN the missing sentinel.
+Bump it on a change to a preamble-gated struct or an existing wire meaning; a new capability-gated layout or tag is additive and leaves it unchanged.
+Wire type tags (`mizu_type_e`) sit in the same contract: int64 rides tag 32 (outside SEXPTYPE space), with INT64_MIN the missing sentinel; a dense MIZT tensor rides tag 34 (33 is the MIZL directory's remote-leaf tag and is not a wire type).
 
 ## Statuses, not exceptions
 
@@ -91,9 +91,10 @@ The tiers:
 - `ARENA`: one chunk in the channel spill arena (channel only).
 - `SHM_RAW`: a serialized stream in a spill region.
   The consumer copies the bytes out before its consumer-done signal, so the region returns to the free list deterministically.
-- `SHM_VEC`: a spill region that holds an MIZH/MIZS/MIZL layout object.
+- `SHM_VEC`: a spill region that holds an MIZH/MIZS/MIZL/MIZT layout object.
   The consumer wraps a zero-copy view.
 - `REF`: the `/mizu_` identifier of an object already in shared memory.
+  For a tensor the low aux byte is the sender's home (MIZT dense tensors); it is zero for every other object.
 
 The core moves opaque frames.
 The tier contents are the binding's.
@@ -115,14 +116,14 @@ A binding introducing a self-describing stream claims its byte here first.
 The drop's first-byte tags (`MIZU_DROP_*` in `mizu.h`) are a disjoint context (drop region byte 0, never an INLINE payload) and share letters by design: `MIZU_DROP_R` is 0x52 as well, since 'R' denotes an R-binding payload in both.
 
 The wire type tags (`mizu_type_e` in `mizu.h`) ride this registry's discipline: the numbers descend from R's SEXPTYPE space by history, but libmizu owns and freezes them from the first release.
-A future SEXPTYPE joins the wire only by an explicit allocation in `mizu.h`, as `INT64 = 32` already did.
+A future SEXPTYPE joins the wire only by an explicit allocation in `mizu.h`, as `INT64 = 32` and the non-SEXPTYPE `TENSOR = 34` did.
 
 ### The keeperless claim
 
 `MIZU_AUX_F_KEEPERLESS` (`UINT64_C(1)`) is bit 0 of the INLINE aux word: a stager-authored claim that staging this frame committed no retain-table entry.
 The core reads the claim and does not verify it; clear is always correct (at worst a spurious keeper-sweep wake).
 A wrongly set bit defers reclaim and never frees early: the keeper drop is recorded unconditionally at collect, and only the cross-process wake is gated.
-Only INLINE has a free aux bit (ARENA: chunk offset; SHM_RAW: stream length; RAWVEC/RAWSPILL: type tags; SHM_VEC: layout tag + used bytes; REF is keeper-ful by definition; NIL/RAWVEC/STR1 are kind-statics), so the claim is INLINE-only and every other kind tests keeper-ful unless immediate.
+Only INLINE has a free aux bit (ARENA: chunk offset; SHM_RAW: stream length; RAWVEC/RAWSPILL: type tags; SHM_VEC: layout tag + used bytes; REF: a tensor home, and keeper-ful by definition; NIL/RAWVEC/STR1 are kind-statics), so the claim is INLINE-only and every other kind tests keeper-ful unless immediate.
 The channel's reap gate is a pinned-keeper counter and is untouched; the claim benefits pool collect only.
 
 ## Interchange codec
@@ -149,6 +150,7 @@ Three small registries ride the identity word:
   `MIZU_CAP_ORDERED` (bit 8): reads ordered factors — the factor attr shape whose `class` is the two-element strv `["ordered", "factor"]` — on the inline attr form, the layout attribute blob, and an Arrow frame's ordered dictionary column.
   `MIZU_CAP_LABELED_STR` (bit 9): reads a strv with attributes exactly `{names}`, `{dim}`, or `{dim, dimnames}` — named character vectors and character arrays, including named axes — on the inline attr form and a layout attribute blob.
   `MIZU_CAP_LABELED_FACTOR` (bit 10): reads a named factor — the factor attr shape, plain or ordered, with attributes exactly `{names, levels, class}` — on the inline attr form and a layout attribute blob.
+  `MIZU_CAP_MIZT` (bit 11): reads MIZT tensor regions, 0x14 tensor leaves and MIZL tensor leaves (directory tag 34).
   A binding sets the bits for what its reader implements in that release.
   The rest are reserved: a later `'I'` tag or a later attr shape takes a bit, so writers emit it only to readers that set it.
 - **The identity word**: `MIZU_IDENT(lang, caps)`, a u64 with the language in bits 0–7, the 32-bit capability mask in bits 32–63, and bits 8–31 reserved: written zero, and *ignored* by readers.
@@ -185,7 +187,7 @@ Format words reject what they do not know; negotiation words tolerate it: the re
 
 ### The format
 
-The err tag's internals, the layout attribute blob's `'I'` form, the task tag's internals, the ref leaf (task arguments by reference) and the MIZL remote leaf (a per-column REF) are normative below.
+The err tag's internals, the layout attribute blob's `'I'` form, the task tag's internals, the ref leaf (task arguments by reference), the MIZL remote leaf (a per-column REF) and the MIZT tensor leaf are normative below.
 
 Five invariants govern every interop decision: (1) a reader never meets a stream it cannot identify (the first-byte registry; an unlisted byte is an informative decline); (2) a writer never sends a value its peer cannot read (the identity word and capability mask; a decline fails at send); (3) same-language handles keep their private codecs (the fastest and most complete path; interop *value* streams appear on foreign handles only; the same-language uses are the layout attribute blob, an `'I'` encoding inside a region, and the err stream a peer shim sends for an uncaught error on every channel, neither a value the stage hook chose, plus one that is: mizu's small-table `'I'` form, an Arrow table at or under the size gate written as one stream straight off the Arrow buffers and read back through the validating foreign-shape builder, kept byte-identical with the foreign path; pymizu has no such use, its same-language small `Frame` still pickles); (4) no silent downgrades (an unknown tag or a reserved flag bit is an informative error, never a misparse or a coercion); (5) relays shift containers, never values (each far-side home shift is documented, and the corpus pins every one).
 
@@ -226,6 +228,7 @@ Byte 0: `'I'` (0x49). Byte 1: format version (0x01). Then exactly one value: a s
 | 0x11 err | u16 flags (bit 0 = index present; other bits reserved zero, a set one is malformed) + [u64 index] + three bare strings (i32 length ≥ 0 + UTF-8, no tag byte): type, message, detail | a `mizu_error_remote` condition (fields `remote_type`, `message`, `detail`, and `index` when present) — a value, legal at a stream's top level only | `TaskError` / `MizuError` with `remote_type` / `detail`; top level only |
 | 0x12 task | u8 target + u8 kind + u16 flags (reserved zero; a set bit is malformed — the field exists so a later header addition is a flag, never a moved identity) + u64 submitter identity, then the fields of its kind in registry order (the task kind registry below), each a tagged item, bare — no count and no wrapping container | not a value: the exec hook takes it at the top of an entry payload and the map descriptor reader as the descriptor's first element; every other builder reports "a task is not a value" | same |
 | 0x13 ref | u8 name_len (1–255 — 0 is malformed) + the identifier bytes: the view layer's identifier string (a region name, optionally name + path for a view into a tree), opaque to the cursor, which checks the length and bounds only | a view over the referenced region — the task-stream exec decode, the map descriptor reader and the collect-side result reader take it; every other builder declines informatively | same |
+| 0x14 tensor | one complete MIZT layout and nothing else, with its stream-carrier zc word zero; the layout is self-delimiting: the cursor validates it against the bytes that remain and advances by its total | a backend-neutral `mizu_tensor`; an explicit torch adapter | torch or numpy according to the producer-home byte and the receive policy |
 
 Tagged versus bare: every value and every task field is a tagged item. The only bare fields are strings whose position fixes their type (dict keys and the err tag's three strings), so the cursor never meets an untyped value, and neither can be NA.
 
@@ -601,7 +604,7 @@ Then the reap, the spill checkout, the layout write, the SHM_VEC stamp and the z
 A non-OK return claims nothing, so the binding's copy tiers take the gate's decline and the spill status alike.
 The two bindings' previously separate conjunction and churn rules have their one home here.
 
-`mizu_arrow_write` is the same layout write into caller memory, for a binding's own standalone region outside a `stage` hook.
+`mizu_arrow_write` is the same layout write into caller memory, for a binding's own standalone region outside a `stage` hook, or for one node of a larger region at a 64-byte-aligned offset: every offset it writes is relative to its base.
 It runs no gate and touches no handle: the caller sizes the destination with `mizu_arrow_size`, owns the region and its peers, and stores its producer loan after the call, because the write clears the reserved band first.
 Outside that band its bytes equal the staged region's.
 
@@ -772,12 +775,36 @@ The consumer wraps the mapped pages as a view instead of copying.
 The cross-process refcount lives in bytes [24-31] of the region header.
 The offset macros are wire format (`MIZU_ZC_REFCOUNT_OFF` / `MIZU_ZC_FLAGS_OFF` in `mizu.h`); the `mizu_zc_rc` / `mizu_zc_flags_` accessors are core-owned binding surface (`mizu_ext.h`, dual-form).
 The producer stores 1 at stage.
-A staged SHM_VEC checkout goes through `mizu_stage_spill_get_zc`, which requires at least the 64-byte layout header and clears the whole reserved band [24, 64) exactly once before the private staged MIZH or Arrow writer and before `mizu_stage_retain_zc` stores the producer loan.
-Direct `mizu_mizh_write` and `mizu_arrow_write` calls retain their own standalone band clear; ordinary SHM_RAW and RAWSPILL checkouts do no clear.
-`mizu_shm_open_view` adds 1 at the open, after checking that the mapped region carries a layout magic (MIZH, MIZS or MIZL — a control region named by a torn REF would otherwise take the add on its own word at that offset): open implies counted, so add-before-consumer-done is structural.
+A staged SHM_VEC checkout goes through `mizu_stage_spill_get_zc`, which requires at least the 64-byte layout header and clears the whole reserved band [24, 64) exactly once before the private staged MIZH, MIZT or Arrow writer and before `mizu_stage_retain_zc` stores the producer loan.
+Direct `mizu_mizh_write`, `mizu_mizt_write` and `mizu_arrow_write` calls retain their own standalone band clear; ordinary SHM_RAW and RAWSPILL checkouts do no clear.
+`mizu_shm_open_view` adds 1 at the open, after checking that the mapped region carries a layout magic (MIZH, MIZS, MIZL or MIZT — a control region named by a torn REF would otherwise take the add on its own word at that offset): open implies counted, so add-before-consumer-done is structural.
 The `MIZU_OPEN_VIEW_NOCOUNT` form splits the two for a binding whose wrap can fail between map and count (an R ALTREP wrap can longjmp): open first, then `mizu_zc_ref` at wrap, still before the consumer-done signal.
 The release of the view subtracts 1.
-The consumer maps page 0 read-write (the refcount word) and the rest read-only. Failure to apply tail protection closes the mapping and returns `MIZU_ERR` before any counted add.
+A second count is process-local: `mizu_shm.refs`, the holders of one heap handle's mapping.
+The two protect different things. The region refcount stops the producer from recycling the region; the mapping count stops the mapping from being unmapped.
+A holder that keeps the memory past a view takes both: `mizu_shm_retain`, then `mizu_zc_ref` while the view's own count still stands, and it releases them in the other order (`mizu_zc_unref`, then `mizu_shm_close`).
+A forked child inherits copies of its parent's mapping counts, so it closes what it inherited but never subtracts from the region refcount.
+A close that unlinks removes the name at once, whoever still holds the mapping.
+The consumer maps page 0 read-write (the refcount word). MIZH, MIZS and MIZL tails become read-only; a MIZT tail stays read-write for in-place tensor consumers. Failure to apply tail protection closes the mapping and returns `MIZU_ERR` before any counted add.
+
+### MIZT dense tensors
+
+A MIZT layout starts with a 64-byte header. Bytes [0-3] are magic `"MIZT"`; [4] the DLPack dtype code; [5] its bit width; [6-7] lanes; [8-11] device type; [12-15] device id; [16-19] ndim; [20-23] flags; [24-31] the ordinary zc refcount/flags word; [32-39] the strided data-byte span; [40] the producer home (0 unspecified, 1 torch, 2 numpy); [41-63] reserved zero. The `MIZU_DL_*` constants vendor DLPack's stable numeric dtype and device vocabulary without a header dependency.
+Shape and stride i64 arrays follow at 64 and `64 + 8 * ndim`, with strides always present in element units. Data starts at `align64(64 + 16 * ndim)`. For nonzero `numel`, the span is `itemsize * (1 + sum((shape[i] - 1) * stride[i]))`; it is zero when `numel` is zero, and a 0-dim tensor spans one element. `mizu_mizt_size` and `mizu_mizt_write` reject invalid descriptors and every numel, dense-size, span, alignment and total-size overflow before emitting a partial layout.
+
+`mizu_mizt_check` is the sole reader validator. It accepts lanes 1, int/uint widths 8/16/32/64, float widths 16/32/64, bfloat 16, complex widths 64/128, bool 8, CPU device 0, ndim at most 64, flags 0 and home 0/1/2. It rejects every other dtype or device, negative shapes or strides, nonzero reserved bytes, arithmetic overflow, and a data-byte field that differs from the derived span. Its aligned owned geometry reports the element count and whether the strides equal the C-contiguous values. A writer's descriptor carries no span: `mizu_mizt_size` derives the span and the element count and reports both, so the arithmetic has one implementation. It ignores [24-31], accepts `total <= size`, and never exposes an unaligned wire array as a typed pointer.
+
+One capability, `MIZU_CAP_MIZT` (bit 11), gates every carrier: the region, the stream leaf and the MIZL tensor leaf below. A region carries the layout at its base with aux `mizu_aux_shm_vec(MIZU_TYPE_TENSOR, total)` and relays whole by REF. The 0x14 stream leaf carries the layout alone: the layout is self-delimiting, so the cursor validates it against the bytes that remain, reports its total as the item's byte count and advances by it. Stream header and array reads use `memcpy`, since the tag provides no alignment guarantee, and a tensor adapter copies stream data to aligned owned storage before exposing it. All three additions are capability-gated, so `MIZU_ABI_VERSION` and the `'I'` version stay unchanged.
+
+The producer home describes the object that was sent, not the bytes, so a relay can change it: a process that receives a torch tensor may send the same memory on as a numpy array. A top-level REF to a tensor therefore carries the sender's home in the low byte of its aux (`MIZU_AUX_REF_HOME`): 0 keeps the home the layout records, and any other value is a `mizu_tensor_home` that overrides it for that receive. The region is never rewritten, since other holders share it. The other aux bits are written zero and ignored. A writer sets the byte only for a tensor and a peer with `MIZU_CAP_MIZT`; a reader rejects a value past the last home, and a nonzero byte when the identifier names anything but a tensor. The 0x13 ref leaf and the MIZL remote leaf have no home field, so a tensor reached through one keeps the home its layout records.
+
+`mizu_tensor_begin` checks the peer bit and churn, reaps, takes one ZC spill checkout, writes the layout and stamps SHM_VEC. The binding fills the returned data span and commits with `mizu_stage_retain_zc` on the returned checkout. A failure between the two rolls back through the ordinary staging discipline.
+
+`mizu_stage_retain` and `mizu_stage_retain_zc` return a status: a region that is not the live, unretained checkout is `MIZU_ERR` with an error record, in every build, and nothing changes, so the checkout rolls back. A binding that runs its own code between the checkout and the retain (a tensor fill, a serialized leaf) checks it and publishes nothing on `MIZU_ERR`. Same-handle reentrancy remains unsupported; the status turns a stale checkout into an error rather than a slot that names an unretained region.
+
+**The MIZL tensor leaf (directory tag 34).** A MIZL directory entry whose S4-masked sexptype is `MIZU_TYPE_TENSOR` holds one complete MIZT layout as its data; this is how several tensors share a region and how a tensor sits beside other values in one. `data_offset` is 64-byte aligned like every entry, so the layout's data is 64-byte aligned in the region. `data_size` is the layout's exact total, `attrs_size` is 0, `length` is the element count, the S4 bit is never set and the validity pair is {0, 0}. The embedded layout's [24-31] bytes are written zero and never inspected: the region has one refcount word, the root's, and every view of a leaf holds a count on it. The directory check (`mizu_mizl_check`, `mizu_mizl_elem`) admits the tag and checks the entry's shape; `mizu_mizl_tensor` is the leaf's one validator, running `mizu_mizt_check` over the entry's span and requiring the validated total to equal `data_size` and the element count to equal `length`. A leaf is addressed like any other element, by the identifier `name[i,j,...]`, so it relays by REF top-level and as a remote leaf nested. A writer emits the tag only to a reader that sets `MIZU_CAP_MIZT` beside the list-layout bits it already needs; a reader without the tag rejects the directory entry. `mizu_mizt_check` itself accepts `total <= size`, because a spill region is a size class and not an exact fit.
+
+Tensor consumers may mutate region data read-write through torch, NumPy or memoryview homes. Mizu supplies no element atomicity or post-delivery reader/writer synchronization, so concurrent access requires an external single-writer/happens-before discipline. A consumer opens through the existing RW-backed view route. MIZT skips the initial read-only tail protection; every tensor wrap nevertheless validates first and then calls the idempotent, fallible `mizu_shm_view_rw`, because a cached mapping may have opened read-only under an earlier layout, and a tensor leaf's MIZL root always opens read-only. The upgrade covers the mapping's whole tail, so a leaf's sibling views lose the stray-write guard with it. The upgrade is sticky if the region later hosts another layout, weakening only that cached mapping's best-effort stray-write guard. A protection failure publishes no tensor view.
 
 ### Shared-reference tables
 
@@ -890,10 +917,11 @@ These additions do not change the wire format, struct layouts, `MIZU_ABI_VERSION
 
 `tests/abi_manifest.c` generates a human-readable ABI manifest.
 The manifest pins the `sizeof` and `offsetof` values of every cross-process struct.
-It also pins the wire registries, MIZH/MIZS/MIZL and aux/task/morsel geometry, and `MIZU_ABI_VERSION`.
+It also pins the wire registries, MIZH/MIZS/MIZL/MIZT and aux/task/morsel geometry, and `MIZU_ABI_VERSION`.
 The manifest includes only the 32-byte wire prefix of `mizu_mizl_entry`.
 The trailing validity pair is host-side.
-The contract excludes process-local binding, read-context, region-handle, cursor, and Arrow C Data layouts.
+`mizu_shm` is included as binding-author source geometry: its records force review of the synchronized re-vendoring and rebuild its layout requires, not a cross-process promise.
+The contract excludes other process-local binding, read-context, region-handle, cursor, and Arrow C Data layouts.
 `make test-abi` requires byte-for-byte agreement between the debug+hook and release probes.
 Then `tools/abi_manifest.py` compares semantic entries with `abi/baseline.manifest`.
 If the ABI is unchanged, formatting-only differences do not fail the check.

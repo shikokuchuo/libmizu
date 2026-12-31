@@ -8,6 +8,11 @@
 #   readability-redundant-casting        — typedefs vary by platform: a cast
 #     redundant here is load-bearing there (uint64_t is long on Linux, long
 #     long on macOS/Windows)
+#   bugprone-casting-through-void        — asks for reinterpret_cast, which C
+#     does not have
+#   clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling —
+#     asks for the optional Annex K functions (memcpy_s), which glibc and
+#     macOS do not provide
 # Style-preference checks that fight the codebase's concise idiom:
 #   braces-around-statements, named-parameter (platform-guarded TUs omit
 #   params deliberately), uppercase-literal-suffix, math-missing-parentheses,
@@ -41,6 +46,8 @@ Checks: >
   -readability-redundant-casting,
   -bugprone-multi-level-implicit-pointer-conversion,
   -bugprone-easily-swappable-parameters,
+  -bugprone-casting-through-void,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
   -concurrency-mt-unsafe,
   -readability-function-cognitive-complexity
 WarningsAsErrors: ''

@@ -69,33 +69,31 @@ static void staging_misuse_tests(void) {
       expect_abort(pid);                                                       \
     } while (0)
   EXPECT_ABORT(mizu_spill_region_get(&h.fl, 100));
-  EXPECT_ABORT(mizu_stage_retain(&h, other));
-  EXPECT_ABORT(mizu_stage_retain_zc(&h, other));
-  EXPECT_ABORT((mizu_stage_retain(&h, checkout),
-                mizu_stage_retain(&h, checkout)));
-  EXPECT_ABORT((mizu_stage_retain_zc(&h, checkout),
-                mizu_stage_retain_zc(&h, checkout)));
-  EXPECT_ABORT((mizu_stage_retain(&h, checkout),
-                mizu_stage_retain_zc(&h, checkout)));
   EXPECT_ABORT((mizu_stage_retain(&h, checkout),
                 mizu_keeper_commit(&h, tab, 0),
                 mizu_keeper_commit(&h, tab, 0)));
 #  undef EXPECT_ABORT
-#elif !defined(MIZU_DEBUG)
-  mizu_stage_retain(&h, other);
-  mizu_stage_retain_zc(&h, other);
+#endif
+  assert(mizu_stage_retain(&h, other) == MIZU_ERR);
+  assert(mizu_stage_retain_zc(&h, other) == MIZU_ERR);
+  assert(mizu_stage_retain_zc(&h, NULL) == MIZU_ERR);
   assert(h.fl.staging == checkout && h.fl.staging_kind == MIZU_KEEP_FREE);
-  mizu_stage_retain(&h, checkout);
-  mizu_stage_retain_zc(&h, checkout);
+  assert(mizu_stage_retain(&h, checkout) == MIZU_OK);
+  assert(mizu_stage_retain(&h, checkout) == MIZU_ERR);
+  assert(mizu_stage_retain_zc(&h, checkout) == MIZU_ERR);
   assert(h.fl.staging_kind == MIZU_KEEP_SPILL &&
          mizu_zc_refcount(checkout) == 0);
   mizu_stage_rollback(&h);
   checkout = mizu_spill_region_get(&h.fl, 100);
-  mizu_stage_retain_zc(&h, checkout);
-  mizu_stage_retain_zc(&h, checkout);
+  assert(mizu_stage_retain_zc(&h, checkout) == MIZU_OK);
+  assert(mizu_stage_retain_zc(&h, checkout) == MIZU_ERR);
   assert(h.fl.staging_kind == MIZU_KEEP_ZC &&
          mizu_zc_refcount(checkout) == 1);
   mizu_stage_rollback(&h);
+  assert(mizu_stage_retain_zc(&h, checkout) == MIZU_ERR);
+  assert(mizu_stage_retain(&h, NULL) == MIZU_ERR);
+  assert(h.fl.staging == NULL && h.fl.staging_kind == MIZU_KEEP_FREE);
+#if !defined(MIZU_DEBUG)
   checkout = mizu_spill_region_get(&h.fl, 100);
   mizu_shm *second = mizu_spill_region_get(&h.fl, 100);
   assert(second != NULL && h.fl.staging == second);
@@ -199,6 +197,8 @@ int main(void) {
   assert(!mizu_keeperless(MIZU_KIND_SHM_RAW, MIZU_AUX_F_KEEPERLESS));
   assert(!mizu_keeperless(MIZU_KIND_SHM_VEC, MIZU_AUX_F_KEEPERLESS));
   assert(!mizu_keeperless(MIZU_KIND_RAWSPILL, MIZU_AUX_F_KEEPERLESS));
+  /* a REF's torch home is the claim's bit */
+  assert(!mizu_keeperless(MIZU_KIND_REF, MIZU_TENSOR_HOME_TORCH));
 
   mizu_shm *a = mizu_spill_region_get(&h.fl, 100);
   assert(a != NULL && a->size == MIZU_SPILL_FL_FLOOR);

@@ -3,8 +3,8 @@
    authority).
 
    What it never does: allocate (a dict's key uniqueness and every shape
-   check stay with the builder), interpret item values, or hold a key
-   set. */
+   check stay with the builder) or hold a key set. MIZT's self-contained
+   geometry is validated here: its total is the item's extent. */
 
 #include <string.h>
 
@@ -230,6 +230,18 @@ mizu_status mizu_ix_next(mizu_ix *cur, mizu_ix_item *it) {
     it->ptr = cur->p;
     it->count = count;
     cur->p += count;
+    ix_complete(cur);
+    break;
+  }
+  case MIZU_IX_TAG_TENSOR: {
+    mizu_mizt_geom geom;
+    if (mizu_mizt_check(cur->p, (size_t) (cur->end - cur->p), &geom) != 0)
+      IX_FAIL(cur, "malformed interop stream: invalid tensor layout");
+    it->kind = MIZU_IX_TENSOR;
+    it->type = MIZU_TYPE_TENSOR;
+    it->ptr = cur->p;
+    it->count = geom.total;
+    cur->p += geom.total;
     ix_complete(cur);
     break;
   }
