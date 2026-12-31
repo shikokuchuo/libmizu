@@ -114,7 +114,7 @@ int mizu_shm_open_rw_stack(mizu_shm *shm, const char *name, int populate) {
 /* Linux-only: macOS has no mapping-time populate flag (the fallback below
    uses the plain open). */
 mizu_shm *mizu_shm_open_ro_heap(const char *name) {
-  mizu_shm *shm = malloc(sizeof(mizu_shm));
+  mizu_shm *shm = mizu_shm_alloc();
   if (shm == NULL) return NULL;
   if (mizu_shm_map_named(shm, name, O_RDONLY, PROT_READ,
                          MAP_SHARED | MAP_POPULATE) != 0) {
@@ -172,7 +172,7 @@ mizu_shm *mizu_shm_open_ro_heap(const char *name) {
 #endif
 
 mizu_shm *mizu_shm_open_rw_heap(const char *name, int populate) {
-  mizu_shm *shm = malloc(sizeof(mizu_shm));
+  mizu_shm *shm = mizu_shm_alloc();
   if (shm == NULL) return NULL;
   if (mizu_shm_open_rw_stack(shm, name, populate) != 0) {
     free(shm);

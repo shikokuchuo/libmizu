@@ -821,8 +821,13 @@ MIZU_STATIC_ASSERT(MIZU_INJ_HEAD_OFF % 128 == 0 &&
    mizu_shm_view_rw makes a view's tail writable, idempotently; tensor wrappers
    call it after validation because a cached mapping may have opened under an
    earlier, read-only layout. Writable tensor access requires external
-   reader/writer synchronization. close unmaps and frees the handle; unlink != 0
-   also removes the name. On failure these return MIZU_ERR with the category in
+   reader/writer synchronization. retain adds a holder to a handle that the
+   caller opened or created: each holder calls close once, from any thread, and
+   the last close unmaps and frees the handle. It keeps the mapping only: a
+   holder that outlives a view also needs its own mizu_zc_ref, or the producer
+   can reuse the region. close with unlink != 0 also removes the name, at once,
+   whoever still holds the mapping (on Windows the name lives as long as the
+   mapping). On failure these return MIZU_ERR with the category in
    the thread-local error slot. addr/size/name are borrowed reads, valid until
    close. */
 #define MIZU_OPEN_VIEW_NOCOUNT 1u /**< caller performs the counted add itself */
@@ -834,6 +839,7 @@ MIZU_API mizu_status mizu_shm_open_view(mizu_shm **out, const char *name);
 MIZU_API mizu_status mizu_shm_open_view_flags(mizu_shm **out, const char *name,
                                            uint32_t flags);
 MIZU_API mizu_status mizu_shm_view_rw(mizu_shm *);
+MIZU_API void mizu_shm_retain(mizu_shm *);
 MIZU_API void mizu_shm_close(mizu_shm *, int unlink);
 MIZU_API void *mizu_shm_addr(mizu_shm *);
 MIZU_API size_t mizu_shm_size(const mizu_shm *);

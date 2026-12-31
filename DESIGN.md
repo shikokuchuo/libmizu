@@ -780,6 +780,11 @@ Direct `mizu_mizh_write`, `mizu_mizt_write` and `mizu_arrow_write` calls retain 
 `mizu_shm_open_view` adds 1 at the open, after checking that the mapped region carries a layout magic (MIZH, MIZS, MIZL or MIZT — a control region named by a torn REF would otherwise take the add on its own word at that offset): open implies counted, so add-before-consumer-done is structural.
 The `MIZU_OPEN_VIEW_NOCOUNT` form splits the two for a binding whose wrap can fail between map and count (an R ALTREP wrap can longjmp): open first, then `mizu_zc_ref` at wrap, still before the consumer-done signal.
 The release of the view subtracts 1.
+A second count is process-local: `mizu_shm.refs`, the holders of one heap handle's mapping.
+The two protect different things. The region refcount stops the producer from recycling the region; the mapping count stops the mapping from being unmapped.
+A holder that keeps the memory past a view takes both: `mizu_shm_retain`, then `mizu_zc_ref` while the view's own count still stands, and it releases them in the other order (`mizu_zc_unref`, then `mizu_shm_close`).
+A forked child inherits copies of its parent's mapping counts, so it closes what it inherited but never subtracts from the region refcount.
+A close that unlinks removes the name at once, whoever still holds the mapping.
 The consumer maps page 0 read-write (the refcount word). MIZH, MIZS and MIZL tails become read-only; a MIZT tail stays read-write for in-place tensor consumers. Failure to apply tail protection closes the mapping and returns `MIZU_ERR` before any counted add.
 
 ### MIZT dense tensors

@@ -191,6 +191,7 @@ mizu_shm_open_rw
 mizu_shm_open_view
 mizu_shm_open_view_flags
 mizu_shm_reap
+mizu_shm_retain
 mizu_shm_size
 mizu_shm_view_rw
 mizu_stage_arena_alloc

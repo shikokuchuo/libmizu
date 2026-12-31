@@ -663,6 +663,8 @@ struct mizu_shm_s {
                                     are never split by mizu) */
   uint8_t view_rw;             /**< view-opened mapping's tail is writable;
                                     sticky across cached region reuse */
+  MIZU_ATOMIC(uint32_t) refs;  /**< holders of this process's mapping; heap
+                                    handles only (mizu_shm_retain) */
 #ifdef _WIN32
   void *handle;
 #endif

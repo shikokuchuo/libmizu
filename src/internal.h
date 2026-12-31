@@ -105,9 +105,14 @@ int mizu_shm_os_open(const char *name, int flags, mode_t mode);
 int mizu_shm_map_named(mizu_shm *shm, const char *name, int oflag, int prot,
                       int mapflags);
 #endif
-/* Unmaps only (never frees the struct); unlink != 0 also removes the
-   name. The public mizu_shm_close wraps this + free. */
+/* Unmaps only (never frees the struct, never reads the mapping count);
+   unlink != 0 also removes the name. */
 void mizu_shm_close_stack(mizu_shm *shm, int unlink);
+/* Every heap form allocates here: the mapping count starts at 1. close_heap
+   drops one reference (any thread); the last unmaps and frees. A plain copy
+   of the struct owns no reference and must never reach it. */
+mizu_shm *mizu_shm_alloc(void);
+void mizu_shm_close_heap(mizu_shm *shm, int unlink);
 
 /* The THP extent MADV_COLLAPSE works in (the PMD unit): its congruence
    gate validates each 2 MiB extent, so collapse lengths round down to

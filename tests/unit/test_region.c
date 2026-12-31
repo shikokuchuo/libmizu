@@ -164,6 +164,77 @@ static int maps_span(void *addr, uintptr_t *lo, uintptr_t *hi) {
 #endif
 #endif
 
+#ifndef _WIN32
+static int is_mapped(void *addr, size_t page) {
+  return msync(addr, page, MS_ASYNC) == 0;
+}
+
+static void *close_main(void *arg) {
+  mizu_shm_close(arg, 0);
+  return NULL;
+}
+#endif
+
+static int open_ro(mizu_shm **out, const char *name) {
+  return mizu_shm_open(out, name) != MIZU_OK;
+}
+static int open_rw(mizu_shm **out, const char *name) {
+  return mizu_shm_open_rw(out, name, 0) != MIZU_OK;
+}
+static int open_view(mizu_shm **out, const char *name) {
+  return mizu_shm_open_view_flags(out, name, MIZU_OPEN_VIEW_NOCOUNT) != MIZU_OK;
+}
+
+static void test_retain(size_t page) {
+  mizu_shm *shm = NULL, *view = NULL;
+  assert(mizu_shm_create(&shm, 2 * page) == MIZU_OK);
+  memset(mizu_shm_addr(shm), 0x5A, 2 * page);
+  char name[MIZU_NAME_MAX];
+  snprintf(name, sizeof(name), "%s", mizu_shm_name(shm));
+
+  int (*const opens[])(mizu_shm **, const char *) = {
+    open_ro, open_rw, open_view
+  };
+  for (size_t i = 0; i < sizeof(opens) / sizeof(opens[0]); i++) {
+    assert(opens[i](&view, name) == 0);
+    assert(atomic_load(&view->refs) == 1);
+    const unsigned char *p = mizu_shm_addr(view);
+    mizu_shm_retain(view);
+    mizu_shm_close(view, 0);
+    assert(p[2 * page - 1] == 0x5A);
+    mizu_shm_close(view, 0);
+#ifndef _WIN32
+    assert(!is_mapped((void *) p, page));
+#endif
+  }
+
+  /* the name goes with the first unlinking close, the pages with the last */
+  unsigned char *addr = mizu_shm_addr(shm);
+  mizu_shm_retain(shm);
+  mizu_shm_close(shm, 1);
+#ifndef _WIN32
+  assert(mizu_shm_open(&view, name) == MIZU_ERR);
+#endif
+  assert(addr[2 * page - 1] == 0x5A);
+
+#ifndef _WIN32
+  enum { HOLDERS = 8 };
+  pthread_t th[HOLDERS];
+  for (int i = 0; i < HOLDERS; i++) mizu_shm_retain(shm);
+  for (int i = 0; i < HOLDERS; i++)
+    assert(pthread_create(&th[i], NULL, close_main, shm) == 0);
+  for (int i = 0; i < HOLDERS; i++) assert(pthread_join(th[i], NULL) == 0);
+  assert(atomic_load(&shm->refs) == 1);
+  assert(addr[0] == 0x5A);
+  pthread_t last;
+  assert(pthread_create(&last, NULL, close_main, shm) == 0);
+  assert(pthread_join(last, NULL) == 0);
+  assert(!is_mapped(addr, page));
+#else
+  mizu_shm_close(shm, 0);
+#endif
+}
+
 int main(void) {
 #ifdef _WIN32
   SYSTEM_INFO sys_info;
@@ -175,6 +246,7 @@ int main(void) {
   const size_t page = (size_t) page_size;
 #endif
   assert(mizu_version() != NULL);
+  test_retain(page);
   assert(mizu_type_elt_size(MIZU_TYPE_REAL) == 8);
   assert(mizu_type_elt_size(MIZU_TYPE_INT) == 4);
   assert(mizu_type_elt_size(MIZU_TYPE_INT64) == 8);

@@ -33,6 +33,8 @@ unchanged.
   metadata.
 - `MIZU_PYMIZU_BUNDLE_MAGIC` and `MIZU_PYMIZU_PICKLE_MAGIC` (binding-author
   tier): first-byte tags for pymizu's pickle payloads.
+- `mizu_shm_retain`: share one region mapping between several holders. Each
+  holder closes the handle once, on any thread, and the last close unmaps it.
 - `mizu_stage_bytes` (binding-author tier): reserve a writable destination
   for a nonempty byte stream.
 - `mizu_stage_spill_get_zc` (binding-author tier): check out a region for a

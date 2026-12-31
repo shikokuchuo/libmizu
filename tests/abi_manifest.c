@@ -174,6 +174,7 @@ int main(int argc, char **argv) {
   FIELD(mizu_shm, pid);
   FIELD(mizu_shm, collapsed);
   FIELD(mizu_shm, view_rw);
+  FIELD(mizu_shm, refs);
   STRUCT(mizu_pool_hdr);
   FIELD(mizu_pool_hdr, magic);
   FIELD(mizu_pool_hdr, version);

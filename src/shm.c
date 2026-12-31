@@ -161,6 +161,10 @@ int mizu_shm_open_stack(mizu_shm *shm, const char *name) {
   return 0;
 }
 
+static void shm_name_remove(mizu_shm *shm) {
+  (void) shm;
+}
+
 void mizu_shm_close_stack(mizu_shm *shm, int unlink) {
   (void) unlink;
   if (shm->addr != NULL) UnmapViewOfFile(shm->addr);
@@ -819,16 +823,18 @@ int mizu_shm_open_stack(mizu_shm *shm, const char *name) {
   return 0;
 }
 
+static void shm_name_remove(mizu_shm *shm) {
+  mizu_shm_os_unlink(shm->name);
+#ifdef __APPLE__
+  /* Creator-only: opened regions carry pid 0 and were never logged
+     here. */
+  if (mizu_shm_is_creator(shm)) mizu_log_release();
+#endif
+}
+
 void mizu_shm_close_stack(mizu_shm *shm, int unlink) {
   if (shm->addr != NULL) munmap(shm->addr, shm->size);
-  if (unlink) {
-    mizu_shm_os_unlink(shm->name);
-#ifdef __APPLE__
-    /* Creator-only: opened regions carry pid 0 and were never logged
-       here. */
-    if (mizu_shm_is_creator(shm)) mizu_log_release();
-#endif
-  }
+  if (unlink) shm_name_remove(shm);
   shm->addr = NULL;
 }
 
@@ -866,9 +872,23 @@ MIZU_COLD void mizu_err_describe(mizu_errcat category, const char **summary,
 
 // Platform-independent heap-allocating variants ------------------------------
 
+mizu_shm *mizu_shm_alloc(void) {
+  mizu_shm *shm = malloc(sizeof(mizu_shm));
+  if (shm != NULL) atomic_init(&shm->refs, 1);
+  return shm;
+}
+
+void mizu_shm_close_heap(mizu_shm *shm, int unlink) {
+  if (unlink) shm_name_remove(shm);
+  if (atomic_fetch_sub_explicit(&shm->refs, 1, memory_order_acq_rel) != 1)
+    return;
+  mizu_shm_close_stack(shm, 0);
+  free(shm);
+}
+
 mizu_errcat mizu_shm_create_heap(mizu_shm **out, size_t size) {
   *out = NULL;
-  mizu_shm *shm = malloc(sizeof(mizu_shm));
+  mizu_shm *shm = mizu_shm_alloc();
   if (shm == NULL) return MIZU_ERRCAT_NOMEMORY;
   mizu_errcat rc = mizu_shm_create_stack(shm, size);
   if (rc != MIZU_ERRCAT_NONE) {
@@ -880,7 +900,7 @@ mizu_errcat mizu_shm_create_heap(mizu_shm **out, size_t size) {
 }
 
 mizu_shm *mizu_shm_open_heap(const char *name) {
-  mizu_shm *shm = malloc(sizeof(mizu_shm));
+  mizu_shm *shm = mizu_shm_alloc();
   if (shm == NULL) return NULL;
   if (mizu_shm_open_stack(shm, name) != 0) {
     free(shm);
@@ -924,9 +944,11 @@ mizu_status mizu_shm_open(mizu_shm **out, const char *name) {
 }
 
 void mizu_shm_close(mizu_shm *shm, int unlink) {
-  if (shm == NULL) return;
-  mizu_shm_close_stack(shm, unlink);
-  free(shm);
+  if (shm != NULL) mizu_shm_close_heap(shm, unlink);
+}
+
+void mizu_shm_retain(mizu_shm *shm) {
+  atomic_fetch_add_explicit(&shm->refs, 1, memory_order_relaxed);
 }
 
 void *mizu_shm_addr(mizu_shm *shm) {
