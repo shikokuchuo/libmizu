@@ -3881,6 +3881,13 @@ static pool_run_result pool_step_impl(mizu_pool *p, double timeout_ms,
     p->scan_budget_ns = p->scan_budget_ns / 2 < MIZU_SPIN_FLOOR_NS ?
       MIZU_SPIN_FLOOR_NS : p->scan_budget_ns / 2;
 
+    /* the last abandon-safe point before the park: past the announce, a
+       hook that does not return would strand it */
+    if (mizu_check_interrupt(&p->h.binding)) {
+      pool_intr(p);
+      return POOL_RUN_ERROR;
+    }
+
     /* announce-then-rescan (the sleep race): either our rescan sees the
        push or the pusher's mask load sees our bit */
     uint32_t e = mizu_parker_snapshot(pool_wk_pk(p, (uint32_t) p->wk_slot));
@@ -4732,12 +4739,20 @@ mizu_status mizu_pool_collect_all(mizu_pool *p, const mizu_task *tasks,
 
 // Notify arm and watch -------------------------------------------------------------
 
+/* An event-driven consumer never parks, so its arm and announce are where
+   an orphaned pool's tasks get cancelled ahead of the caller's re-check. */
+static void pool_notify_orphan_check(mizu_pool *p) {
+  if (atomic_load_explicit(&p->owner_dead, memory_order_acquire) != 0)
+    pool_orphan_teardown_try(p);
+}
+
 mizu_status mizu_pool_notify_arm(mizu_pool *p, int on) {
   if (pool_get(p) == NULL) return MIZU_ERR;
   if (p->sub_slot < 0) {
     mizu_err_record(&p->h, MIZU_ERRCAT_OTHER, "not a submitter's handle");
     return MIZU_ERR;
   }
+  if (on) pool_notify_orphan_check(p);
   mizu_sub_slot *s = &p->sub[p->sub_slot];
   /* the task-slot announces are already in place (mizu_pool_task_notify
      goes first): announce the coalescing word -> fence, and let the
@@ -4777,6 +4792,7 @@ mizu_status mizu_pool_task_notify(mizu_pool *p, const mizu_task *tasks,
   }
   const int32_t announce = (int32_t) p->sub_slot | MIZU_WS_NOTIFY;
   if (on) {
+    pool_notify_orphan_check(p);
     if (n == 1) {
       mizu_rs_hdr *rs = pool_task_notify_rs(p, &tasks[0]);
       if (rs == NULL) return MIZU_ERR;
