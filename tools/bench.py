@@ -1490,6 +1490,7 @@ def ab_report(
         summary = f"error in {error['stage']}: {error['message']}"
     else:
         print(ab_table(result["rows"]))
+        print()
         base = result["base"]
         summary = (
             f"{status}; tau {result['tau']:g}; base {base['ref']} "

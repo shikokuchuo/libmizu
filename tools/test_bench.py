@@ -566,16 +566,17 @@ class AbCommand(Fixture):
         self.assertEqual(stored[0]["stage"], "discard")
         self.assertEqual(stored[2]["rows"]["s.a"]["samples"], [1.0] * 5)
 
-        # stdout: one pipe table, then result: and next:
+        # stdout: one pipe table, a blank line, then result: and next:
         lines = out.splitlines()
         self.assertTrue(lines[0].startswith("| row | unit | pairs |"))
         self.assertRegex(lines[1], r"^\|[-:|]+\|$")
         self.assertTrue(all(line.count("|") == 10 for line in lines[:3]))
         self.assertIn("| s.a | us/op | 20 |", lines[2])
-        self.assertTrue(lines[3].startswith("result: passed"))
-        self.assertIn("not the run", lines[3])
-        self.assertTrue(lines[4].startswith("next:"))
-        self.assertEqual(len(lines), 5)
+        self.assertEqual(lines[3], "")
+        self.assertTrue(lines[4].startswith("result: passed"))
+        self.assertIn("not the run", lines[4])
+        self.assertTrue(lines[5].startswith("next:"))
+        self.assertEqual(len(lines), 6)
         # progress stays on stderr
         for needle in ("build arm a: start", "build arm b: done",
                        "selftest arm a: start", "group g: first stage",
