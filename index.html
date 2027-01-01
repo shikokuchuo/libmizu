@@ -108,6 +108,7 @@ $(function(){initNavTree('index.html','',''); });
 <li>Event-driven wakeups: edge-triggered notify endpoints signaled by the publisher; no polling threads</li>
 <li>Peer death detected by OS notification and confirmed by a kernel-released lock; no heartbeats or polling</li>
 <li>Crash-atomic claims (copy-then-CAS): a dead peer never leaves a queue stuck</li>
+<li>Arrow and dense tensors: shared-memory transfer for tables, record batches, and CPU tensors</li>
 <li>FFI-safe ABI: opaque handles, exported functions only, <span class="tt"><a class="el" href="mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578" title="The verb result.">mizu_status</a></span> sentinels on hot paths</li>
 <li>C11, 64-bit: Linux, macOS, and Windows</li>
 </ul>
@@ -182,10 +183,14 @@ Quickstart</h1>
 <div class="ttc" id="amizu__ext_8h_html_ac35be488db7c9e90b63694583e568342"><div class="ttname"><a href="mizu__ext_8h.html#ac35be488db7c9e90b63694583e568342">mizu_binding_init</a></div><div class="ttdeci">void mizu_binding_init(mizu_binding *)</div><div class="ttdoc">Zero and size-stamp a binding struct.</div></div>
 </div><!-- fragment --><p><a href="https://github.com/shikokuchuo/libmizu/blob/main/include/mizu.h"><span class="tt">include/mizu.h</span></a> documents the full contract for each declaration: ownership, threading, and the <span class="tt"><a class="el" href="mizu_8h.html#a857c484ab3e51fa410aaf9c3725da578" title="The verb result.">mizu_status</a></span> values that each verb returns. <a class="el" href="md_DESIGN.html"><span class="tt">DESIGN.md</span></a> gives the invariants. The rendered API reference is at <a href="https://shikokuchuo.net/libmizu/">shikokuchuo.net/libmizu</a>.</p>
 <h1 class="doxsection"><a class="anchor" id="autotoc_md3"></a>
+Arrow and dense tensors</h1>
+<p>libmizu transfers Arrow tables and record batches directly from Arrow C Data Interface buffers, so you can read large data in place. Dense CPU tensors keep their values, data types, shapes, and strides. You can read, write, and pass on large tensors without another copy.</p>
+<p>libmizu does not depend on Arrow or torch. Learn more about <a href="DESIGN.md#the-arrow-frame-writer">Arrow</a> and <a href="DESIGN.md#mizt-dense-tensors">tensor transport</a> in DESIGN.md.</p>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md4"></a>
 Writing a binding</h1>
 <p>A binding tells libmizu how to turn the language's values into frames and back. The <span class="tt">stage</span> and <span class="tt">read</span> callbacks from the quickstart do the conversion, and <span class="tt">exec</span> runs tasks on pool workers. libmizu does the rest: the rings, waiting and waking, peer-death detection, and work-stealing. The built-in bytes binding, <span class="tt"><a class="el" href="mizu__ext_8h.html#a042a682dea0415ddb6fd1fc43deb19a8" title="Fill binding with the bytes binding: stage/read only; exec, check, park, sweep, drop are NULL (a byte...">mizu_binding_bytes()</a></span>, needs no callbacks and moves byte buffers, as the quickstart shows.</p>
 <p>Every operation is an exported function. A language with a foreign function interface can call libmizu from the shared library, with no C of its own. Every handle is opaque, so libmizu's internals can change without breaking the binding. Bindings that compile C can add the amalgamation to their own build instead, as described under Building below.</p>
-<h1 class="doxsection"><a class="anchor" id="autotoc_md4"></a>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md5"></a>
 API tiers</h1>
 <p>The headers form two tiers:</p>
 <ul>
@@ -193,7 +198,7 @@ API tiers</h1>
 <li><b><span class="tt"><a class="el" href="mizu__ext_8h.html" title="libmizu binding-author API (the unstable tier).">mizu_ext.h</a></span></b> — the binding-author API: the callback seam (<span class="tt">stage</span>, <span class="tt">read</span>, <span class="tt">exec</span>, ...), the stager/read/publish services, the built-in bytes binding, and promoted internals (parker, liveness, preamble, map support). It is pinned per minor release and can change without deprecation, so binding authors rebuild or re-vendor when they move to a new minor.</li>
 </ul>
 <p>A third header, <span class="tt">src/internal.h</span>, is private. It is never installed, and bindings never include it.</p>
-<h1 class="doxsection"><a class="anchor" id="autotoc_md5"></a>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md6"></a>
 Building</h1>
 <p>libmizu needs a C11 compiler and a 64-bit platform: the wire formats depend on lock-free 64-bit atomics. On Linux, kernel 5.3 or later is required (for <span class="tt">pidfd_open</span>).</p>
 <p>The Makefile is the only build system:</p>
@@ -216,10 +221,10 @@ Building</h1>
 </div><!-- fragment --><p>If you compile the amalgamation into your own C program, you only need <span class="tt">mizu.c</span>. The helpers in <span class="tt"><a class="el" href="mizu__ext_8h.html" title="libmizu binding-author API (the unstable tier).">mizu_ext.h</a></span> are inline functions, so your code gets them from the header.</p>
 <p>If you want a shared library that other languages can call through an FFI, compile <span class="tt">mizu.c</span> and <span class="tt">mizu_ext.c</span> together with <span class="tt">-DMIZU_SHARED -fvisibility=hidden</span>. <span class="tt">mizu_ext.c</span> holds the exported copies of those helpers, which can't live in the same file as the inline versions. The result exports the same symbols as a library built with <span class="tt">make</span>.</p>
 <p>On Linux, link the amalgamation (or the static library) with <span class="tt">-pthread</span>, and with <span class="tt">-lrt</span> too on glibc releases before 2.34, where <span class="tt">shm_open</span> lives in librt. <span class="tt">make install</span> records both in the pkg-config file. Pass the same <span class="tt">PREFIX</span> to <span class="tt">make</span> and to <span class="tt">make install</span> (or let the stamp relink): on macOS the shared library's install name embeds it.</p>
-<h1 class="doxsection"><a class="anchor" id="autotoc_md6"></a>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md7"></a>
 Contributing</h1>
 <p>See <a href="https://github.com/shikokuchuo/libmizu/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> for the repository layout and contributor notes.</p>
-<h1 class="doxsection"><a class="anchor" id="autotoc_md7"></a>
+<h1 class="doxsection"><a class="anchor" id="autotoc_md8"></a>
 License</h1>
 <p>MIT. <span class="tt">LICENSE.note</span> has the third-party attribution for the vendored doxygen stylesheet. </p>
 </div></div><!-- PageDoc -->

@@ -1,11 +1,11 @@
 var searchData=
 [
   ['magic_0',['magic',['../structmizu__morsel__hdr__s.html#a53eb5440f5197f3b1f1428c752f75b4a',1,'mizu_morsel_hdr_s']]],
-  ['map_20morsel_20protocol_1',['Map morsel protocol',['../md_DESIGN.html#autotoc_md25',1,'']]],
+  ['map_20morsel_20protocol_1',['Map morsel protocol',['../md_DESIGN.html#autotoc_md26',1,'']]],
   ['max_5fsubmitters_2',['max_submitters',['../structmizu__pool__hdr__s.html#acc5844158c4d1a70e43c335f20d2f117',1,'mizu_pool_hdr_s::max_submitters'],['../structmizu__pool__opts__s.html#a1a52a7c30e013b83b4d01093ed74a271',1,'mizu_pool_opts_s::max_submitters']]],
   ['max_5fworkers_3',['max_workers',['../structmizu__pool__hdr__s.html#aa76fa2662b933075df094b4c78eff272',1,'mizu_pool_hdr_s::max_workers'],['../structmizu__pool__opts__s.html#a2f3bbbe7f4e964fb348d88c1c10c8025',1,'mizu_pool_opts_s::max_workers']]],
-  ['mechanics_4',['Pool mechanics',['../md_DESIGN.html#autotoc_md32',1,'']]],
-  ['mizt_20dense_20tensors_5',['MIZT dense tensors',['../md_DESIGN.html#autotoc_md28',1,'']]],
+  ['mechanics_4',['Pool mechanics',['../md_DESIGN.html#autotoc_md33',1,'']]],
+  ['mizt_20dense_20tensors_5',['MIZT dense tensors',['../md_DESIGN.html#autotoc_md29',1,'']]],
   ['mizu_2eh_6',['mizu.h',['../mizu_8h.html',1,'']]],
   ['mizu_5fapi_7',['MIZU_API',['../mizu_8h.html#a6973c25542477c3446b37ed2622245cd',1,'mizu.h']]],
   ['mizu_5farrow_8',['mizu_arrow',['../mizu__ext_8h.html#a6062d72c93653f952fc9d52fe0788658',1,'mizu_ext.h']]],
@@ -371,6 +371,6 @@ var searchData=
   ['mizu_5fzc_5ffloor_368',['MIZU_ZC_FLOOR',['../mizu__ext_8h.html#af610b4431bf73430c992ace405411f98',1,'mizu_ext.h']]],
   ['mizu_5fzc_5fref_369',['mizu_zc_ref',['../mizu_8h.html#a94482e32d2b59e2e388ca1eee991d231',1,'mizu.h']]],
   ['mizu_5fzc_5frefcount_5foff_370',['MIZU_ZC_REFCOUNT_OFF',['../mizu_8h.html#a6eb6a6d4e4a8182df90ba7c8e6d18820',1,'mizu.h']]],
-  ['morsel_20protocol_371',['Map morsel protocol',['../md_DESIGN.html#autotoc_md25',1,'']]],
+  ['morsel_20protocol_371',['Map morsel protocol',['../md_DESIGN.html#autotoc_md26',1,'']]],
   ['morsel_5fsize_372',['morsel_size',['../structmizu__morsel__hdr__s.html#a90902a1dbc9c8e029e670e7f210671f2',1,'mizu_morsel_hdr_s']]]
 ];
