@@ -23,6 +23,7 @@ The Writing a binding section covers other languages.
 - Event-driven wakeups: edge-triggered notify endpoints signaled by the publisher; no polling threads
 - Peer death detected by OS notification and confirmed by a kernel-released lock; no heartbeats or polling
 - Crash-atomic claims (copy-then-CAS): a dead peer never leaves a queue stuck
+- Arrow and dense tensors: shared-memory transfer for tables, record batches, and CPU tensors
 - FFI-safe ABI: opaque handles, exported functions only, `mizu_status` sentinels on hot paths
 - C11, 64-bit: Linux, macOS, and Windows
 
@@ -94,6 +95,14 @@ binding.read  = my_read;    /* the receive-side materializer */
 [`include/mizu.h`](https://github.com/shikokuchuo/libmizu/blob/main/include/mizu.h) documents the full contract for each declaration: ownership, threading, and the `mizu_status` values that each verb returns.
 [`DESIGN.md`](DESIGN.md) gives the invariants.
 The rendered API reference is at [shikokuchuo.net/libmizu](https://shikokuchuo.net/libmizu/).
+
+## Arrow and dense tensors
+
+libmizu transfers Arrow tables and record batches directly from Arrow C Data Interface buffers, so you can read large data in place.
+Dense CPU tensors keep their values, data types, shapes, and strides. You can read, write, and pass on large tensors without another copy.
+
+libmizu does not depend on Arrow or torch.
+Learn more about [Arrow](DESIGN.md#the-arrow-frame-writer) and [tensor transport](DESIGN.md#mizt-dense-tensors) in DESIGN.md.
 
 ## Writing a binding
 
